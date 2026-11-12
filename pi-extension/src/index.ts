@@ -1098,6 +1098,9 @@ type ClientUserMessage = Extract<ClientMessage, { type: "user_message" }>;
 
 // Per-turn messaging state
 let _currentTurnId: string | null = null;
+// LOCAL PATCH 2026-11-12 (experimental): per-turn state for forwarding thinking
+// deltas to paired apps as tagged agent_chunks (💭 header once per thinking run).
+let _thinkingChunkOpen = false;
 
 // Module-level pi reference
 let _pi: ExtensionAPI | null = null;
@@ -2172,6 +2175,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   pi.on("agent_start", () => {
     _agentRunActive = true;
     _agentRunGeneration += 1;
+    _thinkingChunkOpen = false; // LOCAL PATCH: reset 💭 header state per run
   });
 
   pi.on("message_start", (event) => {
@@ -2184,7 +2188,36 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     if (!_anyPeerActive() || !_currentTurnId) return;
     const ae = event.assistantMessageEvent;
     if (ae.type === "text_delta") {
+      // LOCAL PATCH: close the 💭 run with a newline before answer text.
+      if (_thinkingChunkOpen) {
+        _thinkingChunkOpen = false;
+        _broadcastToActive({
+          type: "agent_chunk",
+          in_reply_to: _currentTurnId,
+          delta: "\n",
+          kind: "thinking",
+        });
+      }
       _broadcastToActive({ type: "agent_chunk", in_reply_to: _currentTurnId, delta: ae.delta });
+    } else if (ae.type === "thinking_delta" && typeof ae.delta === "string" && ae.delta) {
+      // LOCAL PATCH (experimental): forward thinking deltas so the paired app
+      // shows the reasoning stream. Extra `kind` field is informational for
+      // richer clients; label-only clients render it as ordinary chunk text.
+      if (!_thinkingChunkOpen) {
+        _thinkingChunkOpen = true;
+        _broadcastToActive({
+          type: "agent_chunk",
+          in_reply_to: _currentTurnId,
+          delta: "💭 ",
+          kind: "thinking",
+        });
+      }
+      _broadcastToActive({
+        type: "agent_chunk",
+        in_reply_to: _currentTurnId,
+        delta: ae.delta,
+        kind: "thinking",
+      });
     }
   });
 
@@ -4962,7 +4995,7 @@ export function _mapAgentMessagesToEvents(
         : undefined;
       for (const raw of content) {
         if (!raw || typeof raw !== "object") continue;
-        const block = raw as { type?: string; text?: unknown; id?: unknown; name?: unknown; arguments?: unknown };
+        const block = raw as { type?: string; text?: unknown; thinking?: unknown; id?: unknown; name?: unknown; arguments?: unknown };
         if (block.type === "text") {
           const text = String(block.text ?? "");
           if (!text) continue;
@@ -4974,6 +5007,20 @@ export function _mapAgentMessagesToEvents(
             ...(usage ? { usage } : {}),
           };
           events.push(ev);
+        } else if (block.type === "thinking") {
+          // LOCAL PATCH v2: replay persisted reasoning as a tagged agent_message
+          // (💭 prefix + kind) so a re-synced phone shows the same styled
+          // thinking card as the live stream. Empty reasoning stays omitted.
+          const think = String(block.thinking ?? "");
+          if (!think) continue;
+          events.push({
+            ts,
+            type: "agent_message",
+            in_reply_to: lastUserId ?? `sync_${ts}`,
+            text: `💭 ${think}`,
+            kind: "thinking",
+            ...(usage ? { usage } : {}),
+          });
         } else if (block.type === "toolCall") {
           events.push({
             ts,

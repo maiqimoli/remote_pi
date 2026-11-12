@@ -42,6 +42,11 @@ export interface AskOptionWire {
   freeform?: boolean;
 }
 
+/** Live reasoning-stream tag (LOCAL PATCH 2026-11-12): `kind: "thinking"`
+ *  marks chunks/messages that carry model reasoning so richer clients can
+ *  style them (💭). Optional — label-only clients render them as plain text. */
+export type ThinkingKind = "thinking";
+
 export interface AskQuestionWire {
   id: string;
   label: string;
@@ -103,7 +108,10 @@ export type ExtensionUiRequestWire =
       type: "extension_ui_request";
       id: string;
       method: "select";
-      title: string;
+      /** Optional: the rpiv adapter omits the sheet title when its first
+       *  question carries no short header (the app falls back to ask.title,
+       *  then its own default). pi-ask flows always set it. */
+      title?: string;
       options: string[];
       ask?: AskEnrichmentWire;
     }
@@ -119,7 +127,8 @@ export type ExtensionUiRequestWire =
       type: "extension_ui_request";
       id: string;
       method: "input";
-      title: string;
+      /** Optional — same rpiv rationale as the select variant above. */
+      title?: string;
       placeholder?: string;
       ask?: AskEnrichmentWire;
     }
@@ -254,6 +263,9 @@ export type SessionHistoryEvent =
       type: "agent_message";
       in_reply_to: string;
       text: string;
+      /** Thinking-replay tag — set ("💭 " prefix + kind) for replayed
+       *  reasoning blocks so re-sync matches the live thinking stream. */
+      kind?: ThinkingKind;
       usage?: Usage;
     }
   // Plan/32: a context-compaction marker, replayed in history (survives
@@ -303,7 +315,14 @@ export type ServerMessage =
     }
   | { type: "queued_message_state"; id?: string; text?: string; items?: QueuedMessageItem[] }
   | { type: "steer_consumed"; id: string }
-  | { type: "agent_chunk"; in_reply_to: string; delta: string }
+  | {
+      type: "agent_chunk";
+      in_reply_to: string;
+      delta: string;
+      /** Thinking-delta tag (informational for richer clients); label-only
+       *  clients render the chunk as ordinary text. */
+      kind?: ThinkingKind;
+    }
   | { type: "agent_done"; in_reply_to: string; usage?: Usage }
   | { type: "agent_message"; in_reply_to: string; text: string; usage?: Usage }
   // Plan/32: pushed after a context compaction (live, and replayed on history
