@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -13,22 +14,25 @@ Future<bool> showRevokeConfirmDialog(
     builder: (ctx) => AlertDialog(
       backgroundColor: ctx.colors.surface,
       title: Text(
-        'Revoke "${peer.sessionName}"?',
+        AppLocalizations.of(ctx)!.revokeTitle(peer.sessionName),
         style: TextStyle(color: ctx.colors.text),
       ),
       content: Text(
-        "You'll need to pair again from the PC or Mac to reconnect.",
+        AppLocalizations.of(ctx)!.revokeSubtitle,
         style: TextStyle(color: ctx.colors.muted2),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text('Cancel', style: TextStyle(color: ctx.colors.muted2)),
+          child: Text(
+            AppLocalizations.of(ctx)!.cancelLabel,
+            style: TextStyle(color: ctx.colors.muted2),
+          ),
         ),
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(true),
           child: Text(
-            'Revoke',
+            AppLocalizations.of(ctx)!.revokeLabel,
             style: TextStyle(color: ctx.colors.error),
           ),
         ),

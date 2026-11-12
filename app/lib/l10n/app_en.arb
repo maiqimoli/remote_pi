@@ -34,5 +34,57 @@
   "noPairingsYet": "No pairings yet",
   "tapPlusToPair": "Tap + to pair a new Mac.",
   "recommendedBadge": "recommended",
-  "scanQr": "Scan QR"
+  "scanQr": "Scan QR",
+  "settingsTitle": "Settings",
+  "closeLabel": "Close",
+  "backLabel": "Back",
+  "sectionDisplay": "Display",
+  "sectionRelay": "Relay",
+  "sectionPairings": "Pairings",
+  "addNewPairing": "Add new pairing",
+  "relayUpdated": "Relay updated",
+  "relayCurrentHelper": "Current: {url}",
+  "@relayCurrentHelper": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "saveLabel": "Save",
+  "useDefaultRelay": "Use default Relay",
+  "themeLabel": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "textSizeLabel": "Text size",
+  "fontSmall": "Small",
+  "fontDefault": "Default",
+  "fontLarge": "Large",
+  "fontXL": "XL",
+  "localeSystem": "System",
+  "hideToolCallsLabel": "Hide tool calls in chat",
+  "hideToolCallsSubtitle": "Only show your messages and the assistant replies.",
+  "nicknameLabel": "Nickname",
+  "nicknameLocalOnlyHint": "Local only — the Mac is not notified.",
+  "nicknameDefaultHelper": "Default: {name}",
+  "@nicknameDefaultHelper": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "removeNickname": "Remove nickname",
+  "cancelLabel": "Cancel",
+  "revokeTitle": "Revoke \"{name}\"?",
+  "@revokeTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "revokeSubtitle": "You'll need to pair again from the PC or Mac to reconnect.",
+  "revokeLabel": "Revoke"
 }

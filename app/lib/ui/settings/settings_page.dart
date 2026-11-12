@@ -24,12 +24,13 @@ class SettingsPage extends StatelessWidget {
     final vm = context.watch<SettingsViewModel>();
     final state = vm.state;
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
 
     return Scaffold(
       backgroundColor: colors.bg,
       appBar: AppBar(
         backgroundColor: colors.bg,
-        title: const Text('Settings'),
+        title: Text(l10n.settingsTitle),
         automaticallyImplyLeading: false,
         leading: IconButton(
           icon: Icon(
@@ -37,7 +38,7 @@ class SettingsPage extends StatelessWidget {
             size: embedded ? 22 : 18,
             color: colors.text,
           ),
-          tooltip: embedded ? 'Close' : 'Back',
+          tooltip: embedded ? l10n.closeLabel : l10n.backLabel,
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/home'),
         ),
@@ -53,7 +54,7 @@ class SettingsPage extends StatelessWidget {
           Divider(color: colors.border, height: 1),
           const _DisplaySection(),
           Divider(color: colors.border, height: 1),
-          const _SectionHeader('Pairings'),
+          _SectionHeader(l10n.sectionPairings),
           switch (state) {
             SettingsLoading() => Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
@@ -85,6 +86,7 @@ class _AddPairingButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
       child: OutlinedButton.icon(
@@ -100,7 +102,7 @@ class _AddPairingButton extends StatelessWidget {
         ),
         icon: const Icon(LucideIcons.scanQrCode, size: 18),
         label: Text(
-          'Add new pairing',
+          l10n.addNewPairing,
           style: const TextStyle(fontFamily: kMonoFamily, fontSize: 13),
         ),
       ),
@@ -134,17 +136,20 @@ class _RelaySectionState extends State<_RelaySection> {
   Future<void> _save() async {
     final vm = context.read<SettingsViewModel>();
     final messenger = ScaffoldMessenger.of(context);
+    // Resolve the localized message before the await — the context is
+    // not safe to use across the async gap.
+    final updated = AppLocalizations.of(context)!.relayUpdated;
     final err = await vm.saveRelayUrl(_ctrl.text);
     if (!mounted) return;
     setState(() => _error = err);
     if (err == null) {
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Relay updated',
-            style: TextStyle(fontFamily: kMonoFamily),
+            updated,
+            style: const TextStyle(fontFamily: kMonoFamily),
           ),
-          duration: Duration(seconds: 2),
+          duration: const Duration(seconds: 2),
         ),
       );
     }
@@ -154,10 +159,11 @@ class _RelaySectionState extends State<_RelaySection> {
   Widget build(BuildContext context) {
     final vm = context.watch<SettingsViewModel>();
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionHeader('Relay'),
+        _SectionHeader(l10n.sectionRelay),
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
           child: Column(
@@ -176,7 +182,7 @@ class _RelaySectionState extends State<_RelaySection> {
                     color: colors.muted,
                     fontSize: 12,
                   ),
-                  helperText: 'Current: ${vm.effectiveRelayUrl}',
+                  helperText: l10n.relayCurrentHelper(vm.effectiveRelayUrl),
                   helperStyle: context.typo.mono.copyWith(
                     fontSize: 10,
                     color: colors.muted,
@@ -218,7 +224,7 @@ class _RelaySectionState extends State<_RelaySection> {
                         ),
                       ),
                       child: Text(
-                        'Save',
+                        l10n.saveLabel,
                         style: const TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 13,
@@ -232,7 +238,7 @@ class _RelaySectionState extends State<_RelaySection> {
                         _save();
                       },
                       child: Text(
-                        'Use default Relay',
+                        l10n.useDefaultRelay,
                         style: const TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 13,
@@ -257,10 +263,11 @@ class _DisplaySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final prefs = context.watch<Preferences>();
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _SectionHeader('Display'),
+        _SectionHeader(l10n.sectionDisplay),
         // Theme mode — System follows the OS; Light / Dark pin it.
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
@@ -268,7 +275,7 @@ class _DisplaySection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Theme',
+                l10n.themeLabel,
                 style: context.typo.sansBody.copyWith(color: colors.text),
               ),
               const SizedBox(height: 10),
@@ -276,18 +283,18 @@ class _DisplaySection extends StatelessWidget {
                 width: double.infinity,
                 child: SegmentedButton<ThemeMode>(
                   showSelectedIcon: false,
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: ThemeMode.system,
-                      label: Text('System'),
+                      label: Text(l10n.themeSystem),
                     ),
                     ButtonSegment(
                       value: ThemeMode.light,
-                      label: Text('Light'),
+                      label: Text(l10n.themeLight),
                     ),
                     ButtonSegment(
                       value: ThemeMode.dark,
-                      label: Text('Dark'),
+                      label: Text(l10n.themeDark),
                     ),
                   ],
                   selected: {prefs.themeMode},
@@ -306,7 +313,7 @@ class _DisplaySection extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Text size',
+                l10n.textSizeLabel,
                 style: context.typo.sansBody.copyWith(color: colors.text),
               ),
               const SizedBox(height: 10),
@@ -316,7 +323,17 @@ class _DisplaySection extends StatelessWidget {
                   showSelectedIcon: false,
                   segments: [
                     for (final scale in AppFontScale.values)
-                      ButtonSegment(value: scale, label: Text(scale.label)),
+                      ButtonSegment(
+                        value: scale,
+                        // Localized here rather than on the enum — enum
+                        // stays widget-free and the labels follow l10n.
+                        label: Text(switch (scale) {
+                          AppFontScale.small => l10n.fontSmall,
+                          AppFontScale.standard => l10n.fontDefault,
+                          AppFontScale.large => l10n.fontLarge,
+                          AppFontScale.extraLarge => l10n.fontXL,
+                        }),
+                      ),
                   ],
                   selected: {prefs.fontScale},
                   onSelectionChanged: (s) => prefs.setFontScale(s.first),
@@ -340,10 +357,16 @@ class _DisplaySection extends StatelessWidget {
                 width: double.infinity,
                 child: SegmentedButton<String>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'system', label: Text('System')),
-                    ButtonSegment(value: 'en', label: Text('English')),
-                    ButtonSegment(value: 'zh', label: Text('中文')),
+                  segments: [
+                    ButtonSegment(
+                      value: 'system',
+                      label: Text(l10n.localeSystem),
+                    ),
+                    // English / 中文 are proper names — intentionally not
+                    // localized so the options stay identifiable in any UI
+                    // language.
+                    const ButtonSegment(value: 'en', label: Text('English')),
+                    const ButtonSegment(value: 'zh', label: Text('中文')),
                   ],
                   selected: {prefs.localeOverride ?? 'system'},
                   onSelectionChanged: (s) =>
@@ -357,11 +380,11 @@ class _DisplaySection extends StatelessWidget {
           contentPadding: const EdgeInsets.symmetric(horizontal: 18),
           activeThumbColor: colors.accent,
           title: Text(
-            'Hide tool calls in chat',
+            l10n.hideToolCallsLabel,
             style: context.typo.sansBody.copyWith(color: colors.text),
           ),
           subtitle: Text(
-            'Only show your messages and the assistant replies.',
+            l10n.hideToolCallsSubtitle,
             style: context.typo.sansBody.copyWith(
               color: colors.muted,
               fontSize: 12,

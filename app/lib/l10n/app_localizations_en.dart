@@ -113,4 +113,105 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get scanQr => 'Scan QR';
+
+  @override
+  String get settingsTitle => 'Settings';
+
+  @override
+  String get closeLabel => 'Close';
+
+  @override
+  String get backLabel => 'Back';
+
+  @override
+  String get sectionDisplay => 'Display';
+
+  @override
+  String get sectionRelay => 'Relay';
+
+  @override
+  String get sectionPairings => 'Pairings';
+
+  @override
+  String get addNewPairing => 'Add new pairing';
+
+  @override
+  String get relayUpdated => 'Relay updated';
+
+  @override
+  String relayCurrentHelper(String url) {
+    return 'Current: $url';
+  }
+
+  @override
+  String get saveLabel => 'Save';
+
+  @override
+  String get useDefaultRelay => 'Use default Relay';
+
+  @override
+  String get themeLabel => 'Theme';
+
+  @override
+  String get themeSystem => 'System';
+
+  @override
+  String get themeLight => 'Light';
+
+  @override
+  String get themeDark => 'Dark';
+
+  @override
+  String get textSizeLabel => 'Text size';
+
+  @override
+  String get fontSmall => 'Small';
+
+  @override
+  String get fontDefault => 'Default';
+
+  @override
+  String get fontLarge => 'Large';
+
+  @override
+  String get fontXL => 'XL';
+
+  @override
+  String get localeSystem => 'System';
+
+  @override
+  String get hideToolCallsLabel => 'Hide tool calls in chat';
+
+  @override
+  String get hideToolCallsSubtitle =>
+      'Only show your messages and the assistant replies.';
+
+  @override
+  String get nicknameLabel => 'Nickname';
+
+  @override
+  String get nicknameLocalOnlyHint => 'Local only — the Mac is not notified.';
+
+  @override
+  String nicknameDefaultHelper(String name) {
+    return 'Default: $name';
+  }
+
+  @override
+  String get removeNickname => 'Remove nickname';
+
+  @override
+  String get cancelLabel => 'Cancel';
+
+  @override
+  String revokeTitle(String name) {
+    return 'Revoke \"$name\"?';
+  }
+
+  @override
+  String get revokeSubtitle =>
+      'You\'ll need to pair again from the PC or Mac to reconnect.';
+
+  @override
+  String get revokeLabel => 'Revoke';
 }

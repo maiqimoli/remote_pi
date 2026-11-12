@@ -307,6 +307,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan QR'**
   String get scanQr;
+
+  /// No description provided for @settingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settingsTitle;
+
+  /// No description provided for @closeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get closeLabel;
+
+  /// No description provided for @backLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get backLabel;
+
+  /// No description provided for @sectionDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display'**
+  String get sectionDisplay;
+
+  /// No description provided for @sectionRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay'**
+  String get sectionRelay;
+
+  /// No description provided for @sectionPairings.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairings'**
+  String get sectionPairings;
+
+  /// No description provided for @addNewPairing.
+  ///
+  /// In en, this message translates to:
+  /// **'Add new pairing'**
+  String get addNewPairing;
+
+  /// No description provided for @relayUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay updated'**
+  String get relayUpdated;
+
+  /// No description provided for @relayCurrentHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Current: {url}'**
+  String relayCurrentHelper(String url);
+
+  /// No description provided for @saveLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get saveLabel;
+
+  /// No description provided for @useDefaultRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Use default Relay'**
+  String get useDefaultRelay;
+
+  /// No description provided for @themeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme'**
+  String get themeLabel;
+
+  /// No description provided for @themeSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get themeSystem;
+
+  /// No description provided for @themeLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get themeLight;
+
+  /// No description provided for @themeDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get themeDark;
+
+  /// No description provided for @textSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Text size'**
+  String get textSizeLabel;
+
+  /// No description provided for @fontSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get fontSmall;
+
+  /// No description provided for @fontDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get fontDefault;
+
+  /// No description provided for @fontLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get fontLarge;
+
+  /// No description provided for @fontXL.
+  ///
+  /// In en, this message translates to:
+  /// **'XL'**
+  String get fontXL;
+
+  /// No description provided for @localeSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get localeSystem;
+
+  /// No description provided for @hideToolCallsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide tool calls in chat'**
+  String get hideToolCallsLabel;
+
+  /// No description provided for @hideToolCallsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Only show your messages and the assistant replies.'**
+  String get hideToolCallsSubtitle;
+
+  /// No description provided for @nicknameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Nickname'**
+  String get nicknameLabel;
+
+  /// No description provided for @nicknameLocalOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Local only — the Mac is not notified.'**
+  String get nicknameLocalOnlyHint;
+
+  /// No description provided for @nicknameDefaultHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Default: {name}'**
+  String nicknameDefaultHelper(String name);
+
+  /// No description provided for @removeNickname.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove nickname'**
+  String get removeNickname;
+
+  /// No description provided for @cancelLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancelLabel;
+
+  /// No description provided for @revokeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke \"{name}\"?'**
+  String revokeTitle(String name);
+
+  /// No description provided for @revokeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ll need to pair again from the PC or Mac to reconnect.'**
+  String get revokeSubtitle;
+
+  /// No description provided for @revokeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get revokeLabel;
 }
 
 class _AppLocalizationsDelegate
