@@ -232,6 +232,22 @@ class ConnectionManager extends Service {
   /// Active destination room (the Pi-side room id). 'main' = default.
   String get activeRoomId => _activeRoomId;
 
+  /// App-level ping — an inner `ping` frame the Pi extension answers `pong`.
+  ///
+  /// WHY this exists: a transient relay-side blip can detach this peer from
+  /// the extension's active-owner set while our WS stays "online" (no retry
+  /// fires, no offline→online edge → no re-sync). The extension then drops
+  /// ALL broadcasts to us, freezing the chat until the user re-enters the
+  /// room. The extension's auto-listener re-attaches on ANY inner message
+  /// from a known peer, so the heartbeat bounds that self-heal to one
+  /// interval instead of "whenever the user next acts".
+  void ping() {
+    final s = _status;
+    if (s is StatusOnline) {
+      unawaited(s.channel.send(Ping(id: _newId())));
+    }
+  }
+
   /// Switch the destination room WITHOUT closing the current WS. The
   /// outer envelope's `room` field on subsequent sends will carry this
   /// value. Use when the user taps a different Pi cwd on Home.

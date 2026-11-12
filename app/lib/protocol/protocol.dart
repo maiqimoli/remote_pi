@@ -800,11 +800,15 @@ sealed class ServerMessage {
 class AgentChunk extends ServerMessage {
   final String inReplyTo;
   final String delta;
-  AgentChunk({required this.inReplyTo, required this.delta});
+  ///LOCAL(patch): delta kind — 'thinking' for reasoning deltas (remote-pi
+  /// bridge emits them during PC-initiated turns). Null/other = body text.
+  final String? kind;
+  AgentChunk({required this.inReplyTo, required this.delta, this.kind});
 
   factory AgentChunk.fromJson(Map<String, dynamic> j) => AgentChunk(
     inReplyTo: j['in_reply_to'] as String,
     delta: j['delta'] as String,
+    kind: j['kind'] as String?,
   );
 }
 

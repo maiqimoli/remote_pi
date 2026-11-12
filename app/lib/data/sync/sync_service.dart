@@ -49,6 +49,9 @@ class SyncService extends Service {
 
   // Streaming — in-memory only (#7).
   final StringBuffer _chunkBuffer = StringBuffer();
+  ///LOCAL(patch): reasoning deltas (kind:'thinking') buffered separately so
+  /// the streaming bubble can render them as a distinct dark section.
+  final StringBuffer _thinkingBuffer = StringBuffer();
   String _chunkReplyTo = '';
   Timer? _flushTimer;
   StreamingMessage? _streaming;
@@ -456,8 +459,19 @@ class SyncService extends Service {
       return;
     }
     switch (msg) {
-      case AgentChunk(:final inReplyTo, :final delta):
-        _chunkBuffer.write(delta);
+      case AgentChunk(:final inReplyTo, :final delta, :final kind):
+        //LOCAL(patch): thinking deltas go to their own buffer; the first
+        // body-text delta after reasoning strips the bridge's "\n" closer so
+        // the body row doesn't start with a blank line.
+        if (kind == 'thinking') {
+          _thinkingBuffer.write(delta);
+        } else {
+          var body = delta;
+          if (_thinkingBuffer.isNotEmpty && _chunkBuffer.isEmpty) {
+            body = body.replaceFirst(RegExp('^\n+'), '');
+          }
+          if (body.isNotEmpty) _chunkBuffer.write(body);
+        }
         _chunkReplyTo = inReplyTo;
         _flushTimer?.cancel();
         _flushTimer = Timer(const Duration(milliseconds: 16), _flushChunks);
@@ -1082,14 +1096,25 @@ class SyncService extends Service {
   // ---------------------------------------------------------------------------
 
   void _flushChunks() {
-    if (_chunkBuffer.isEmpty) return;
+    final hasThinking = _thinkingBuffer.isNotEmpty;
+    if (_chunkBuffer.isEmpty && !hasThinking) return;
     final delta = _chunkBuffer.toString();
     _chunkBuffer.clear();
+    final thinking = _thinkingBuffer.toString();
+    _thinkingBuffer.clear();
     final cur = _streaming;
     if (cur != null && cur.inReplyTo == _chunkReplyTo) {
-      _emitStreaming(cur.appendDelta(delta));
+      _emitStreaming(
+        cur.appendDelta(delta).appendThinking(thinking),
+      );
     } else {
-      _emitStreaming(StreamingMessage(inReplyTo: _chunkReplyTo, buffer: delta));
+      _emitStreaming(
+        StreamingMessage(
+          inReplyTo: _chunkReplyTo,
+          buffer: delta,
+          thinking: thinking,
+        ),
+      );
     }
   }
 
@@ -1103,6 +1128,27 @@ class SyncService extends Service {
     // Drain any coalesced delta still sitting in the 16ms buffer.
     _flushTimer?.cancel();
     _flushTimer = null;
+    //LOCAL(patch): persist accumulated reasoning FIRST as its own
+    // "💭 "-prefixed assistant row (history replay renders the same shape),
+    // then the body text row. A thinking-only segment (reason → tool call)
+    // leaves the 💭 row and no blank body bubble.
+    final thinking = _thinkingBuffer.toString().trim();
+    _thinkingBuffer.clear();
+    if (thinking.isNotEmpty) {
+      final tid = 'agent_${uuid7()}';
+      // ignore: discarded_futures
+      _upsert(
+        MsgRole.assistant,
+        tid,
+        (seq, _) => MessageRecord(
+          id: tid,
+          seq: seq,
+          role: MsgRole.assistant,
+          text: '💭 $thinking',
+          ts: DateTime.now(),
+        ),
+      );
+    }
     if (_chunkBuffer.isNotEmpty) {
       final delta = _chunkBuffer.toString();
       _chunkBuffer.clear();
@@ -1136,6 +1182,7 @@ class SyncService extends Service {
     _flushTimer?.cancel();
     _flushTimer = null;
     _chunkBuffer.clear();
+    _thinkingBuffer.clear();
     _chunkReplyTo = '';
     _emitStreaming(null);
   }

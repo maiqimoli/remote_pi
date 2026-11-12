@@ -37,6 +37,12 @@ class ChatViewModel extends ViewModel<ChatState> {
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<ConnectionStatus>? _statusSub;
 
+  /// Periodic app-level ping while this chat is on screen. See
+  /// [ConnectionManager.ping] — re-attaches us to the Pi's active-owner set
+  /// after a silent detach, and keeps the chat self-healing without user
+  /// action. Canceled in [dispose].
+  Timer? _attachHeartbeat;
+
   PeerRecord? _activePeer;
   String _activeRoomId = 'main';
   bool _bootstrapping = true;
@@ -171,6 +177,16 @@ class ChatViewModel extends ViewModel<ChatState> {
     // Bind the writer + watch the DB for this (peer, room).
     await _sync.activate(epk, roomId);
     if (_disposed) return;
+
+    // Attach heartbeat: the room-open traffic (session_sync) already
+    // re-attaches us once; the timer keeps re-asserting it so a silent
+    // extension-side detach heals within one interval instead of stranding
+    // the user on a frozen chat.
+    _attachHeartbeat?.cancel();
+    _attachHeartbeat = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _conn.ping(),
+    );
     // Plan/32f — now that the writer owns THIS session (activate reset the
     // turn state on a switch, or kept it when re-entering the same session),
     // seed the in-memory streaming/working from it. Doing this here instead of
@@ -369,6 +385,7 @@ class ChatViewModel extends ViewModel<ChatState> {
   @override
   void dispose() {
     _disposed = true;
+    _attachHeartbeat?.cancel();
     _msgsSub?.cancel();
     _runtimeSub?.cancel();
     _streamingSub?.cancel();

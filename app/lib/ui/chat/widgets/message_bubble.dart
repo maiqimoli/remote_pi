@@ -1,6 +1,7 @@
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/image_bubble.dart';
+import 'package:app/ui/chat/widgets/thinking_card.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -199,6 +200,16 @@ class AssistantBubble extends StatelessWidget {
     // spanning the FULL content width (the message list already pads 16px on
     // each side) — unlike the user's right-aligned chat bubble, which stays
     // capped. Selectable so prose/code can be copied.
+    //LOCAL(patch): finalized reasoning rows ("💭 …" prefix written by the
+    // sync layer) render as the dark ThinkingCard so history matches the
+    // live streaming presentation instead of blending into the body.
+    final text = message.text;
+    if (text.startsWith('💭')) {
+      return SizedBox(
+        width: double.infinity,
+        child: ThinkingCard(text.replaceFirst(RegExp('^💭\\s*'), '')),
+      );
+    }
     return SizedBox(
       width: double.infinity,
       child: AgentMarkdown(message.text, selectable: true),

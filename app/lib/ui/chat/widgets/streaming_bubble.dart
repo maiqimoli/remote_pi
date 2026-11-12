@@ -1,5 +1,6 @@
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
+import 'package:app/ui/chat/widgets/thinking_card.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
@@ -36,15 +37,16 @@ class _StreamingBubbleState extends State<StreamingBubble>
   @override
   Widget build(BuildContext context) {
     final hasText = widget.streaming.buffer.isNotEmpty;
-    // Full content width (matches AssistantBubble). Cursor lives on its OWN
-    // line directly below the response (never inline beside wrapped text,
-    // which made it float toward the middle). No text yet → just the cursor.
+    //LOCAL(patch): reasoning renders as a dark ThinkingCard above the body;
+    // body text keeps full-width markdown. Cursor still on its own line.
+    final hasThinking = widget.streaming.thinking.isNotEmpty;
     return SizedBox(
       width: double.infinity,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (hasThinking) ThinkingCard(widget.streaming.thinking, live: true),
           // Render partial markdown live (gpt_markdown tolerates incomplete
           // syntax); not selectable while it's still changing.
           if (hasText) AgentMarkdown(widget.streaming.buffer),

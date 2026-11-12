@@ -198,18 +198,36 @@ class CompactionMsg extends ChatMessage {
 class StreamingMessage {
   final String inReplyTo; // id of the UserMsg being answered
   final String buffer;
+  ///LOCAL(patch): accumulated reasoning deltas (kind:'thinking' chunks).
+  /// Rendered as a distinct muted section above [buffer]; finalized as a
+  /// "💭 "-prefixed assistant row so history styling matches replay.
+  final String thinking;
 
-  const StreamingMessage({required this.inReplyTo, this.buffer = ''});
+  const StreamingMessage({
+    required this.inReplyTo,
+    this.buffer = '',
+    this.thinking = '',
+  });
 
-  StreamingMessage appendDelta(String delta) =>
-      StreamingMessage(inReplyTo: inReplyTo, buffer: buffer + delta);
+  StreamingMessage appendDelta(String delta) => StreamingMessage(
+    inReplyTo: inReplyTo,
+    buffer: buffer + delta,
+    thinking: thinking,
+  );
+
+  StreamingMessage appendThinking(String delta) => StreamingMessage(
+    inReplyTo: inReplyTo,
+    buffer: buffer,
+    thinking: thinking + delta,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is StreamingMessage &&
       other.inReplyTo == inReplyTo &&
-      other.buffer == buffer;
+      other.buffer == buffer &&
+      other.thinking == thinking;
 
   @override
-  int get hashCode => Object.hash(inReplyTo, buffer);
+  int get hashCode => Object.hash(inReplyTo, buffer, thinking);
 }
