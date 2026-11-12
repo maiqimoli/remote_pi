@@ -1794,6 +1794,7 @@ function _attachOwner(
   appPeerId: string,
   peerName: string,
   firstInner?: ClientMessage,
+  quiet?: boolean,
 ): PlainPeerChannel {
   const peerShort = appPeerId.slice(0, 8);
 
@@ -1813,11 +1814,15 @@ function _attachOwner(
   _attachPeerChannel(appPeerId, channel);
   _refreshFooter();
 
-  _safeNotify(
-    `[remote-pi] Owner attached: peer=${peerShort}, name=${peerName} ` +
-    `(${_activePeers.size} active)`,
-    "info",
-  );
+  // LOCAL PATCH: quiet suppresses the attach notify (ping-triggered channel
+  // refresh would otherwise spam every heartbeat interval).
+  if (!quiet) {
+    _safeNotify(
+      `[remote-pi] Owner attached: peer=${peerShort}, name=${peerName} ` +
+      `(${_activePeers.size} active)`,
+      "info",
+    );
+  }
 
   if (firstInner) {
     // The PlainPeerChannel listener fired on the same line that triggered
@@ -1856,10 +1861,9 @@ function _installAutoListener(relay: RelayClient): () => void {
     if (!outer.peer || !outer.ct) return;
 
     if (!hasListenerAuthority()) return;
-    // Already-attached owners: their PlainPeerChannel handles routing.
-    if (_activePeers.has(outer.peer)) return;
-
-    // Decode inner envelope (base64 JSON)
+    // Decode inner envelope (base64 JSON) — LOCAL PATCH: moved above the
+    // active-peer check so a heartbeat ping from an attached peer can
+    // refresh a stale channel (see ping branch below).
     let inner: ClientMessage;
     try {
       const plaintext = Buffer.from(outer.ct, "base64").toString("utf8");
@@ -1873,6 +1877,22 @@ function _installAutoListener(relay: RelayClient): () => void {
     } catch { return; }
 
     const appPeerId = outer.peer;
+
+    // Already-attached owners: their PlainPeerChannel handles routing.
+    if (_activePeers.has(appPeerId)) {
+      // LOCAL PATCH: heartbeat ping from an attached owner → refresh the
+      // outbound channel. After the app process restarts, the extension may
+      // keep broadcasting through the pre-restart channel object; swapping it
+      // on every liveness ping self-heals within one heartbeat interval. The
+      // old channel's listener (registered earlier on the shared relay ws)
+      // answers this ping; the fresh channel takes over outbound sends.
+      if (inner.type === "ping") {
+        const knownPing = await _findKnownPeer(appPeerId);
+        if (!hasListenerAuthority()) return;
+        _attachOwner(relay, appPeerId, knownPing?.name ?? "Android device", undefined, true);
+      }
+      return;
+    }
 
     if (inner.type === "pair_request") {
       await _handlePairRequest(relay, appPeerId, inner, hasListenerAuthority);
