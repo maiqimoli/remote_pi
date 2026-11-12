@@ -97,7 +97,11 @@ class UserBubble extends StatelessWidget {
                           fontSize: 11,
                         ),
                       ),
-                    ] else ...[
+                    ] else if (isFailed) ...[
+                      //LOCAL(fix): confirmed messages carry `ts` now, which
+                      //falls into this else when only the timestamp is
+                      //requested — render the red badge for genuine failures
+                      //only, never for delivered messages.
                       Icon(
                         LucideIcons.circleAlert,
                         size: 12,
