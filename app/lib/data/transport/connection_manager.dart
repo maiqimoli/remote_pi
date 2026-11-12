@@ -241,10 +241,12 @@ class ConnectionManager extends Service {
   /// room. The extension's auto-listener re-attaches on ANY inner message
   /// from a known peer, so the heartbeat bounds that self-heal to one
   /// interval instead of "whenever the user next acts".
-  void ping() {
+  void ping({String? room}) {
     final s = _status;
     if (s is StatusOnline) {
-      unawaited(s.channel.send(Ping(id: _newId())));
+      //LOCAL(patch room scoping): room travels with the heartbeat so the
+      //extension can scope attachment to the room being viewed.
+      unawaited(s.channel.send(Ping(id: _newId(), room: room)));
     }
   }
 

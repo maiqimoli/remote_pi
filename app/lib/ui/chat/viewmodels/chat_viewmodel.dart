@@ -185,10 +185,12 @@ class ChatViewModel extends ViewModel<ChatState> {
     _attachHeartbeat?.cancel();
     // Fire one ping immediately — a fresh app process re-asserts liveness
     // within the first second instead of waiting a full interval.
-    _conn.ping();
+    // LOCAL(patch room scoping): pings carry the room being viewed so the
+    // extension can attach the right session and detach the others.
+    _conn.ping(room: roomId);
     _attachHeartbeat = Timer.periodic(
       const Duration(seconds: 30),
-      (_) => _conn.ping(),
+      (_) => _conn.ping(room: _activeRoomId),
     );
     // Plan/32f — now that the writer owns THIS session (activate reset the
     // turn state on a switch, or kept it when re-entering the same session),

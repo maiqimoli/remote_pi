@@ -1012,4 +1012,46 @@ void main() {
       },
     );
   });
+
+  group('room scoping (LOCAL patch)', () {
+    test('chunk from another room is dropped; same-room and legacy flow', () async {
+      final s = await setup();
+      // Crosstalk from a sibling session on the same host: foreign room tag.
+      s.ch.push(AgentChunk(inReplyTo: 'u1', delta: 'foreign', room: 'other-room'));
+      await _settle();
+      expect(
+        s.sync.streaming,
+        isNull,
+        reason: 'foreign-room chunk must not open a streaming bubble',
+      );
+      // Same-room tagged chunk flows.
+      s.ch.push(AgentChunk(inReplyTo: 'u1', delta: 'own', room: 'main'));
+      await _settle();
+      expect(s.sync.streaming!.buffer, 'own');
+      // Untagged (old extension) still flows — back-compat.
+      s.ch.push(AgentChunk(inReplyTo: 'u1', delta: ' legacy'));
+      await _settle();
+      expect(s.sync.streaming!.buffer, 'own legacy');
+      s.conn.dispose();
+      s.sync.dispose();
+    });
+
+    test('agent_done from another room does not clear streaming state', () async {
+      final s = await setup();
+      s.ch.push(AgentChunk(inReplyTo: 'u1', delta: 'streaming...', room: 'main'));
+      await _settle();
+      s.ch.push(AgentDone(inReplyTo: 'u1', room: 'other-room'));
+      await _settle();
+      expect(
+        s.sync.streaming,
+        isNotNull,
+        reason: 'foreign done must not finalize this room\'s segment',
+      );
+      s.ch.push(AgentDone(inReplyTo: 'u1', room: 'main'));
+      await _settle();
+      expect(s.sync.streaming, isNull);
+      s.conn.dispose();
+      s.sync.dispose();
+    });
+  });
 }

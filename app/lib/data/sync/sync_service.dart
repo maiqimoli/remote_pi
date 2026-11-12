@@ -459,7 +459,17 @@ class SyncService extends Service {
       return;
     }
     switch (msg) {
-      case AgentChunk(:final inReplyTo, :final delta, :final kind):
+      case AgentChunk(
+        :final inReplyTo,
+        :final delta,
+        :final kind,
+        :final room,
+      ):
+        //LOCAL(patch room scoping): frames tagged with another room belong
+        //to a different session on the same host — drop them instead of
+        //rendering crosstalk. Null room = old extension → keep flowing
+        //(back-compat until every session restarts).
+        if (room != null && room != _activeRoomId) return;
         //LOCAL(patch): thinking deltas go to their own buffer; the first
         // body-text delta after reasoning strips the bridge's "\n" closer so
         // the body row doesn't start with a blank line.
@@ -477,7 +487,10 @@ class SyncService extends Service {
         _flushTimer = Timer(const Duration(milliseconds: 16), _flushChunks);
         _setWorking(true, replyTo: inReplyTo);
 
-      case AgentDone(:final inReplyTo):
+      case AgentDone(:final inReplyTo, :final room):
+        //LOCAL(patch room scoping): another session's turn end must not
+        //clear THIS room's streaming state (see AgentChunk guard above).
+        if (room != null && room != _activeRoomId) return;
         // Finalize whatever text accumulated since the last tool boundary.
         final text = _finalizeSegment();
         _clearSteeringLabel(inReplyTo);

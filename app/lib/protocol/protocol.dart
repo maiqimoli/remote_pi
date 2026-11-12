@@ -542,10 +542,19 @@ class Cancel extends ClientMessage {
 
 class Ping extends ClientMessage {
   final String id;
-  Ping({required this.id});
+  ///LOCAL(patch room scoping): the room the app is currently viewing.
+  ///The heartbeat carries it so each session can decide whether the
+  ///device is still attached to *its* room (attach refresh) or moved
+  ///elsewhere (detach). Null on old extensions → they ignore it.
+  final String? room;
+  Ping({required this.id, this.room});
 
   @override
-  Map<String, dynamic> toJson() => {'type': 'ping', 'id': id};
+  Map<String, dynamic> toJson() => {
+    'type': 'ping',
+    'id': id,
+    if (room != null) 'room': room,
+  };
 }
 
 class PairRequest extends ClientMessage {
@@ -803,25 +812,37 @@ class AgentChunk extends ServerMessage {
   ///LOCAL(patch): delta kind — 'thinking' for reasoning deltas (remote-pi
   /// bridge emits them during PC-initiated turns). Null/other = body text.
   final String? kind;
-  AgentChunk({required this.inReplyTo, required this.delta, this.kind});
+  ///LOCAL(patch room scoping): session room id the chunk belongs to. Null
+  ///on old extensions → treated as current room (back-compat).
+  final String? room;
+  AgentChunk({
+    required this.inReplyTo,
+    required this.delta,
+    this.kind,
+    this.room,
+  });
 
   factory AgentChunk.fromJson(Map<String, dynamic> j) => AgentChunk(
     inReplyTo: j['in_reply_to'] as String,
     delta: j['delta'] as String,
     kind: j['kind'] as String?,
+    room: j['room'] as String?,
   );
 }
 
 class AgentDone extends ServerMessage {
   final String inReplyTo;
   final Usage? usage;
-  AgentDone({required this.inReplyTo, this.usage});
+  ///LOCAL(patch room scoping): session room id; null = old extension.
+  final String? room;
+  AgentDone({required this.inReplyTo, this.usage, this.room});
 
   factory AgentDone.fromJson(Map<String, dynamic> j) => AgentDone(
     inReplyTo: j['in_reply_to'] as String,
     usage: j['usage'] != null
         ? Usage.fromJson(j['usage'] as Map<String, dynamic>)
         : null,
+    room: j['room'] as String?,
   );
 }
 
