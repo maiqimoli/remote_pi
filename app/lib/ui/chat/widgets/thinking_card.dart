@@ -45,7 +45,7 @@ class _ThinkingCardState extends State<ThinkingCard> {
     final body = TextStyle(
       fontSize: 13,
       height: 1.45,
-      color: colors.muted,
+      color: colors.muted2,
       // Explicitly NOT italic (user preference) — the card chrome alone
       // separates reasoning from the body.
       fontStyle: FontStyle.normal,
@@ -57,11 +57,11 @@ class _ThinkingCardState extends State<ThinkingCard> {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       decoration: BoxDecoration(
         color: dark
-            ? Colors.white.withValues(alpha: 0.06)
+            ? Colors.white.withValues(alpha: 0.09)
             : Colors.black.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: dark ? Colors.white12 : Colors.black12,
+          color: dark ? Colors.white.withValues(alpha: 0.14) : Colors.black12,
         ),
       ),
       child: Column(
@@ -76,7 +76,9 @@ class _ThinkingCardState extends State<ThinkingCard> {
               Text(
                 AppLocalizations.of(context)!.thinkingLabel,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: colors.muted,
+                  // muted2 — one step brighter than body-muted: the label
+                  // must stay legible on the tinted card at 11-12px.
+                  color: colors.muted2,
                 ),
               ),
             ],

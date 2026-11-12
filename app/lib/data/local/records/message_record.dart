@@ -113,9 +113,10 @@ class MessageRecord {
           status: pending ? UserMsgStatus.pending : UserMsgStatus.confirmed,
           steering: steering,
           image: image,
+          ts: ts,
         );
       case MsgRole.assistant:
-        return AssistantMsg(id: id, text: text);
+        return AssistantMsg(id: id, text: text, ts: ts);
       case MsgRole.tool:
         final t = tool;
         return ToolEvent(
@@ -126,9 +127,10 @@ class MessageRecord {
           status: t?.status ?? ToolEventStatus.pending,
           result: t?.result,
           error: t?.error,
+          ts: ts,
         );
       case MsgRole.compaction:
-        return CompactionMsg(id: id, summary: text, tokensBefore: tokensBefore);
+        return CompactionMsg(id: id, summary: text, tokensBefore: tokensBefore, ts: ts);
     }
   }
 }

@@ -7,7 +7,12 @@
 
 sealed class ChatMessage {
   final String id;
-  const ChatMessage({required this.id});
+
+  /// Wall-clock time the wire event carried (history replay) or the
+  /// receive time (live). Null for locally-synthetic rows. Rendered as
+  /// small HH:mm metadata next to the bubble.
+  final DateTime? ts;
+  const ChatMessage({required this.id, this.ts});
 }
 
 /// Plan/24-fix-app-source-of-truth: every UserMsg is tagged with the
@@ -85,6 +90,7 @@ class UserMsg extends ChatMessage {
     this.status = UserMsgStatus.confirmed,
     this.steering = false,
     this.image,
+    super.ts,
   });
 
   UserMsg copyWith({UserMsgStatus? status, bool? steering}) => UserMsg(
@@ -110,7 +116,7 @@ class UserMsg extends ChatMessage {
 
 class AssistantMsg extends ChatMessage {
   final String text;
-  const AssistantMsg({required super.id, required this.text});
+  const AssistantMsg({required super.id, required this.text, super.ts});
 
   @override
   bool operator ==(Object other) =>
@@ -136,6 +142,7 @@ class ToolEvent extends ChatMessage {
     this.status = ToolEventStatus.pending,
     this.result,
     this.error,
+    super.ts,
   });
 
   ToolEvent copyWith({
@@ -178,6 +185,7 @@ class CompactionMsg extends ChatMessage {
     required super.id,
     required this.summary,
     this.tokensBefore,
+    super.ts,
   });
 
   @override

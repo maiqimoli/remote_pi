@@ -100,6 +100,11 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
           themeMode: prefs.themeMode,
+          // Language override — null follows the system locale;
+          // 'en' / 'zh' pin the UI language from Settings > Display.
+          locale: prefs.localeOverride == null
+              ? null
+              : Locale(prefs.localeOverride!),
           routerConfig: _router,
           debugShowCheckedModeBanner: false,
           // i18n — en is the template locale; zh (简体中文) rides along.

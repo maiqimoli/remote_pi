@@ -9,6 +9,9 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get languageLabel => 'Language';
+
+  @override
   String get appTitle => 'Remote Pi';
 
   @override

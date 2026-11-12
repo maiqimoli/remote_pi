@@ -9,6 +9,9 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get languageLabel => '语言';
+
+  @override
   String get appTitle => 'Remote Pi';
 
   @override

@@ -99,8 +99,10 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Dark palette (default). Mirrors the original `app_theme.dart` constants.
   static const AppColors dark = AppColors(
     bg: Color(0xFF000000),
-    surface: Color(0xFF0A0A0A),
-    border: Color(0xFF1A1A1A),
+    // LOCAL(patch): lifted one step so cards/sheets/bubbles read as layers
+    // on the AMOLED black — #0A0A0A-on-#000 was ~4% luminance and invisible.
+    surface: Color(0xFF121216),
+    border: Color(0xFF2A2A30),
     text: Color(0xFFFFFFFF),
     muted: Color(0xFF6B6B6B),
     muted2: Color(0xFF8A8A8A),
@@ -111,12 +113,12 @@ class AppColors extends ThemeExtension<AppColors> {
     error: Color(0xFFE5484D),
     warning: Color(0xFFFFB300),
     working: Color(0xFF3FA9F5),
-    codeBg: Color(0xFF050505),
-    userBubble: Color(0xFF1A1A1A),
-    modelBadgeBg: Color(0xFF161616),
-    modelBadgeBorder: Color(0xFF1F1F1F),
-    denyBorder: Color(0xFF2A2A2A),
-    inputFill: Color(0xFF0E0E0E),
+    codeBg: Color(0xFF0D0D11),
+    userBubble: Color(0xFF232329),
+    modelBadgeBg: Color(0xFF1C1C22),
+    modelBadgeBorder: Color(0xFF2C2C33),
+    denyBorder: Color(0xFF33333A),
+    inputFill: Color(0xFF15151A),
   );
 
   /// Light palette — derived from [dark]. Foreground tints are tuned for

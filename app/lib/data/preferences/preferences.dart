@@ -18,6 +18,9 @@ class Preferences extends ChangeNotifier {
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
+  /// Language override. `null` = follow the system locale; `en` / `zh`
+  /// pin the UI language regardless of the OS setting.
+  String? _localeOverride;
 
   Preferences([FlutterSecureStorage? store])
       : _store = store ?? const FlutterSecureStorage();
@@ -28,6 +31,7 @@ class Preferences extends ChangeNotifier {
   static const _kOnboardingCompletedKey = 'prefs.onboarding_completed';
   static const _kThemeModeKey = 'prefs.theme_mode';
   static const _kFontScaleKey = 'prefs.font_scale';
+  static const _kLocaleOverrideKey = 'prefs.locale_override';
 
   /// True → chat hides `ToolEvent` rows (only user/assistant text remain).
   bool get hideToolCalls => _hideToolCalls;
@@ -84,6 +88,11 @@ class Preferences extends ChangeNotifier {
   /// `copyWith(fontSize: …)` overrides that a typography-only change would miss.
   AppFontScale get fontScale => _fontScale;
 
+  /// Preferred UI language. `null` (default) follows the system locale;
+  /// `'en'` / `'zh'` pin the language. Consumed by `MaterialApp` in
+  /// `main.dart` (`locale:`) and set from the Settings "Display" section.
+  String? get localeOverride => _localeOverride;
+
   /// Hydrate from secure storage. Safe to call multiple times.
   Future<void> load() async {
     var changed = false;
@@ -126,6 +135,12 @@ class Preferences extends ChangeNotifier {
     final scale = AppFontScale.fromName(await _store.read(key: _kFontScaleKey));
     if (scale != _fontScale) {
       _fontScale = scale;
+      changed = true;
+    }
+
+    final locale = _localeOverrideFromString(await _store.read(key: _kLocaleOverrideKey));
+    if (locale != _localeOverride) {
+      _localeOverride = locale;
       changed = true;
     }
 
@@ -199,6 +214,30 @@ class Preferences extends ChangeNotifier {
     _themeMode = value;
     await _store.write(key: _kThemeModeKey, value: value.name);
     notifyListeners();
+  }
+
+  /// Persist the preferred UI language. `null` clears the override
+  /// (follow system). Stored as a stable string so the value survives
+  /// enum/locale reordering.
+  Future<void> setLocaleOverride(String? value) async {
+    if (_localeOverride == value) return;
+    _localeOverride = value;
+    if (value == null) {
+      await _store.delete(key: _kLocaleOverrideKey);
+    } else {
+      await _store.write(key: _kLocaleOverrideKey, value: value);
+    }
+    notifyListeners();
+  }
+
+  static String? _localeOverrideFromString(String? raw) {
+    switch (raw) {
+      case 'en':
+      case 'zh':
+        return raw;
+      default:
+        return null;
+    }
   }
 
   /// Persist the preferred [AppFontScale]. Stored by `name` so the value

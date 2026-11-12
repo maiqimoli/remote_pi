@@ -325,6 +325,34 @@ class _DisplaySection extends StatelessWidget {
             ],
           ),
         ),
+        // Language — System follows the OS locale; English / 中文 pin it.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppLocalizations.of(context)!.languageLabel,
+                style: context.typo.sansBody.copyWith(color: colors.text),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'system', label: Text('System')),
+                    ButtonSegment(value: 'en', label: Text('English')),
+                    ButtonSegment(value: 'zh', label: Text('中文')),
+                  ],
+                  selected: {prefs.localeOverride ?? 'system'},
+                  onSelectionChanged: (s) =>
+                      prefs.setLocaleOverride(s.first == 'system' ? null : s.first),
+                ),
+              ),
+            ],
+          ),
+        ),
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 18),
           activeThumbColor: colors.accent,

@@ -1,5 +1,6 @@
 {
   "@@locale": "zh",
+  "languageLabel": "语言",
   "appTitle": "Remote Pi",
   "back": "返回",
   "continueLabel": "继续",

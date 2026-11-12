@@ -63,12 +63,23 @@ class UserBubble extends StatelessWidget {
                       ),
                     ),
             ),
-            if (isPending || isSteering || isFailed)
+            if (isPending || isSteering || isFailed || message.ts != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, right: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (message.ts != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          '${message.ts!.hour.toString().padLeft(2, '0')}:${message.ts!.minute.toString().padLeft(2, '0')}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.muted,
+                          ),
+                        ),
+                      ),
                     if (isPending || isSteering) ...[
                       SizedBox(
                         width: 10,
@@ -192,7 +203,10 @@ class CompactionBubble extends StatelessWidget {
 
 class AssistantBubble extends StatelessWidget {
   final AssistantMsg message;
-  const AssistantBubble(this.message, {super.key});
+
+  /// Show the "Pi · HH:mm" source row (first assistant row of a turn).
+  final bool showMeta;
+  const AssistantBubble(this.message, {super.key, this.showMeta = false});
 
   @override
   Widget build(BuildContext context) {
@@ -204,15 +218,57 @@ class AssistantBubble extends StatelessWidget {
     // sync layer) render as the dark ThinkingCard so history matches the
     // live streaming presentation instead of blending into the body.
     final text = message.text;
+    final Widget content;
     if (text.startsWith('💭')) {
-      return SizedBox(
-        width: double.infinity,
-        child: ThinkingCard(text.replaceFirst(RegExp('^💭\\s*'), '')),
-      );
+      content = ThinkingCard(text.replaceFirst(RegExp('^💭\\s*'), ''));
+    } else {
+      content = AgentMarkdown(text, selectable: true);
     }
+    if (!showMeta) {
+      return SizedBox(width: double.infinity, child: content);
+    }
+    // Source identity row — labels who produced this turn so foreign
+    // content (e.g. cross-session bleed) is easier to tell apart.
+    final colors = context.colors;
+    final ts = message.ts;
     return SizedBox(
       width: double.infinity,
-      child: AgentMarkdown(message.text, selectable: true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.modelBadgeBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: colors.modelBadgeBorder),
+                ),
+                child: Text(
+                  'Pi',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: colors.muted2,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+              if (ts != null) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}',
+                  style: TextStyle(fontSize: 11, color: colors.muted),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          content,
+        ],
+      ),
     );
   }
 }

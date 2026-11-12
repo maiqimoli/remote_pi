@@ -586,7 +586,10 @@ class _MessageList extends StatelessWidget {
       reverse: true,
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
       itemCount: itemCount,
-      separatorBuilder: (context, idx) => const SizedBox(height: 14),
+      // Turn grouping — a tight 8px rhythm inside a turn (user → tools →
+      // reply reads as one block) and a wide 24px break above each new turn
+      // opener (user message / compaction marker).
+      separatorBuilder: (context, idx) => SizedBox(height: _gapAfter(idx)),
       itemBuilder: (_, i) {
         // Index 0 = bottom = newest. Stable keys are REQUIRED here: when the
         // streaming bubble appears/disappears at index 0 every other item's
@@ -606,13 +609,41 @@ class _MessageList extends StatelessWidget {
           key: ValueKey(msg.id),
           child: switch (msg) {
             UserMsg() => UserBubble(msg),
-            AssistantMsg() => AssistantBubble(msg),
+            AssistantMsg() => AssistantBubble(
+              msg,
+              showMeta: _isAssistantTurnStart(msgIdx),
+            ),
             ToolEvent() => ToolRequestCard(tool: msg, onDecide: onDecide),
             CompactionMsg() => CompactionBubble(msg),
           },
         );
       },
     );
+  }
+
+  /// Model index of the NEWER message beside visual separator [idx].
+  /// With `reverse: true`, separator idx separates item idx (newer) from
+  /// item idx+1 (older). Returns null when the newer side is the streaming
+  /// bubble (no message row there).
+  int? _newerMsgIdxOfSeparator(int idx) {
+    final offset = streaming != null ? 1 : 0;
+    final m = messages.length - 1 - (idx - offset);
+    return (m >= 0 && m < messages.length) ? m : null;
+  }
+
+  double _gapAfter(int sepIdx) {
+    final m = _newerMsgIdxOfSeparator(sepIdx);
+    if (m == null) return 8;
+    final msg = messages[m];
+    return (msg is UserMsg || msg is CompactionMsg) ? 24 : 8;
+  }
+
+  /// The first finalized assistant row of a turn (right after the user
+  /// message or tool cards) carries the source/time meta row; continuation
+  /// paragraphs stay clean.
+  bool _isAssistantTurnStart(int msgIdx) {
+    if (msgIdx <= 0) return true;
+    return messages[msgIdx - 1] is! AssistantMsg;
   }
 }
 
