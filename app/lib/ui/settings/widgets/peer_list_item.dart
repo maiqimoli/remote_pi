@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -48,14 +49,14 @@ class PeerListItem extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         color: Colors.red.shade900,
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(LucideIcons.trash2, color: Colors.white, size: 18),
-            SizedBox(width: 6),
+            const Icon(LucideIcons.trash2, color: Colors.white, size: 18),
+            const SizedBox(width: 6),
             Text(
-              'Revoke',
-              style: TextStyle(
+              AppLocalizations.of(context)!.revokeLabel,
+              style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -119,7 +120,7 @@ class PeerListItem extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'Edit nickname',
+              tooltip: AppLocalizations.of(context)!.editNickname,
               icon: const Icon(LucideIcons.pencil, size: 18),
               color: colors.muted2,
               onPressed: onEditNickname,

@@ -29,13 +29,9 @@ const String kDefaultRelayUrl = 'https://relay-rp1.jacobmoura.work';
 /// localization later. Empty input gets a more generic message; the
 /// ws/wss case is called out explicitly so the user understands the
 /// app does the conversion internally.
-const String kRelayUrlInvalidScheme =
-    'Use http:// or https:// (not ws:// or wss:// — the app converts '
-    'to WebSocket automatically).';
+const String kRelayUrlInvalidScheme = 'relay_invalid_scheme';
 
-const String kRelayUrlInvalidGeneric =
-    'Enter a valid URL starting with https:// (or http:// for local '
-    'relays).';
+const String kRelayUrlInvalidGeneric = 'relay_invalid_generic';
 
 /// Returns the effective relay URL the app should connect to.
 /// Falls back to [kDefaultRelayUrl] when no user override is set.
@@ -82,10 +78,11 @@ bool isValidRelayUrl(String url) {
   return true;
 }
 
-/// Returns the user-facing rejection message for [url]. Returns `null`
-/// when the URL is valid. Distinguishes the ws/wss case (specific
-/// hint about internal conversion) from generic invalid scheme /
-/// malformed input.
+/// Returns the machine-readable rejection code for [url]. Returns `null`
+/// when the URL is valid. The UI layer (relay_step / settings_page via
+/// `localizedRelayError`) maps codes to localized copy. Distinguishes
+/// the ws/wss case (specific hint about internal conversion) from
+/// generic invalid scheme / malformed input.
 String? relayUrlValidationMessage(String url) {
   if (url.isEmpty) return kRelayUrlInvalidGeneric;
   if (url.startsWith('ws://') || url.startsWith('wss://')) {

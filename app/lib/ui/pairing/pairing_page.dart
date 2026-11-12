@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/pairing/states/pairing_state.dart';
 import 'package:app/ui/pairing/viewmodels/pairing_viewmodel.dart';
@@ -75,7 +76,7 @@ class _PairingPageState extends State<PairingPage> {
       backgroundColor: colors.bg,
       appBar: AppBar(
         backgroundColor: colors.bg,
-        title: const Text('Pair device'),
+        title: Text(AppLocalizations.of(context)!.pairTitle),
       ),
       body: _buildBody(state, vm),
     );
@@ -119,6 +120,7 @@ class _PairingPageState extends State<PairingPage> {
 
   Widget _buildScannerBody(PairingState state) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final isConnecting = state is PairingConnecting;
     final sessionName = isConnecting ? state.sessionName : null;
 
@@ -150,8 +152,8 @@ class _PairingPageState extends State<PairingPage> {
           right: 0,
           child: Text(
             isConnecting
-                ? 'Connecting to $sessionName…'
-                : 'Point camera at the QR shown in your Mac terminal',
+                ? l10n.pairConnectingTo(sessionName!)
+                : l10n.pairScanHint,
             textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.white70, fontSize: 14),
           ),
@@ -166,7 +168,7 @@ class _PairingPageState extends State<PairingPage> {
               icon: Icon(LucideIcons.clipboardPaste,
                   size: 16, color: colors.accent),
               label: Text(
-                "Can't scan? Paste code instead",
+                l10n.pairPasteInstead,
                 style: TextStyle(
                   color: colors.accent,
                   fontSize: 13,
@@ -259,6 +261,23 @@ class _ErrorView extends StatelessWidget {
     required this.onRetry,
   });
 
+  /// Known [PairingError] codes arrive as machine codes (the viewmodel
+  /// stopped carrying English copy so the UI can localize); map them
+  /// here. Anything else (e.g. `e.toString()` from unexpected throws)
+  /// is displayed verbatim.
+  static String _displayMessage(BuildContext context, String raw) {
+    final l10n = AppLocalizations.of(context)!;
+    return switch (raw) {
+      'pair_timeout' => l10n.pairErrTimeout,
+      'token_expired' => l10n.pairErrTokenExpired,
+      'token_consumed' => l10n.pairErrTokenConsumed,
+      'token_unknown' => l10n.pairErrTokenUnknown,
+      'relay_mismatch' => l10n.pairErrRelayMismatch,
+      'unexpected_response' => l10n.unrecognizedCode,
+      _ => raw,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -275,7 +294,7 @@ class _ErrorView extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              message,
+              _displayMessage(context, message),
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.muted2, fontSize: 14),
             ),
@@ -287,7 +306,7 @@ class _ErrorView extends StatelessWidget {
                   backgroundColor: colors.accent,
                   foregroundColor: colors.onAccent,
                 ),
-                child: const Text('Try again'),
+                child: Text(AppLocalizations.of(context)!.retryLabel),
               ),
             ],
           ],

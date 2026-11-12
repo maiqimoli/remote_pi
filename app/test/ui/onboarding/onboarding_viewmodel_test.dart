@@ -165,14 +165,14 @@ void main() {
         final err1 =
             (s.vm.state as OnboardingInProgress).customRelayError;
         expect(err1, isNotNull);
-        expect(err1, contains('ws://'));
-        expect(err1, contains('http://'));
+        // Machine codes — localized in relay_step via localizedRelayError.
+        expect(err1, 'relay_invalid_scheme');
 
         s.vm.setCustomRelayUrl('wss://relay.example');
         final err2 =
             (s.vm.state as OnboardingInProgress).customRelayError;
         expect(err2, isNotNull);
-        expect(err2, contains('ws://'));
+        expect(err2, 'relay_invalid_scheme');
       },
     );
 

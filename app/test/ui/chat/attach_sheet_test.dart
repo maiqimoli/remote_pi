@@ -1,6 +1,7 @@
 // Plan/30 + tablet fix — the Camera/Gallery attach sheet must close when the
 // tablet's selected session changes out from under it.
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/widgets/attach_sheet.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,8 @@ void main() {
     late BuildContext pageContext;
     await tester.pumpWidget(
       MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
         home: ChangeNotifierProvider<SessionSelection>.value(
           value: selection,
           child: Builder(

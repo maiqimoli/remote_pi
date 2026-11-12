@@ -65,8 +65,9 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   String get relayUrlOverride => _prefs.relayUrl ?? kDefaultRelayUrl;
 
   Future<String?> saveRelayUrl(String? value) async {
+    // Returns machine codes consumed by `localizedRelayError` in the UI.
     if (value == null || value.trim().isEmpty) {
-      return 'Enter a URL or clear the field to use the default relay.';
+      return 'relay_missing';
     }
     final trimmed = value.trim();
 

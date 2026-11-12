@@ -1,4 +1,5 @@
 import 'package:app/data/actions/actions_repository.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/chat/quick_actions/viewmodels/quick_actions_viewmodel.dart';
@@ -102,7 +103,7 @@ class _ModelPickerBodyState extends State<_ModelPickerBody> {
                       return _ErrorState(
                         message: snap.error is ActionFailure
                             ? (snap.error as ActionFailure).message
-                            : 'Failed to load models',
+                            : AppLocalizations.of(context)!.modelsLoadFailed,
                         onRetry: _refresh,
                       );
                     }
@@ -158,12 +159,12 @@ class _Header extends StatelessWidget {
           IconButton(
             icon: Icon(LucideIcons.arrowLeft, size: 18, color: colors.muted),
             onPressed: () => Navigator.of(context).pop(),
-            tooltip: 'Back',
+            tooltip: AppLocalizations.of(context)!.backTooltip,
           ),
           const SizedBox(width: 4),
           Expanded(
             child: Text(
-              'Choose a model',
+              AppLocalizations.of(context)!.chooseModel,
               style: TextStyle(
                 fontFamily: kMonoFamily,
                 fontSize: 13,
@@ -417,7 +418,7 @@ class _EmptyState extends StatelessWidget {
       height: 120,
       child: Center(
         child: Text(
-          'No models available',
+          AppLocalizations.of(context)!.noModels,
           style: TextStyle(
             fontFamily: kMonoFamily,
             fontSize: 12,
@@ -458,9 +459,9 @@ class _ErrorState extends StatelessWidget {
               foregroundColor: colors.accent,
               side: BorderSide(color: colors.border),
             ),
-            child: const Text(
-              'Retry',
-              style: TextStyle(fontFamily: kMonoFamily, fontSize: 12),
+            child: Text(
+              AppLocalizations.of(context)!.retryLabel,
+              style: const TextStyle(fontFamily: kMonoFamily, fontSize: 12),
             ),
           ),
         ],

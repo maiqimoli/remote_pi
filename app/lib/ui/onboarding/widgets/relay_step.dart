@@ -1,5 +1,6 @@
 import 'package:app/data/transport/relay_config.dart';
 import 'package:app/l10n/app_localizations.dart';
+import 'package:app/ui/core/relay_error_l10n.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/onboarding/states/onboarding_state.dart';
 import 'package:flutter/material.dart';
@@ -330,7 +331,10 @@ class _CustomRelayCard extends StatelessWidget {
                     hintText: 'https://my-relay.com',
                     hintStyle:
                         TextStyle(fontFamily: kMonoFamily, color: colors.muted),
-                    errorText: error,
+                    errorText: localizedRelayError(
+                      AppLocalizations.of(context)!,
+                      error,
+                    ),
                     errorStyle: TextStyle(
                       fontFamily: kMonoFamily,
                       fontSize: 10,

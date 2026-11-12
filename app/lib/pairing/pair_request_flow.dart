@@ -34,8 +34,12 @@ abstract class PeerTransport {
 
 class PairingError implements Exception {
   final String code;
+
+  /// Optional human copy. The viewmodel only forwards [code] to the UI
+  /// (which maps known codes to localized strings), so this stays for
+  /// logging/debugging. Servers may omit it.
   final String message;
-  const PairingError({required this.code, required this.message});
+  const PairingError({required this.code, this.message = ''});
 
   @override
   String toString() => 'PairingError($code): $message';

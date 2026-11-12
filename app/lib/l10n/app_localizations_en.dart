@@ -214,4 +214,356 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get revokeLabel => 'Revoke';
+
+  @override
+  String get welcomeTagline => 'Control your Pi agent from anywhere';
+
+  @override
+  String get welcomeBody =>
+      'Pair this app with the Pi running on your computer (Mac, Linux, or Windows) so you can chat with it even when you\'re away from home.';
+
+  @override
+  String get getStarted => 'Get started';
+
+  @override
+  String get pairTitle => 'Pair device';
+
+  @override
+  String pairConnectingTo(String name) {
+    return 'Connecting to $name…';
+  }
+
+  @override
+  String get pairScanHint =>
+      'Point camera at the QR shown in your computer terminal';
+
+  @override
+  String get pairPasteInstead => 'Can\'t scan? Paste code instead';
+
+  @override
+  String get retryLabel => 'Try again';
+
+  @override
+  String get pasteTitle => 'Paste pairing code';
+
+  @override
+  String get pasteHint =>
+      'Can\'t scan the QR? Paste the text from your computer terminal below. It starts with remotepi://pair?…';
+
+  @override
+  String get pasteFromClipboard => 'Paste from clipboard';
+
+  @override
+  String get pairButton => 'Pair';
+
+  @override
+  String get nameThisDevice => 'Name this computer';
+
+  @override
+  String get nicknamePickHint =>
+      'Pick a label so this device is easy to spot in your list. You can change it later from the home screen.';
+
+  @override
+  String get skipLabel => 'Skip';
+
+  @override
+  String get relayMissing =>
+      'Enter a URL or clear the field to use the default relay.';
+
+  @override
+  String get relayInvalidScheme =>
+      'Use http:// or https:// (not ws:// or wss:// — the app converts to WebSocket automatically).';
+
+  @override
+  String get relayInvalidGeneric =>
+      'Enter a valid URL starting with https:// (or http:// for local relays).';
+
+  @override
+  String get editNickname => 'Edit nickname';
+
+  @override
+  String get updateAvailable => 'Update available';
+
+  @override
+  String get dismissLabel => 'Dismiss';
+
+  @override
+  String get syncTitle => 'Sync required';
+
+  @override
+  String get syncWhyIcloud =>
+      'Remote Pi keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.';
+
+  @override
+  String get syncWhyBlockstore =>
+      'Remote Pi keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.';
+
+  @override
+  String get syncEnableSteps => 'To enable, on this device:';
+
+  @override
+  String get syncCheckAgain => 'Check again';
+
+  @override
+  String get syncStepScreenLock => 'Set up a screen lock';
+
+  @override
+  String get syncStepScreenLockPath => 'Settings › Security › Screen lock';
+
+  @override
+  String get syncStepScreenLockNote =>
+      'PIN, pattern or biometrics — required by Block Store.';
+
+  @override
+  String get syncStepGoogleBackup => 'Turn on Google Backup';
+
+  @override
+  String get syncStepGoogleBackupPath =>
+      'Settings › System › Backup\n(Samsung: Settings › Accounts and backup › Backup data)';
+
+  @override
+  String get syncStepGoogleAccount => 'Sign in to a Google account';
+
+  @override
+  String get syncStepGoogleAccountPath =>
+      'Settings › Passwords & accounts › Add account › Google';
+
+  @override
+  String get syncStepIcloud => 'Sign in to iCloud';
+
+  @override
+  String get syncStepIcloudPath => 'Settings › [your name]';
+
+  @override
+  String get syncStepIcloudNote =>
+      'If you see \"Sign in to your iPhone\" at the top, tap it.';
+
+  @override
+  String get syncStepKeychain => 'Turn on iCloud Keychain';
+
+  @override
+  String get syncStepKeychainPath =>
+      'Settings › [your name] › iCloud › Passwords and Keychain';
+
+  @override
+  String get syncStepKeychainNote => 'Toggle \"Sync this iPhone\" on.';
+
+  @override
+  String get settingsTooltip => 'Settings';
+
+  @override
+  String get statusConnected => 'Connected';
+
+  @override
+  String get statusAwaitingPairing => 'Awaiting pairing';
+
+  @override
+  String get statusOffline => 'Offline';
+
+  @override
+  String get renameSession => 'Rename session';
+
+  @override
+  String get deleteSessionLocal => 'Delete session (local only)';
+
+  @override
+  String get deleteUnavailableHint => 'Only available when the room is offline';
+
+  @override
+  String get deleteSessionTitle => 'Delete session?';
+
+  @override
+  String get deleteSessionBody =>
+      'Removes locally only. If the session comes back online on the Pi, it reappears in the list.';
+
+  @override
+  String get deleteLabel => 'Delete';
+
+  @override
+  String get filterAll => 'All';
+
+  @override
+  String get filterOnline => 'Online';
+
+  @override
+  String get filterOffline => 'Offline';
+
+  @override
+  String get emptyOnlineTitle => 'No sessions online';
+
+  @override
+  String get emptyOnlineBody =>
+      'Live sessions appear here when a paired Pi is active.';
+
+  @override
+  String get emptyOfflineTitle => 'No offline sessions';
+
+  @override
+  String get emptyOfflineBody =>
+      'Sessions you\'ve seen before that aren\'t live show up here.';
+
+  @override
+  String get emptyAllTitle => 'Nothing here…';
+
+  @override
+  String get emptyAllBody =>
+      'When a paired Pi opens a session, it shows up here.';
+
+  @override
+  String lastPaired(String time) {
+    return 'Last paired: $time';
+  }
+
+  @override
+  String get justNow => 'just now';
+
+  @override
+  String minutesAgo(num count) {
+    return '${count}m ago';
+  }
+
+  @override
+  String hoursAgo(num count) {
+    return '${count}h ago';
+  }
+
+  @override
+  String daysAgo(num count) {
+    return '${count}d ago';
+  }
+
+  @override
+  String get backTooltip => 'Back';
+
+  @override
+  String get statusWorking => 'working…';
+
+  @override
+  String get statusReconnecting => 'reconnecting…';
+
+  @override
+  String get statusOnline => 'online';
+
+  @override
+  String get statusOfflinePill => 'offline';
+
+  @override
+  String get sessionInfoTitle => 'Session info';
+
+  @override
+  String get infoName => 'Name';
+
+  @override
+  String get infoPath => 'Path';
+
+  @override
+  String get infoOwner => 'Owner';
+
+  @override
+  String get infoModel => 'Model';
+
+  @override
+  String get infoRoom => 'Room';
+
+  @override
+  String get infoPaired => 'Paired';
+
+  @override
+  String get attachCamera => 'Camera';
+
+  @override
+  String get attachPhotos => 'Photo Library';
+
+  @override
+  String get toolRunning => 'RUNNING';
+
+  @override
+  String get toolDone => 'DONE';
+
+  @override
+  String get toolFailed => 'FAILED';
+
+  @override
+  String get toolDenied => 'DENIED';
+
+  @override
+  String get toolExpired => 'EXPIRED';
+
+  @override
+  String get quickActionsTitle => 'Quick actions';
+
+  @override
+  String get qaCompactContext => 'Compact context';
+
+  @override
+  String get qaCompactSubtitle => 'Summarize old turns to free room.';
+
+  @override
+  String get qaNewSession => 'New session';
+
+  @override
+  String get qaNewSessionSubtitle => 'Clears the conversation on the Pi.';
+
+  @override
+  String get qaConfirmTitle => 'Start a new session?';
+
+  @override
+  String get qaConfirmBody =>
+      'This clears the Pi-side conversation history. The current thread cannot be resumed.';
+
+  @override
+  String get qaStartNew => 'Start new';
+
+  @override
+  String get modelsLoadFailed => 'Failed to load models';
+
+  @override
+  String get chooseModel => 'Choose a model';
+
+  @override
+  String get noModels => 'No models available';
+
+  @override
+  String get slideToCancel => 'slide to cancel';
+
+  @override
+  String get releaseToCancel => 'release to cancel';
+
+  @override
+  String get selectSession => 'Select a session';
+
+  @override
+  String get selectSessionHint =>
+      'Pick a session on the left to open its chat.';
+
+  @override
+  String get pairErrTimeout =>
+      'Timed out — make sure /remote-pi is running on your computer';
+
+  @override
+  String get pairErrTokenExpired =>
+      'QR expired — generate a new one on your computer';
+
+  @override
+  String get pairErrTokenConsumed => 'QR already used — generate a new one';
+
+  @override
+  String get pairErrTokenUnknown =>
+      'QR not recognized — re-run /remote-pi pair';
+
+  @override
+  String get unrecognizedCode => 'Code not recognized';
+
+  @override
+  String get attachmentCardTitle => 'Photo attachment';
+
+  @override
+  String get attachmentLoading => 'Loading image…';
+
+  @override
+  String get attachmentLoadFailed => 'Image failed to load';
+
+  @override
+  String get pairErrRelayMismatch =>
+      'QR points to a different relay — update it in Settings or generate a new QR on the computer.';
 }

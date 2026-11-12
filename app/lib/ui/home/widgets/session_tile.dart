@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -187,7 +188,9 @@ class _TitleBlock extends StatelessWidget {
           return Text(
             hasModel
                 ? _truncateModel(model)
-                : 'Last paired: ${_relativeTime(peer.pairedAt)}',
+                : AppLocalizations.of(context)!.lastPaired(
+                    _relativeTime(AppLocalizations.of(context)!, peer.pairedAt),
+                  ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -241,14 +244,14 @@ String _initial(String name) {
   return trimmed.characters.first.toUpperCase();
 }
 
-String _relativeTime(String isoUtc) {
+String _relativeTime(AppLocalizations l10n, String isoUtc) {
   final parsed = DateTime.tryParse(isoUtc);
   if (parsed == null) return isoUtc;
   final now = DateTime.now().toUtc();
   final diff = now.difference(parsed);
-  if (diff.inSeconds < 60) return 'just now';
-  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-  if (diff.inHours < 24) return '${diff.inHours}h ago';
-  if (diff.inDays < 30) return '${diff.inDays}d ago';
+  if (diff.inSeconds < 60) return l10n.justNow;
+  if (diff.inMinutes < 60) return l10n.minutesAgo(diff.inMinutes);
+  if (diff.inHours < 24) return l10n.hoursAgo(diff.inHours);
+  if (diff.inDays < 30) return l10n.daysAgo(diff.inDays);
   return isoUtc.substring(0, 10);
 }

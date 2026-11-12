@@ -86,5 +86,146 @@
     }
   },
   "revokeSubtitle": "You'll need to pair again from the PC or Mac to reconnect.",
-  "revokeLabel": "Revoke"
+  "revokeLabel": "Revoke",
+  "welcomeTagline": "Control your Pi agent from anywhere",
+  "welcomeBody": "Pair this app with the Pi running on your computer (Mac, Linux, or Windows) so you can chat with it even when you're away from home.",
+  "getStarted": "Get started",
+  "pairTitle": "Pair device",
+  "pairConnectingTo": "Connecting to {name}…",
+  "@pairConnectingTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairScanHint": "Point camera at the QR shown in your computer terminal",
+  "pairPasteInstead": "Can't scan? Paste code instead",
+  "retryLabel": "Try again",
+  "pasteTitle": "Paste pairing code",
+  "pasteHint": "Can't scan the QR? Paste the text from your computer terminal below. It starts with remotepi://pair?…",
+  "pasteFromClipboard": "Paste from clipboard",
+  "pairButton": "Pair",
+  "nameThisDevice": "Name this computer",
+  "nicknamePickHint": "Pick a label so this device is easy to spot in your list. You can change it later from the home screen.",
+  "skipLabel": "Skip",
+  "relayMissing": "Enter a URL or clear the field to use the default relay.",
+  "relayInvalidScheme": "Use http:// or https:// (not ws:// or wss:// — the app converts to WebSocket automatically).",
+  "relayInvalidGeneric": "Enter a valid URL starting with https:// (or http:// for local relays).",
+  "editNickname": "Edit nickname",
+  "updateAvailable": "Update available",
+  "dismissLabel": "Dismiss",
+  "syncTitle": "Sync required",
+  "syncWhyIcloud": "Remote Pi keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.",
+  "syncWhyBlockstore": "Remote Pi keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.",
+  "syncEnableSteps": "To enable, on this device:",
+  "syncCheckAgain": "Check again",
+  "syncStepScreenLock": "Set up a screen lock",
+  "syncStepScreenLockPath": "Settings › Security › Screen lock",
+  "syncStepScreenLockNote": "PIN, pattern or biometrics — required by Block Store.",
+  "syncStepGoogleBackup": "Turn on Google Backup",
+  "syncStepGoogleBackupPath": "Settings › System › Backup\n(Samsung: Settings › Accounts and backup › Backup data)",
+  "syncStepGoogleAccount": "Sign in to a Google account",
+  "syncStepGoogleAccountPath": "Settings › Passwords & accounts › Add account › Google",
+  "syncStepIcloud": "Sign in to iCloud",
+  "syncStepIcloudPath": "Settings › [your name]",
+  "syncStepIcloudNote": "If you see \"Sign in to your iPhone\" at the top, tap it.",
+  "syncStepKeychain": "Turn on iCloud Keychain",
+  "syncStepKeychainPath": "Settings › [your name] › iCloud › Passwords and Keychain",
+  "syncStepKeychainNote": "Toggle \"Sync this iPhone\" on.",
+  "settingsTooltip": "Settings",
+  "statusConnected": "Connected",
+  "statusAwaitingPairing": "Awaiting pairing",
+  "statusOffline": "Offline",
+  "renameSession": "Rename session",
+  "deleteSessionLocal": "Delete session (local only)",
+  "deleteUnavailableHint": "Only available when the room is offline",
+  "deleteSessionTitle": "Delete session?",
+  "deleteSessionBody": "Removes locally only. If the session comes back online on the Pi, it reappears in the list.",
+  "deleteLabel": "Delete",
+  "filterAll": "All",
+  "filterOnline": "Online",
+  "filterOffline": "Offline",
+  "emptyOnlineTitle": "No sessions online",
+  "emptyOnlineBody": "Live sessions appear here when a paired Pi is active.",
+  "emptyOfflineTitle": "No offline sessions",
+  "emptyOfflineBody": "Sessions you've seen before that aren't live show up here.",
+  "emptyAllTitle": "Nothing here…",
+  "emptyAllBody": "When a paired Pi opens a session, it shows up here.",
+  "lastPaired": "Last paired: {time}",
+  "@lastPaired": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "justNow": "just now",
+  "minutesAgo": "{count}m ago",
+  "@minutesAgo": {
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "hoursAgo": "{count}h ago",
+  "@hoursAgo": {
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "daysAgo": "{count}d ago",
+  "@daysAgo": {
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "backTooltip": "Back",
+  "statusWorking": "working…",
+  "statusReconnecting": "reconnecting…",
+  "statusOnline": "online",
+  "statusOfflinePill": "offline",
+  "sessionInfoTitle": "Session info",
+  "infoName": "Name",
+  "infoPath": "Path",
+  "infoOwner": "Owner",
+  "infoModel": "Model",
+  "infoRoom": "Room",
+  "infoPaired": "Paired",
+  "attachCamera": "Camera",
+  "attachPhotos": "Photo Library",
+  "toolRunning": "RUNNING",
+  "toolDone": "DONE",
+  "toolFailed": "FAILED",
+  "toolDenied": "DENIED",
+  "toolExpired": "EXPIRED",
+  "quickActionsTitle": "Quick actions",
+  "qaCompactContext": "Compact context",
+  "qaCompactSubtitle": "Summarize old turns to free room.",
+  "qaNewSession": "New session",
+  "qaNewSessionSubtitle": "Clears the conversation on the Pi.",
+  "qaConfirmTitle": "Start a new session?",
+  "qaConfirmBody": "This clears the Pi-side conversation history. The current thread cannot be resumed.",
+  "qaStartNew": "Start new",
+  "modelsLoadFailed": "Failed to load models",
+  "chooseModel": "Choose a model",
+  "noModels": "No models available",
+  "slideToCancel": "slide to cancel",
+  "releaseToCancel": "release to cancel",
+  "selectSession": "Select a session",
+  "selectSessionHint": "Pick a session on the left to open its chat.",
+  "pairErrTimeout": "Timed out — make sure /remote-pi is running on your computer",
+  "pairErrTokenExpired": "QR expired — generate a new one on your computer",
+  "pairErrTokenConsumed": "QR already used — generate a new one",
+  "pairErrTokenUnknown": "QR not recognized — re-run /remote-pi pair",
+  "unrecognizedCode": "Code not recognized",
+  "attachmentCardTitle": "Photo attachment",
+  "attachmentLoading": "Loading image…",
+  "attachmentLoadFailed": "Image failed to load",
+  "pairErrRelayMismatch": "QR points to a different relay — update it in Settings or generate a new QR on the computer."
 }

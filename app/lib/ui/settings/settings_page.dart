@@ -2,6 +2,7 @@ import 'package:app/data/preferences/preferences.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/transport/relay_config.dart';
 import 'package:app/pairing/storage.dart';
+import 'package:app/ui/core/relay_error_l10n.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/settings/states/settings_state.dart';
 import 'package:app/ui/settings/viewmodels/settings_viewmodel.dart';
@@ -187,7 +188,7 @@ class _RelaySectionState extends State<_RelaySection> {
                     fontSize: 10,
                     color: colors.muted,
                   ),
-                  errorText: _error,
+                  errorText: localizedRelayError(l10n, _error),
                   errorStyle: context.typo.mono.copyWith(
                     fontSize: 10,
                     color: colors.error,

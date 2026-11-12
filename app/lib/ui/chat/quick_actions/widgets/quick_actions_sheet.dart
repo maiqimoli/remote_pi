@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app/config/dependencies.dart';
 import 'package:app/data/actions/actions_repository.dart' show ActionFailure;
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -134,13 +135,13 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
             const SizedBox(height: 10),
             _DragHandle(),
             const SizedBox(height: 6),
-            const _SheetTitle(text: 'Quick actions'),
+            _SheetTitle(text: AppLocalizations.of(context)!.quickActionsTitle),
             const _Divider(),
             _ActionTile(
               key: const Key('qa-compact'),
               icon: LucideIcons.shrink,
-              label: 'Compact context',
-              subtitle: 'Summarize old turns to free room.',
+              label: AppLocalizations.of(context)!.qaCompactContext,
+              subtitle: AppLocalizations.of(context)!.qaCompactSubtitle,
               busy: busyAction == ActionName.sessionCompact,
               onTap: () => _onCompact(vm),
             ),
@@ -148,8 +149,8 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
             _ActionTile(
               key: const Key('qa-new-session'),
               icon: LucideIcons.sparkles,
-              label: 'New session',
-              subtitle: 'Clears the conversation on the Pi.',
+              label: AppLocalizations.of(context)!.qaNewSession,
+              subtitle: AppLocalizations.of(context)!.qaNewSessionSubtitle,
               busy: busyAction == ActionName.sessionNew,
               onTap: () => _onNewSession(vm),
             ),
@@ -206,7 +207,7 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
             side: BorderSide(color: colors.border),
           ),
           title: Text(
-            'Start a new session?',
+            AppLocalizations.of(dCtx)!.qaConfirmTitle,
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontSize: 14,
@@ -214,8 +215,7 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
             ),
           ),
           content: Text(
-            'This clears the Pi-side conversation history. The current '
-            'thread cannot be resumed.',
+            AppLocalizations.of(dCtx)!.qaConfirmBody,
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontSize: 12,
@@ -226,7 +226,7 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(false),
               child: Text(
-                'Cancel',
+                AppLocalizations.of(dCtx)!.cancelLabel,
                 style: TextStyle(fontFamily: kMonoFamily, color: colors.muted),
               ),
             ),
@@ -236,9 +236,9 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
                 foregroundColor: colors.onAccent,
               ),
               onPressed: () => Navigator.of(dCtx).pop(true),
-              child: const Text(
-                'Start new',
-                style: TextStyle(fontFamily: kMonoFamily),
+              child: Text(
+                AppLocalizations.of(dCtx)!.qaStartNew,
+                style: const TextStyle(fontFamily: kMonoFamily),
               ),
             ),
           ],

@@ -493,6 +493,642 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Revoke'**
   String get revokeLabel;
+
+  /// No description provided for @welcomeTagline.
+  ///
+  /// In en, this message translates to:
+  /// **'Control your Pi agent from anywhere'**
+  String get welcomeTagline;
+
+  /// No description provided for @welcomeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair this app with the Pi running on your computer (Mac, Linux, or Windows) so you can chat with it even when you\'re away from home.'**
+  String get welcomeBody;
+
+  /// No description provided for @getStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get getStarted;
+
+  /// No description provided for @pairTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair device'**
+  String get pairTitle;
+
+  /// No description provided for @pairConnectingTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to {name}…'**
+  String pairConnectingTo(String name);
+
+  /// No description provided for @pairScanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Point camera at the QR shown in your computer terminal'**
+  String get pairScanHint;
+
+  /// No description provided for @pairPasteInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t scan? Paste code instead'**
+  String get pairPasteInstead;
+
+  /// No description provided for @retryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get retryLabel;
+
+  /// No description provided for @pasteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste pairing code'**
+  String get pasteTitle;
+
+  /// No description provided for @pasteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t scan the QR? Paste the text from your computer terminal below. It starts with remotepi://pair?…'**
+  String get pasteHint;
+
+  /// No description provided for @pasteFromClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste from clipboard'**
+  String get pasteFromClipboard;
+
+  /// No description provided for @pairButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair'**
+  String get pairButton;
+
+  /// No description provided for @nameThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Name this computer'**
+  String get nameThisDevice;
+
+  /// No description provided for @nicknamePickHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a label so this device is easy to spot in your list. You can change it later from the home screen.'**
+  String get nicknamePickHint;
+
+  /// No description provided for @skipLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get skipLabel;
+
+  /// No description provided for @relayMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a URL or clear the field to use the default relay.'**
+  String get relayMissing;
+
+  /// No description provided for @relayInvalidScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Use http:// or https:// (not ws:// or wss:// — the app converts to WebSocket automatically).'**
+  String get relayInvalidScheme;
+
+  /// No description provided for @relayInvalidGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid URL starting with https:// (or http:// for local relays).'**
+  String get relayInvalidGeneric;
+
+  /// No description provided for @editNickname.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit nickname'**
+  String get editNickname;
+
+  /// No description provided for @updateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get updateAvailable;
+
+  /// No description provided for @dismissLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismissLabel;
+
+  /// No description provided for @syncTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync required'**
+  String get syncTitle;
+
+  /// No description provided for @syncWhyIcloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Pi keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.'**
+  String get syncWhyIcloud;
+
+  /// No description provided for @syncWhyBlockstore.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Pi keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.'**
+  String get syncWhyBlockstore;
+
+  /// No description provided for @syncEnableSteps.
+  ///
+  /// In en, this message translates to:
+  /// **'To enable, on this device:'**
+  String get syncEnableSteps;
+
+  /// No description provided for @syncCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get syncCheckAgain;
+
+  /// No description provided for @syncStepScreenLock.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up a screen lock'**
+  String get syncStepScreenLock;
+
+  /// No description provided for @syncStepScreenLockPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings › Security › Screen lock'**
+  String get syncStepScreenLockPath;
+
+  /// No description provided for @syncStepScreenLockNote.
+  ///
+  /// In en, this message translates to:
+  /// **'PIN, pattern or biometrics — required by Block Store.'**
+  String get syncStepScreenLockNote;
+
+  /// No description provided for @syncStepGoogleBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Google Backup'**
+  String get syncStepGoogleBackup;
+
+  /// No description provided for @syncStepGoogleBackupPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings › System › Backup\n(Samsung: Settings › Accounts and backup › Backup data)'**
+  String get syncStepGoogleBackupPath;
+
+  /// No description provided for @syncStepGoogleAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to a Google account'**
+  String get syncStepGoogleAccount;
+
+  /// No description provided for @syncStepGoogleAccountPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings › Passwords & accounts › Add account › Google'**
+  String get syncStepGoogleAccountPath;
+
+  /// No description provided for @syncStepIcloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to iCloud'**
+  String get syncStepIcloud;
+
+  /// No description provided for @syncStepIcloudPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings › [your name]'**
+  String get syncStepIcloudPath;
+
+  /// No description provided for @syncStepIcloudNote.
+  ///
+  /// In en, this message translates to:
+  /// **'If you see \"Sign in to your iPhone\" at the top, tap it.'**
+  String get syncStepIcloudNote;
+
+  /// No description provided for @syncStepKeychain.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on iCloud Keychain'**
+  String get syncStepKeychain;
+
+  /// No description provided for @syncStepKeychainPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings › [your name] › iCloud › Passwords and Keychain'**
+  String get syncStepKeychainPath;
+
+  /// No description provided for @syncStepKeychainNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle \"Sync this iPhone\" on.'**
+  String get syncStepKeychainNote;
+
+  /// No description provided for @settingsTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settingsTooltip;
+
+  /// No description provided for @statusConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get statusConnected;
+
+  /// No description provided for @statusAwaitingPairing.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting pairing'**
+  String get statusAwaitingPairing;
+
+  /// No description provided for @statusOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get statusOffline;
+
+  /// No description provided for @renameSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename session'**
+  String get renameSession;
+
+  /// No description provided for @deleteSessionLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete session (local only)'**
+  String get deleteSessionLocal;
+
+  /// No description provided for @deleteUnavailableHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only available when the room is offline'**
+  String get deleteUnavailableHint;
+
+  /// No description provided for @deleteSessionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete session?'**
+  String get deleteSessionTitle;
+
+  /// No description provided for @deleteSessionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Removes locally only. If the session comes back online on the Pi, it reappears in the list.'**
+  String get deleteSessionBody;
+
+  /// No description provided for @deleteLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get deleteLabel;
+
+  /// No description provided for @filterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get filterAll;
+
+  /// No description provided for @filterOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get filterOnline;
+
+  /// No description provided for @filterOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get filterOffline;
+
+  /// No description provided for @emptyOnlineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No sessions online'**
+  String get emptyOnlineTitle;
+
+  /// No description provided for @emptyOnlineBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Live sessions appear here when a paired Pi is active.'**
+  String get emptyOnlineBody;
+
+  /// No description provided for @emptyOfflineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No offline sessions'**
+  String get emptyOfflineTitle;
+
+  /// No description provided for @emptyOfflineBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions you\'ve seen before that aren\'t live show up here.'**
+  String get emptyOfflineBody;
+
+  /// No description provided for @emptyAllTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here…'**
+  String get emptyAllTitle;
+
+  /// No description provided for @emptyAllBody.
+  ///
+  /// In en, this message translates to:
+  /// **'When a paired Pi opens a session, it shows up here.'**
+  String get emptyAllBody;
+
+  /// No description provided for @lastPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Last paired: {time}'**
+  String lastPaired(String time);
+
+  /// No description provided for @justNow.
+  ///
+  /// In en, this message translates to:
+  /// **'just now'**
+  String get justNow;
+
+  /// No description provided for @minutesAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}m ago'**
+  String minutesAgo(num count);
+
+  /// No description provided for @hoursAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h ago'**
+  String hoursAgo(num count);
+
+  /// No description provided for @daysAgo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d ago'**
+  String daysAgo(num count);
+
+  /// No description provided for @backTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get backTooltip;
+
+  /// No description provided for @statusWorking.
+  ///
+  /// In en, this message translates to:
+  /// **'working…'**
+  String get statusWorking;
+
+  /// No description provided for @statusReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'reconnecting…'**
+  String get statusReconnecting;
+
+  /// No description provided for @statusOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'online'**
+  String get statusOnline;
+
+  /// No description provided for @statusOfflinePill.
+  ///
+  /// In en, this message translates to:
+  /// **'offline'**
+  String get statusOfflinePill;
+
+  /// No description provided for @sessionInfoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Session info'**
+  String get sessionInfoTitle;
+
+  /// No description provided for @infoName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get infoName;
+
+  /// No description provided for @infoPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Path'**
+  String get infoPath;
+
+  /// No description provided for @infoOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner'**
+  String get infoOwner;
+
+  /// No description provided for @infoModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get infoModel;
+
+  /// No description provided for @infoRoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Room'**
+  String get infoRoom;
+
+  /// No description provided for @infoPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired'**
+  String get infoPaired;
+
+  /// No description provided for @attachCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get attachCamera;
+
+  /// No description provided for @attachPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo Library'**
+  String get attachPhotos;
+
+  /// No description provided for @toolRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'RUNNING'**
+  String get toolRunning;
+
+  /// No description provided for @toolDone.
+  ///
+  /// In en, this message translates to:
+  /// **'DONE'**
+  String get toolDone;
+
+  /// No description provided for @toolFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'FAILED'**
+  String get toolFailed;
+
+  /// No description provided for @toolDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'DENIED'**
+  String get toolDenied;
+
+  /// No description provided for @toolExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'EXPIRED'**
+  String get toolExpired;
+
+  /// No description provided for @quickActionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick actions'**
+  String get quickActionsTitle;
+
+  /// No description provided for @qaCompactContext.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact context'**
+  String get qaCompactContext;
+
+  /// No description provided for @qaCompactSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Summarize old turns to free room.'**
+  String get qaCompactSubtitle;
+
+  /// No description provided for @qaNewSession.
+  ///
+  /// In en, this message translates to:
+  /// **'New session'**
+  String get qaNewSession;
+
+  /// No description provided for @qaNewSessionSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears the conversation on the Pi.'**
+  String get qaNewSessionSubtitle;
+
+  /// No description provided for @qaConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a new session?'**
+  String get qaConfirmTitle;
+
+  /// No description provided for @qaConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This clears the Pi-side conversation history. The current thread cannot be resumed.'**
+  String get qaConfirmBody;
+
+  /// No description provided for @qaStartNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Start new'**
+  String get qaStartNew;
+
+  /// No description provided for @modelsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load models'**
+  String get modelsLoadFailed;
+
+  /// No description provided for @chooseModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a model'**
+  String get chooseModel;
+
+  /// No description provided for @noModels.
+  ///
+  /// In en, this message translates to:
+  /// **'No models available'**
+  String get noModels;
+
+  /// No description provided for @slideToCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'slide to cancel'**
+  String get slideToCancel;
+
+  /// No description provided for @releaseToCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'release to cancel'**
+  String get releaseToCancel;
+
+  /// No description provided for @selectSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a session'**
+  String get selectSession;
+
+  /// No description provided for @selectSessionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a session on the left to open its chat.'**
+  String get selectSessionHint;
+
+  /// No description provided for @pairErrTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Timed out — make sure /remote-pi is running on your computer'**
+  String get pairErrTimeout;
+
+  /// No description provided for @pairErrTokenExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'QR expired — generate a new one on your computer'**
+  String get pairErrTokenExpired;
+
+  /// No description provided for @pairErrTokenConsumed.
+  ///
+  /// In en, this message translates to:
+  /// **'QR already used — generate a new one'**
+  String get pairErrTokenConsumed;
+
+  /// No description provided for @pairErrTokenUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'QR not recognized — re-run /remote-pi pair'**
+  String get pairErrTokenUnknown;
+
+  /// No description provided for @unrecognizedCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Code not recognized'**
+  String get unrecognizedCode;
+
+  /// No description provided for @attachmentCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo attachment'**
+  String get attachmentCardTitle;
+
+  /// No description provided for @attachmentLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading image…'**
+  String get attachmentLoading;
+
+  /// No description provided for @attachmentLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Image failed to load'**
+  String get attachmentLoadFailed;
+
+  /// No description provided for @pairErrRelayMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'QR points to a different relay — update it in Settings or generate a new QR on the computer.'**
+  String get pairErrRelayMismatch;
 }
 
 class _AppLocalizationsDelegate

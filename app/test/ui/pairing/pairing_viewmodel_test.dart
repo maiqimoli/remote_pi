@@ -281,7 +281,8 @@ void main() {
       expect(vm.state, isA<PairingError>());
       final err = vm.state as PairingError;
       expect(err.canRetry, isTrue);
-      expect(err.message, contains('QR expired'));
+      // Machine code — localized in pairing_page._displayMessage.
+      expect(err.message, 'token_expired');
       expect(storage._saved, isEmpty);
 
       vm.dispose();

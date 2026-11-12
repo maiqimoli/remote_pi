@@ -5,6 +5,7 @@
 // are actually exercised. The ViewModel is built with a fake
 // `IActionsRepository` so we don't spin up the DI graph or a live channel.
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/chat/quick_actions/states/quick_actions_state.dart';
@@ -83,6 +84,8 @@ Future<({_FakeRepo repo, List<int> resetCalls})> _openSheet(
   final resetCalls = <int>[];
 
   await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(
       body: Builder(
         builder: (ctx) => ElevatedButton(
@@ -191,6 +194,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             // A nested Navigator mirrors the tablet detail pane. The sheet
             // opens on THIS navigator (showModalBottomSheet defaults to

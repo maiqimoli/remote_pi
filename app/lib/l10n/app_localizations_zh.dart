@@ -211,4 +211,336 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get revokeLabel => '撤销配对';
+
+  @override
+  String get welcomeTagline => '随时随地掌控你的 Pi 智能体';
+
+  @override
+  String get welcomeBody =>
+      '将本应用与电脑上运行的 Pi（Mac、Linux 或 Windows）配对，即使出门在外也能和它对话。';
+
+  @override
+  String get getStarted => '开始使用';
+
+  @override
+  String get pairTitle => '配对设备';
+
+  @override
+  String pairConnectingTo(String name) {
+    return '正在连接 $name…';
+  }
+
+  @override
+  String get pairScanHint => '将摄像头对准电脑终端显示的二维码';
+
+  @override
+  String get pairPasteInstead => '无法扫码？改为粘贴配对码';
+
+  @override
+  String get retryLabel => '重试';
+
+  @override
+  String get pasteTitle => '粘贴配对码';
+
+  @override
+  String get pasteHint => '无法扫码？把电脑终端输出的整段文本粘贴到下方，它以 remotepi://pair?… 开头。';
+
+  @override
+  String get pasteFromClipboard => '从剪贴板粘贴';
+
+  @override
+  String get pairButton => '配对';
+
+  @override
+  String get nameThisDevice => '给这台电脑起个名字';
+
+  @override
+  String get nicknamePickHint => '起个容易辨认的名字，之后可以在首页随时修改。';
+
+  @override
+  String get skipLabel => '跳过';
+
+  @override
+  String get relayMissing => '输入 URL，或清空以使用默认中继。';
+
+  @override
+  String get relayInvalidScheme =>
+      '请使用 http:// 或 https://（不必写 ws:// 或 wss://，应用会自动转换）。';
+
+  @override
+  String get relayInvalidGeneric => '请输入以 https:// 开头的有效 URL（本地中继可用 http://）。';
+
+  @override
+  String get editNickname => '编辑昵称';
+
+  @override
+  String get updateAvailable => '有可用更新';
+
+  @override
+  String get dismissLabel => '知道了';
+
+  @override
+  String get syncTitle => '需要同步';
+
+  @override
+  String get syncWhyIcloud =>
+      'Remote Pi 将 Ed25519 主密钥保存在 iCloud 钥匙串中，换新 iPhone 或配对 iPad 时无需重新扫码。';
+
+  @override
+  String get syncWhyBlockstore =>
+      'Remote Pi 将 Ed25519 主密钥保存在 Google Block Store 中，通过 Google 备份即可在新设备上恢复，已配对的设备不会丢失。';
+
+  @override
+  String get syncEnableSteps => '请在此设备上完成以下设置：';
+
+  @override
+  String get syncCheckAgain => '再次检查';
+
+  @override
+  String get syncStepScreenLock => '设置屏幕锁';
+
+  @override
+  String get syncStepScreenLockPath => '设置 › 安全 › 屏幕锁定';
+
+  @override
+  String get syncStepScreenLockNote => 'PIN、图案或生物识别——Block Store 必需。';
+
+  @override
+  String get syncStepGoogleBackup => '开启 Google 备份';
+
+  @override
+  String get syncStepGoogleBackupPath => '设置 › 系统 › 备份\n（三星：设置 › 账户和备份 › 备份数据）';
+
+  @override
+  String get syncStepGoogleAccount => '登录 Google 账号';
+
+  @override
+  String get syncStepGoogleAccountPath => '设置 › 密码和账户 › 添加账户 › Google';
+
+  @override
+  String get syncStepIcloud => '登录 iCloud';
+
+  @override
+  String get syncStepIcloudPath => '设置 › [你的名字]';
+
+  @override
+  String get syncStepIcloudNote => '如果顶部显示“登录你的 iPhone”，点按它。';
+
+  @override
+  String get syncStepKeychain => '开启 iCloud 钥匙串';
+
+  @override
+  String get syncStepKeychainPath => '设置 › [你的名字] › iCloud › 密码与钥匙串';
+
+  @override
+  String get syncStepKeychainNote => '打开“在此 iPhone 上同步”。';
+
+  @override
+  String get settingsTooltip => '设置';
+
+  @override
+  String get statusConnected => '已连接';
+
+  @override
+  String get statusAwaitingPairing => '等待配对';
+
+  @override
+  String get statusOffline => '离线';
+
+  @override
+  String get renameSession => '重命名会话';
+
+  @override
+  String get deleteSessionLocal => '删除会话（仅本机）';
+
+  @override
+  String get deleteUnavailableHint => '仅当房间离线时可用';
+
+  @override
+  String get deleteSessionTitle => '删除会话？';
+
+  @override
+  String get deleteSessionBody => '仅从本机移除。若该会话在 Pi 端重新上线，会再次出现在列表中。';
+
+  @override
+  String get deleteLabel => '删除';
+
+  @override
+  String get filterAll => '全部';
+
+  @override
+  String get filterOnline => '在线';
+
+  @override
+  String get filterOffline => '离线';
+
+  @override
+  String get emptyOnlineTitle => '暂无在线会话';
+
+  @override
+  String get emptyOnlineBody => '配对的 Pi 活跃时，实时会话会显示在这里。';
+
+  @override
+  String get emptyOfflineTitle => '暂无离线会话';
+
+  @override
+  String get emptyOfflineBody => '之前见过、当前不活跃的会话会显示在这里。';
+
+  @override
+  String get emptyAllTitle => '这里还是空的…';
+
+  @override
+  String get emptyAllBody => '配对的 Pi 打开会话后会显示在这里。';
+
+  @override
+  String lastPaired(String time) {
+    return '上次配对：$time';
+  }
+
+  @override
+  String get justNow => '刚刚';
+
+  @override
+  String minutesAgo(num count) {
+    return '$count 分钟前';
+  }
+
+  @override
+  String hoursAgo(num count) {
+    return '$count 小时前';
+  }
+
+  @override
+  String daysAgo(num count) {
+    return '$count 天前';
+  }
+
+  @override
+  String get backTooltip => '返回';
+
+  @override
+  String get statusWorking => '运行中…';
+
+  @override
+  String get statusReconnecting => '重连中…';
+
+  @override
+  String get statusOnline => '在线';
+
+  @override
+  String get statusOfflinePill => '离线';
+
+  @override
+  String get sessionInfoTitle => '会话信息';
+
+  @override
+  String get infoName => '名称';
+
+  @override
+  String get infoPath => '路径';
+
+  @override
+  String get infoOwner => '所有者';
+
+  @override
+  String get infoModel => '模型';
+
+  @override
+  String get infoRoom => '房间';
+
+  @override
+  String get infoPaired => '配对时间';
+
+  @override
+  String get attachCamera => '相机';
+
+  @override
+  String get attachPhotos => '照片图库';
+
+  @override
+  String get toolRunning => '运行中';
+
+  @override
+  String get toolDone => '完成';
+
+  @override
+  String get toolFailed => '失败';
+
+  @override
+  String get toolDenied => '已拒绝';
+
+  @override
+  String get toolExpired => '已过期';
+
+  @override
+  String get quickActionsTitle => '快捷操作';
+
+  @override
+  String get qaCompactContext => '压缩上下文';
+
+  @override
+  String get qaCompactSubtitle => '总结旧轮次以释放空间。';
+
+  @override
+  String get qaNewSession => '新会话';
+
+  @override
+  String get qaNewSessionSubtitle => '清空 Pi 端的会话记录。';
+
+  @override
+  String get qaConfirmTitle => '开始新会话？';
+
+  @override
+  String get qaConfirmBody => '这会清空 Pi 端的对话历史，当前线程无法继续。';
+
+  @override
+  String get qaStartNew => '开始';
+
+  @override
+  String get modelsLoadFailed => '模型加载失败';
+
+  @override
+  String get chooseModel => '选择模型';
+
+  @override
+  String get noModels => '暂无可用模型';
+
+  @override
+  String get slideToCancel => '滑动取消';
+
+  @override
+  String get releaseToCancel => '松手取消';
+
+  @override
+  String get selectSession => '选择会话';
+
+  @override
+  String get selectSessionHint => '在左侧选择一个会话以打开聊天。';
+
+  @override
+  String get pairErrTimeout => '连接超时——请确认电脑端 /remote-pi 正在运行';
+
+  @override
+  String get pairErrTokenExpired => '二维码已过期——请在电脑端重新生成';
+
+  @override
+  String get pairErrTokenConsumed => '二维码已被使用——请重新生成';
+
+  @override
+  String get pairErrTokenUnknown => '无法识别——请重新运行 /remote-pi pair';
+
+  @override
+  String get unrecognizedCode => '无法识别的代码';
+
+  @override
+  String get attachmentCardTitle => '图片附件';
+
+  @override
+  String get attachmentLoading => '正在加载图片…';
+
+  @override
+  String get attachmentLoadFailed => '图片加载失败';
+
+  @override
+  String get pairErrRelayMismatch => '二维码指向的中继与当前配置不同——请在设置中修改，或在电脑端重新生成二维码。';
 }

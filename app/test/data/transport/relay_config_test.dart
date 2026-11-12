@@ -82,8 +82,8 @@ void main() {
     test('returns ws-specific hint for ws:// and wss://', () {
       final ws = relayUrlValidationMessage('ws://localhost');
       expect(ws, kRelayUrlInvalidScheme);
-      expect(ws, contains('http://'));
-      expect(ws, contains('ws://'));
+      // Machine codes — the UI layer maps them to localized copy.
+      expect(ws, 'relay_invalid_scheme');
 
       final wss = relayUrlValidationMessage('wss://relay.example.com');
       expect(wss, kRelayUrlInvalidScheme);

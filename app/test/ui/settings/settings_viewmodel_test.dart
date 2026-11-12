@@ -268,8 +268,8 @@ void main() {
 
       final err = await vm.saveRelayUrl('wss://relay.example');
       expect(err, isNotNull);
-      expect(err, contains('ws://'));
-      expect(err, contains('http://'));
+      // Machine code — localized in settings_page via localizedRelayError.
+      expect(err, 'relay_invalid_scheme');
       expect(prefs.relayUrl, isNull);
 
       vm.dispose();

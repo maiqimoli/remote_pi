@@ -2,6 +2,7 @@
 // the per-tab empty state. Pure view widgets; `context.colors` falls back to
 // the dark palette outside the themed tree, so a bare MaterialApp is enough.
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/home/states/home_state.dart';
 import 'package:app/ui/home/widgets/home_filter_tabs.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +17,8 @@ void main() {
     }) {
       return tester.pumpWidget(
         MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: HomeFilterTabs(
               filter: filter,
@@ -59,6 +62,8 @@ void main() {
     Future<void> pump(WidgetTester tester, HomeFilter filter) {
       return tester.pumpWidget(
         MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(body: HomeFilterEmptyState(filter: filter)),
         ),
       );

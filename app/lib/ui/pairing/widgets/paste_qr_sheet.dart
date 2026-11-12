@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -130,7 +131,7 @@ class _PasteQrSheetBodyState extends State<_PasteQrSheetBody> {
               ),
             ),
             Text(
-              'Paste pairing code',
+              AppLocalizations.of(context)!.pasteTitle,
               style: TextStyle(
                 fontFamily: kMonoFamily,
                 fontSize: 15,
@@ -140,8 +141,7 @@ class _PasteQrSheetBodyState extends State<_PasteQrSheetBody> {
             ),
             const SizedBox(height: 6),
             Text(
-              "Can't scan the QR? Paste the text from your Mac terminal "
-              "below. It starts with remotepi://pair?…",
+              AppLocalizations.of(context)!.pasteHint,
               style: TextStyle(
                 fontFamily: kMonoFamily,
                 fontSize: 11,
@@ -194,7 +194,7 @@ class _PasteQrSheetBodyState extends State<_PasteQrSheetBody> {
                       color: colors.accent,
                     ),
                     label: Text(
-                      'Paste from clipboard',
+                      AppLocalizations.of(context)!.pasteFromClipboard,
                       style: TextStyle(
                         fontFamily: kMonoFamily,
                         fontSize: 12,
@@ -224,9 +224,9 @@ class _PasteQrSheetBodyState extends State<_PasteQrSheetBody> {
                   borderRadius: BorderRadius.all(Radius.circular(6)),
                 ),
               ),
-              child: const Text(
-                'Pair',
-                style: TextStyle(
+              child: Text(
+                AppLocalizations.of(context)!.pairButton,
+                style: const TextStyle(
                   fontFamily: kMonoFamily,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,

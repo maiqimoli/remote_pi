@@ -1,4 +1,5 @@
 import 'package:app/domain/session_state.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -75,12 +76,13 @@ class ToolRequestCard extends StatelessWidget {
   }
 
   Widget _buildHeader(BuildContext context, Color color) {
+    final l10n = AppLocalizations.of(context)!;
     final statusLabel = switch (tool.status) {
-      ToolEventStatus.pending || ToolEventStatus.allowed => 'RUNNING',
-      ToolEventStatus.completed => 'DONE',
-      ToolEventStatus.failed => 'FAILED',
-      ToolEventStatus.denied => 'DENIED',
-      ToolEventStatus.expired => 'EXPIRED',
+      ToolEventStatus.pending || ToolEventStatus.allowed => l10n.toolRunning,
+      ToolEventStatus.completed => l10n.toolDone,
+      ToolEventStatus.failed => l10n.toolFailed,
+      ToolEventStatus.denied => l10n.toolDenied,
+      ToolEventStatus.expired => l10n.toolExpired,
     };
 
     return Row(

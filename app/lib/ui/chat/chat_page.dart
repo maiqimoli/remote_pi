@@ -1,5 +1,6 @@
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/domain/session_state.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -154,7 +155,7 @@ class ChatPage extends StatelessWidget {
           if (showBack)
             IconButton(
               icon: Icon(LucideIcons.chevronLeft, size: 18, color: colors.text),
-              tooltip: 'Back',
+              tooltip: AppLocalizations.of(context)!.backTooltip,
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/home'),
             )
@@ -203,13 +204,14 @@ class ChatPage extends StatelessWidget {
                             : isOnline
                             ? colors.success
                             : colors.muted;
+                        final l10n = AppLocalizations.of(context)!;
                         final label = isWorking
-                            ? 'working…'
+                            ? l10n.statusWorking
                             : isReconnecting
-                            ? 'reconnecting…'
+                            ? l10n.statusReconnecting
                             : isOnline
-                            ? 'online'
-                            : 'offline';
+                            ? l10n.statusOnline
+                            : l10n.statusOfflinePill;
                         return Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -247,7 +249,7 @@ class ChatPage extends StatelessWidget {
           // mount for the connection) and no-op in the unlikely pre-load tap.
           IconButton(
             icon: Icon(LucideIcons.info, size: 18, color: colors.muted2),
-            tooltip: 'Session info',
+            tooltip: AppLocalizations.of(context)!.sessionInfoTitle,
             onPressed: () {
               final p = vm.activePeer;
               if (p != null) {
@@ -289,7 +291,7 @@ class ChatPage extends StatelessWidget {
             side: BorderSide(color: colors.border),
           ),
           title: Text(
-            'Session info',
+            AppLocalizations.of(dCtx)!.sessionInfoTitle,
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontSize: 15,
@@ -300,13 +302,31 @@ class ChatPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _InfoRow(label: 'Name', value: name),
-              _InfoRow(label: 'Path', value: room?.cwd ?? '—'),
-              _InfoRow(label: 'Owner', value: owner),
+              _InfoRow(
+                label: AppLocalizations.of(dCtx)!.infoName,
+                value: name,
+              ),
+              _InfoRow(
+                label: AppLocalizations.of(dCtx)!.infoPath,
+                value: room?.cwd ?? '—',
+              ),
+              _InfoRow(
+                label: AppLocalizations.of(dCtx)!.infoOwner,
+                value: owner,
+              ),
               if (model != null && model.isNotEmpty)
-                _InfoRow(label: 'Model', value: model),
-              _InfoRow(label: 'Room', value: room?.roomId ?? '—'),
-              _InfoRow(label: 'Paired', value: paired),
+                _InfoRow(
+                  label: AppLocalizations.of(dCtx)!.infoModel,
+                  value: model,
+                ),
+              _InfoRow(
+                label: AppLocalizations.of(dCtx)!.infoRoom,
+                value: room?.roomId ?? '—',
+              ),
+              _InfoRow(
+                label: AppLocalizations.of(dCtx)!.infoPaired,
+                value: paired,
+              ),
             ],
           ),
           actions: [

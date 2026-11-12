@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -31,7 +32,7 @@ class WelcomeStep extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Control your Pi agent from anywhere',
+            AppLocalizations.of(context)!.welcomeTagline,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: kMonoFamily,
@@ -41,9 +42,7 @@ class WelcomeStep extends StatelessWidget {
           ),
           const SizedBox(height: 28),
           Text(
-            'Pair this app with the Pi running on your computer '
-            '(Mac, Linux, or Windows) so you can chat with it even '
-            'when you\'re away from home.',
+            AppLocalizations.of(context)!.welcomeBody,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: kMonoFamily,
@@ -63,9 +62,9 @@ class WelcomeStep extends StatelessWidget {
                 borderRadius: BorderRadius.all(Radius.circular(6)),
               ),
             ),
-            child: const Text(
-              'Get started',
-              style: TextStyle(
+            child: Text(
+              AppLocalizations.of(context)!.getStarted,
+              style: const TextStyle(
                 fontFamily: kMonoFamily,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

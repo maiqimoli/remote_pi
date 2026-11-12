@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/routing/adaptive.dart' show kMaxContentWidth;
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/home/states/home_state.dart';
@@ -37,9 +38,9 @@ class HomeFilterTabs extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         child: Row(
           children: [
-            _segment(context, HomeFilter.all, 'All', counts.all),
-            _segment(context, HomeFilter.online, 'Online', counts.online),
-            _segment(context, HomeFilter.offline, 'Offline', counts.offline),
+            _segment(context, HomeFilter.all, AppLocalizations.of(context)!.filterAll, counts.all),
+            _segment(context, HomeFilter.online, AppLocalizations.of(context)!.filterOnline, counts.online),
+            _segment(context, HomeFilter.offline, AppLocalizations.of(context)!.filterOffline, counts.offline),
           ],
         ),
       ),
@@ -113,18 +114,19 @@ class HomeFilterEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final (String title, String subtitle) = switch (filter) {
       HomeFilter.online => (
-        'No sessions online',
-        'Live sessions appear here when a paired Pi is active.',
+        l10n.emptyOnlineTitle,
+        l10n.emptyOnlineBody,
       ),
       HomeFilter.offline => (
-        'No offline sessions',
-        'Sessions you’ve seen before that aren’t live show up here.',
+        l10n.emptyOfflineTitle,
+        l10n.emptyOfflineBody,
       ),
       HomeFilter.all => (
-        'Nothing here…',
-        'When a paired Pi opens a session, it shows up here.',
+        l10n.emptyAllTitle,
+        l10n.emptyAllBody,
       ),
     };
     return Center(

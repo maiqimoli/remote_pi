@@ -1,4 +1,5 @@
 import 'package:app/data/transport/epk_encoding.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart' show RoomInfo;
 import 'package:app/routing/adaptive.dart';
@@ -96,7 +97,7 @@ class HomePage extends StatelessWidget {
       automaticallyImplyLeading: false,
       actions: [
         IconButton(
-          tooltip: 'Settings',
+          tooltip: AppLocalizations.of(context)!.settingsTooltip,
           icon: Icon(LucideIcons.settings, color: colors.muted2),
           // Tablet → bottom sheet (keeps the chat in context); phone →
           // full-screen push. See openSettings.
@@ -202,6 +203,7 @@ class HomePage extends StatelessWidget {
   /// of the alarming amber "Offline".
   Widget _subtitleFor(BuildContext context, HomeViewModel vm, HomeState state) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final connected = vm.isRelayConnected;
     final awaitingPairing = state is HomeNoPeer;
     final Color dotColor;
@@ -209,15 +211,15 @@ class HomePage extends StatelessWidget {
     final Color statusColor;
     if (connected) {
       dotColor = colors.success;
-      statusLabel = 'Connected';
+      statusLabel = l10n.statusConnected;
       statusColor = colors.muted;
     } else if (awaitingPairing) {
       dotColor = colors.muted;
-      statusLabel = 'Awaiting pairing';
+      statusLabel = l10n.statusAwaitingPairing;
       statusColor = colors.muted;
     } else {
       dotColor = colors.warning;
-      statusLabel = 'Offline';
+      statusLabel = l10n.statusOffline;
       statusColor = colors.warning;
     }
     return Row(
@@ -392,7 +394,7 @@ class HomePage extends StatelessWidget {
               ListTile(
                 leading: Icon(LucideIcons.pencil, color: colors.accent),
                 title: Text(
-                  'Rename session',
+                  AppLocalizations.of(sheetCtx)!.renameSession,
                   style: TextStyle(color: colors.text),
                 ),
                 onTap: () {
@@ -407,12 +409,12 @@ class HomePage extends StatelessWidget {
                 ),
                 enabled: !isLive,
                 title: Text(
-                  'Delete session (local only)',
+                  AppLocalizations.of(sheetCtx)!.deleteSessionLocal,
                   style: TextStyle(color: isLive ? colors.muted : colors.text),
                 ),
                 subtitle: isLive
                     ? Text(
-                        'Only available when the room is offline',
+                        AppLocalizations.of(sheetCtx)!.deleteUnavailableHint,
                         style: TextStyle(color: colors.muted, fontSize: 11),
                       )
                     : null,
@@ -442,7 +444,10 @@ class HomePage extends StatelessWidget {
         final colors = dCtx.colors;
         return AlertDialog(
           backgroundColor: colors.bg,
-          title: Text('Rename session', style: TextStyle(color: colors.text)),
+          title: Text(
+            AppLocalizations.of(dCtx)!.renameSession,
+            style: TextStyle(color: colors.text),
+          ),
           content: TextField(
             controller: controller,
             autofocus: true,
@@ -461,11 +466,14 @@ class HomePage extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(null),
-              child: Text('Cancel', style: TextStyle(color: colors.muted)),
+              child: Text(
+                AppLocalizations.of(dCtx)!.cancelLabel,
+                style: TextStyle(color: colors.muted),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(controller.text.trim()),
-              child: Text('Save', style: TextStyle(color: colors.accent)),
+              child: Text(AppLocalizations.of(dCtx)!.saveLabel),
             ),
           ],
         );
@@ -486,20 +494,28 @@ class HomePage extends StatelessWidget {
         final colors = dCtx.colors;
         return AlertDialog(
           backgroundColor: colors.bg,
-          title: Text('Delete session?', style: TextStyle(color: colors.text)),
+          title: Text(
+            AppLocalizations.of(dCtx)!.deleteSessionTitle,
+            style: TextStyle(color: colors.text),
+          ),
           content: Text(
-            'Removes locally only. If the session comes back online on '
-            'the Pi, it reappears in the list.',
+            AppLocalizations.of(dCtx)!.deleteSessionBody,
             style: TextStyle(color: colors.muted, fontSize: 12),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(false),
-              child: Text('Cancel', style: TextStyle(color: colors.muted)),
+              child: Text(
+                AppLocalizations.of(dCtx)!.cancelLabel,
+                style: TextStyle(color: colors.muted),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(true),
-              child: Text('Delete', style: TextStyle(color: colors.error)),
+              child: Text(
+                AppLocalizations.of(dCtx)!.deleteLabel,
+                style: TextStyle(color: colors.error),
+              ),
             ),
           ],
         );

@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:app/config/dependencies.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -37,14 +38,11 @@ class _SyncRequiredPageState extends State<SyncRequiredPage> {
   @override
   Widget build(BuildContext context) {
     final isIOS = Platform.isIOS;
-    final requirements = isIOS ? _iosRequirements : _androidRequirements;
-    final why = isIOS
-        ? 'Remote Pi keeps your Ed25519 owner key in iCloud Keychain so '
-              'you can switch iPhones or pair your iPad without scanning '
-              'a new QR.'
-        : 'Remote Pi keeps your Ed25519 owner key in Google Block Store '
-              'so you can restore it on a new device through Google '
-              'Backup without losing your paired Pis.';
+    final l10n = AppLocalizations.of(context)!;
+    final requirements = isIOS
+        ? _iosRequirements(l10n)
+        : _androidRequirements(l10n);
+    final why = isIOS ? l10n.syncWhyIcloud : l10n.syncWhyBlockstore;
 
     final colors = context.colors;
     return Scaffold(
@@ -63,7 +61,7 @@ class _SyncRequiredPageState extends State<SyncRequiredPage> {
               ),
               const SizedBox(height: 20),
               Text(
-                'Sync required',
+                l10n.syncTitle,
                 style: TextStyle(
                   fontFamily: kMonoFamily,
                   fontSize: 20,
@@ -83,7 +81,7 @@ class _SyncRequiredPageState extends State<SyncRequiredPage> {
               ),
               const SizedBox(height: 20),
               Text(
-                'To enable, on this device:',
+                l10n.syncEnableSteps,
                 style: TextStyle(
                   fontFamily: kMonoFamily,
                   fontSize: 11,
@@ -125,7 +123,7 @@ class _SyncRequiredPageState extends State<SyncRequiredPage> {
                         ),
                       )
                     : Text(
-                        'Check again',
+                        l10n.syncCheckAgain,
                         style: TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 14,
@@ -149,33 +147,32 @@ class _Requirement {
   const _Requirement({required this.title, required this.path, this.note});
 }
 
-const _androidRequirements = <_Requirement>[
+List<_Requirement> _androidRequirements(AppLocalizations l10n) => [
   _Requirement(
-    title: 'Set up a screen lock',
-    path: 'Settings › Security › Screen lock',
-    note: 'PIN, pattern or biometrics — required by Block Store.',
+    title: l10n.syncStepScreenLock,
+    path: l10n.syncStepScreenLockPath,
+    note: l10n.syncStepScreenLockNote,
   ),
   _Requirement(
-    title: 'Turn on Google Backup',
-    path: 'Settings › System › Backup\n'
-        '(Samsung: Settings › Accounts and backup › Backup data)',
+    title: l10n.syncStepGoogleBackup,
+    path: l10n.syncStepGoogleBackupPath,
   ),
   _Requirement(
-    title: 'Sign in to a Google account',
-    path: 'Settings › Passwords & accounts › Add account › Google',
+    title: l10n.syncStepGoogleAccount,
+    path: l10n.syncStepGoogleAccountPath,
   ),
 ];
 
-const _iosRequirements = <_Requirement>[
+List<_Requirement> _iosRequirements(AppLocalizations l10n) => [
   _Requirement(
-    title: 'Sign in to iCloud',
-    path: 'Settings › [your name]',
-    note: 'If you see "Sign in to your iPhone" at the top, tap it.',
+    title: l10n.syncStepIcloud,
+    path: l10n.syncStepIcloudPath,
+    note: l10n.syncStepIcloudNote,
   ),
   _Requirement(
-    title: 'Turn on iCloud Keychain',
-    path: 'Settings › [your name] › iCloud › Passwords and Keychain',
-    note: 'Toggle "Sync this iPhone" on.',
+    title: l10n.syncStepKeychain,
+    path: l10n.syncStepKeychainPath,
+    note: l10n.syncStepKeychainNote,
   ),
 ];
 

@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/quick_actions/widgets/dismiss_on_session_change.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -57,13 +58,13 @@ class _AttachSheetBody extends StatelessWidget {
             _AttachOption(
               key: const Key('attach-camera'),
               icon: LucideIcons.camera,
-              label: 'Camera',
+              label: AppLocalizations.of(context)!.attachCamera,
               onTap: () => Navigator.of(context).pop(AttachSource.camera),
             ),
             _AttachOption(
               key: const Key('attach-gallery'),
               icon: LucideIcons.image,
-              label: 'Photo Library',
+              label: AppLocalizations.of(context)!.attachPhotos,
               onTap: () => Navigator.of(context).pop(AttachSource.gallery),
             ),
           ],
