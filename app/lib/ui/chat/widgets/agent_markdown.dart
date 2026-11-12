@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:gpt_markdown/custom_widgets/markdown_config.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -24,6 +25,28 @@ class AgentMarkdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final typo = context.typo;
+    //LOCAL(fix): clamp heading styles — the package derives h1..h6 from
+    //Material's headline typography (57px+), which dwarfed the chat body.
+    //Chat-scale headings: body size + a step, bold, text color (never the
+    //inherited accent), mono family to match the room.
+    final base = typo.mono.fontSize ?? 13;
+    TextStyle heading(double size, FontWeight w) => typo.mono.copyWith(
+      fontSize: size,
+      fontWeight: w,
+      color: colors.text,
+      height: 1.4,
+    );
+    final gptTheme = GptMarkdownThemeData(
+      brightness: Theme.of(context).brightness,
+      h1: heading(base + 4, FontWeight.w700),
+      h2: heading(base + 3, FontWeight.w700),
+      h3: heading(base + 2, FontWeight.w700),
+      h4: heading(base + 1, FontWeight.w600),
+      h5: heading(base, FontWeight.w600),
+      h6: heading(base, FontWeight.w600),
+      linkColor: colors.accent,
+      hrLineColor: colors.border,
+    );
     final markdown = GptMarkdown(
       data,
       style: typo.mono,
@@ -39,8 +62,68 @@ class AgentMarkdown extends StatelessWidget {
       // Fenced ``` blocks — dark card + copy button.
       codeBuilder: (context, name, code, closed) =>
           _CodeBlock(language: name, code: code),
+      //LOCAL(fix): GFM tables — the package paints the header band with
+      //colorScheme.surfaceContainerHighest and borders with onSurface; unset
+      //slots leaked Material's LIGHT defaults (white band + invisible white
+      //text on dark). Take over table rendering entirely so the look no
+      //longer depends on ColorScheme completeness.
+      tableBuilder: _buildTable,
     );
-    return selectable ? SelectionArea(child: markdown) : markdown;
+    return GptMarkdownTheme(
+      gptThemeData: gptTheme,
+      child: selectable ? SelectionArea(child: markdown) : markdown,
+    );
+  }
+
+  /// LOCAL — dark GFM table: header band = surface, borders/text/band all
+  /// from the app palette (no colorScheme lookups).
+  static Widget _buildTable(
+    BuildContext context,
+    List<CustomTableRow> rows,
+    TextStyle textStyle,
+    GptMarkdownConfig config,
+  ) {
+    final colors = context.colors;
+    final typo = context.typo;
+    final base = typo.mono.fontSize ?? 13;
+    final body = typo.mono.copyWith(fontSize: base, height: 1.35);
+    final head = typo.mono.copyWith(
+      fontSize: base,
+      height: 1.35,
+      fontWeight: FontWeight.w600,
+      color: colors.muted2,
+    );
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        border: TableBorder.all(width: 1, color: colors.border),
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          for (final row in rows)
+            TableRow(
+              decoration: BoxDecoration(
+                color: row.isHeader ? colors.surface : null,
+              ),
+              children: [
+                for (final field in row.fields)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      field.data,
+                      textAlign: field.alignment,
+                      textDirection: config.textDirection,
+                      style: row.isHeader ? head : body,
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   static Future<void> _openLink(BuildContext context, String url) async {
