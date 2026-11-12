@@ -3,8 +3,9 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // (AGP 9 / Flutter 3.50: the Flutter plugin applies kotlin-android itself;
+    // the explicit id here conflicts with the new-DSL extension binding.)
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -29,10 +30,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -71,6 +68,15 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// AGP 9 / Kotlin 2.4: the kotlinOptions DSL inside android {} was removed —
+// configure the Kotlin target via the top-level compilerOptions extension
+// (same shape as the Flutter 3.50 template).
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
 }
 
 dependencies {
