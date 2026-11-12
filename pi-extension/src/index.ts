@@ -1214,8 +1214,13 @@ export function _hasActivePeerForTest(appPeerIdStd: string): boolean {
  * use this — they go to the sender channel directly.
  */
 function _broadcastToActive(msg: ServerMessage): void {
+  // LOCAL PATCH (room scoping): tag every broadcast with this session's room
+  // id so the app can drop frames from other sessions (cross-room crosstalk).
+  const withRoom: ServerMessage & { room?: string } = _myRoomId
+    ? ({ ...msg, room: _myRoomId } as ServerMessage & { room?: string })
+    : msg;
   for (const ch of _activePeers.values()) {
-    try { ch.send(msg); } catch { /* best-effort per channel */ }
+    try { ch.send(withRoom); } catch { /* best-effort per channel */ }
   }
 }
 
@@ -1887,6 +1892,14 @@ function _installAutoListener(relay: RelayClient): () => void {
       // old channel's listener (registered earlier on the shared relay ws)
       // answers this ping; the fresh channel takes over outbound sends.
       if (inner.type === "ping") {
+        // LOCAL PATCH (room scoping): the heartbeat ping carries the room the
+        // app is viewing. A ping for ANOTHER room means the device moved on —
+        // detach so this session stops streaming chunks to it. Ping without
+        // room (old app) keeps the old always-refresh behavior.
+        if (typeof inner.room === "string" && _myRoomId && inner.room !== _myRoomId) {
+          _detachPeerChannel(appPeerId);
+          return;
+        }
         const knownPing = await _findKnownPeer(appPeerId);
         if (!hasListenerAuthority()) return;
         _attachOwner(relay, appPeerId, knownPing?.name ?? "Android device", undefined, true);
@@ -1899,6 +1912,16 @@ function _installAutoListener(relay: RelayClient): () => void {
       return;
     }
 
+    // LOCAL PATCH (room scoping): a liveness ping naming another room must
+    // not attach this session (device is viewing elsewhere).
+    if (
+      inner.type === "ping" &&
+      typeof inner.room === "string" &&
+      _myRoomId &&
+      inner.room !== _myRoomId
+    ) {
+      return;
+    }
     // Reconnect path: known peer (peers.json) without an active channel
     // sends a non-pair message → attach + route through the new channel.
     // See pairing.md §Reconexão.

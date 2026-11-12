@@ -196,7 +196,17 @@ export type ClientMessage =
   | { type: "queued_message_clear"; id: string; target_id?: string }
   | { type: "approve_tool"; id: string; tool_call_id: string; decision: "allow" | "deny" }
   | { type: "cancel"; id: string; target_id: string }
-  | { type: "ping"; id: string }
+  | {
+      type: "ping";
+      id: string;
+      /**
+       * LOCAL PATCH (room scoping): the room the app is currently viewing.
+       * The heartbeat carries it so each session can decide whether the
+       * device is still attached to *its* room (attach refresh) or moved
+       * elsewhere (detach). Absent on older app builds → old behavior.
+       */
+      room?: string;
+    }
   | { type: "session_sync"; id: string; limit?: number }
   // Plan/28 — Typed app actions on the paired Pi session. Each carries a
   // structured payload (no string parsing) and gets either `action_ok` or
@@ -272,6 +282,10 @@ export type SessionHistoryEvent =
   // re-sync like images) so the app re-renders the "context compacted" notice.
   | { ts: number; type: "compaction"; summary: string; tokens_before: number };
 
+// LOCAL PATCH (room scoping): every broadcast frame sent through
+// `_broadcastToActive` is additionally tagged with a `room` field (this
+// session's room id) so the app can drop frames that belong to another
+// session (cross-room crosstalk on multi-session hosts).
 export type ServerMessage =
   | {
       type: "pair_ok";
