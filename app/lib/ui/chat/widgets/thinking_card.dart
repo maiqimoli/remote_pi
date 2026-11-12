@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
@@ -73,7 +74,7 @@ class _ThinkingCardState extends State<ThinkingCard> {
               const Text('💭', style: TextStyle(fontSize: 12)),
               const SizedBox(width: 5),
               Text(
-                '思考流',
+                AppLocalizations.of(context)!.thinkingLabel,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: colors.muted,
                 ),

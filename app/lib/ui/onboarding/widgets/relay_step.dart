@@ -1,4 +1,5 @@
 import 'package:app/data/transport/relay_config.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/onboarding/states/onboarding_state.dart';
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ class RelayStep extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -45,7 +47,7 @@ class RelayStep extends StatelessWidget {
         children: [
           const SizedBox(height: 24),
           Text(
-            'Choose a relay',
+            l10n.chooseRelay,
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontSize: 16,
@@ -55,14 +57,14 @@ class RelayStep extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Where the app and your PC meet.',
+            l10n.chooseRelaySubtitle,
             style: TextStyle(
                 fontFamily: kMonoFamily, fontSize: 11, color: colors.muted),
           ),
           const SizedBox(height: 24),
           _CustomRelayCard(
-            badge: 'recommended',
-            description: 'Self-hosted. Best privacy.',
+            badge: l10n.recommendedBadge,
+            description: l10n.useMyOwnServerSubtitle,
             selected: state.relayChoice == RelayChoice.custom,
             customUrl: state.customRelayUrl,
             error: state.customRelayError,
@@ -71,8 +73,8 @@ class RelayStep extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _RelayCard(
-            title: 'Community relay',
-            description: 'Hosted by us. Quick to start.',
+            title: l10n.communityRelay,
+            description: l10n.communityRelaySubtitle,
             footer: kDefaultRelayUrl,
             selected: state.relayChoice == RelayChoice.community,
             onTap: () => onChoice(RelayChoice.community),
@@ -92,7 +94,7 @@ class RelayStep extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  'Back',
+                  l10n.back,
                   style: TextStyle(fontFamily: kMonoFamily, fontSize: 13),
                 ),
               ),
@@ -109,9 +111,9 @@ class RelayStep extends StatelessWidget {
                       borderRadius: BorderRadius.all(Radius.circular(6)),
                     ),
                   ),
-                  child: const Text(
-                    'Continue',
-                    style: TextStyle(
+                  child: Text(
+                    l10n.continueLabel,
+                    style: const TextStyle(
                       fontFamily: kMonoFamily,
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -263,7 +265,7 @@ class _CustomRelayCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Use my own server',
+                    AppLocalizations.of(context)!.useMyOwnServer,
                     style: TextStyle(
                       fontFamily: kMonoFamily,
                       fontSize: 13,

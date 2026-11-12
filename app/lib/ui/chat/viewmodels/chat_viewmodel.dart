@@ -183,6 +183,9 @@ class ChatViewModel extends ViewModel<ChatState> {
     // extension-side detach heals within one interval instead of stranding
     // the user on a frozen chat.
     _attachHeartbeat?.cancel();
+    // Fire one ping immediately — a fresh app process re-asserts liveness
+    // within the first second instead of waiting a full interval.
+    _conn.ping();
     _attachHeartbeat = Timer.periodic(
       const Duration(seconds: 30),
       (_) => _conn.ping(),

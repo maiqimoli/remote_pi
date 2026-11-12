@@ -4,12 +4,14 @@ import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/routing/app_router.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 void main() async {
@@ -100,6 +102,19 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
           themeMode: prefs.themeMode,
           routerConfig: _router,
           debugShowCheckedModeBanner: false,
+          // i18n — en is the template locale; zh (简体中文) rides along.
+          // Resolution follows the SYSTEM locale (basicLocaleListResolution);
+          // a manual language picker can slot in as a `locale:` override later.
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [
+            Locale('en'),
+            Locale('zh'),
+          ],
           // Issue #114 — user-chosen text size. Applied here rather than by
           // scaling `AppTypography`'s base sizes so the many per-widget
           // `copyWith(fontSize: …)` overrides scale too. `TextScaler.linear`

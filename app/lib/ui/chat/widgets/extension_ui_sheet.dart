@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -216,7 +217,8 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final ask = _ask;
-    final title = widget.request.title ?? ask?.title ?? 'Clarification needed';
+    final title =
+        widget.request.title ?? ask?.title ?? AppLocalizations.of(context)!.askTitle;
 
     // System back (Android) mirrors the close button: cancel the flow instead
     // of popping the chat route underneath while the modal is still overlaid.
@@ -237,7 +239,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
               scrolledUnderElevation: 0,
               leading: IconButton(
                 icon: const Icon(Icons.close),
-                tooltip: 'Cancel',
+                tooltip: AppLocalizations.of(context)!.askCancel,
                 onPressed: _submitting ? null : _cancel,
               ),
               title: Text(title),
@@ -280,7 +282,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
               Padding(
                 padding: const EdgeInsets.only(left: 8, top: 4),
                 child: Text(
-                  'required',
+                  AppLocalizations.of(context)!.askRequiredBadge,
                   style: text.labelSmall?.copyWith(color: colors.accent),
                 ),
               ),
@@ -288,7 +290,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
               Padding(
                 padding: const EdgeInsets.only(left: 8, top: 4),
                 child: Text(
-                  'multi',
+                  AppLocalizations.of(context)!.askMultiBadge,
                   style: text.labelSmall?.copyWith(color: colors.muted),
                 ),
               ),
@@ -454,7 +456,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
               ),
             ),
             ExtensionUiMethod.confirm => Text(
-              'Please confirm.',
+              AppLocalizations.of(context)!.askPleaseConfirm,
               style: text.titleMedium,
             ),
             // ChatViewModel consumes notify requests without opening this
@@ -486,11 +488,11 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
                 ),
               )
             else if (_awaitHint)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'No response from Pi yet — retry or cancel.',
-                  style: TextStyle(fontSize: 13),
+                  AppLocalizations.of(context)!.askNoResponse,
+                  style: const TextStyle(fontSize: 13),
                 ),
               ),
             Row(
@@ -498,7 +500,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: _submitting ? null : _cancel,
-                    child: const Text('Cancel'),
+                    child: Text(AppLocalizations.of(context)!.askCancel),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -511,7 +513,7 @@ class _ExtensionUiSheetState extends State<ExtensionUiSheet> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Text('Submit'),
+                        : Text(AppLocalizations.of(context)!.askSubmit),
                   ),
                 ),
               ],

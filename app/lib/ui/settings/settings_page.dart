@@ -1,4 +1,5 @@
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/transport/relay_config.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -382,12 +383,12 @@ class _EmptyState extends StatelessWidget {
           Icon(LucideIcons.monitorSmartphone, color: colors.muted, size: 40),
           const SizedBox(height: 12),
           Text(
-            'No pairings yet',
+            AppLocalizations.of(context)!.noPairingsYet,
             style: TextStyle(color: colors.muted2, fontSize: 14),
           ),
           const SizedBox(height: 6),
           Text(
-            'Tap + to pair a new Mac.',
+            AppLocalizations.of(context)!.tapPlusToPair,
             style: TextStyle(color: colors.muted, fontSize: 12),
           ),
           const SizedBox(height: 20),
@@ -398,7 +399,7 @@ class _EmptyState extends StatelessWidget {
               foregroundColor: colors.onAccent,
             ),
             icon: const Icon(LucideIcons.scanQrCode, size: 18),
-            label: const Text('Scan QR'),
+            label: Text(AppLocalizations.of(context)!.scanQr),
           ),
         ],
       ),

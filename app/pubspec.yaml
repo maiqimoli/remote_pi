@@ -30,6 +30,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # intl version is pinned by flutter_localizations — "any" defers to it.
+  intl: any
 
   cupertino_icons: ^1.0.8
   lucide_icons_flutter: ^3.1.14+2
@@ -107,6 +111,9 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # Generates lib/l10n/app_localizations.dart from lib/l10n/*.arb (see l10n.yaml).
+  generate: true
+
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

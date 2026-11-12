@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app/data/images/image_picker_service.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/attachment/states/attachment_state.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
@@ -288,6 +289,7 @@ class _InputBarState extends State<InputBar> {
 
   Widget _composer(BuildContext context) {
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final voiceState = widget.voice?.state;
     final attachState = widget.attachment?.state;
     final canInteract = !widget.disabled;
@@ -392,12 +394,12 @@ class _InputBarState extends State<InputBar> {
                       cursorColor: colors.accent,
                       decoration: InputDecoration(
                         hintText: widget.disabled
-                            ? 'Offline…'
+                            ? l10n.offlineHint
                             : widget.streaming
-                            ? 'Steer current response…'
+                            ? l10n.steerHint
                             : hasImage
-                            ? 'Add a caption…'
-                            : 'Send a message…',
+                            ? l10n.addCaptionHint
+                            : l10n.sendMessageHint,
                         hintStyle: TextStyle(
                           color: colors.muted,
                           fontFamily: kMonoFamily,

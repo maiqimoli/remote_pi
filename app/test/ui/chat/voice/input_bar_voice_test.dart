@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:app/data/voice/speech_service.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
 import 'package:flutter/material.dart';
@@ -58,6 +59,8 @@ void main() {
   Future<void> pumpBar(WidgetTester tester) {
     return tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: Align(
             alignment: Alignment.bottomCenter,

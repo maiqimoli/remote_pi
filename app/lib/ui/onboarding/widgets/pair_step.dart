@@ -1,3 +1,4 @@
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/pairing/states/pairing_state.dart';
 import 'package:app/ui/pairing/viewmodels/pairing_viewmodel.dart';
@@ -75,6 +76,7 @@ class _PairStepState extends State<PairStep> {
     _lastObserved = state;
 
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -82,7 +84,7 @@ class _PairStepState extends State<PairStep> {
         children: [
           const SizedBox(height: 24),
           Text(
-            'Connect to your device',
+            l10n.connectToDevice,
             style: TextStyle(
               fontFamily: kMonoFamily,
               fontSize: 16,
@@ -92,7 +94,7 @@ class _PairStepState extends State<PairStep> {
           ),
           const SizedBox(height: 12),
           Text(
-            'On your computer (Mac, Linux, or Windows), open Pi and run:',
+            l10n.runPairOnComputer,
             style: TextStyle(
                 fontFamily: kMonoFamily, fontSize: 11, color: colors.muted),
           ),
@@ -115,7 +117,7 @@ class _PairStepState extends State<PairStep> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Scan the QR code that appears:',
+            l10n.scanQrPrompt,
             style: TextStyle(
                 fontFamily: kMonoFamily, fontSize: 11, color: colors.muted),
           ),
@@ -162,7 +164,7 @@ class _PairStepState extends State<PairStep> {
                   ),
                 ),
                 child: Text(
-                  'Back',
+                  l10n.back,
                   style: TextStyle(fontFamily: kMonoFamily, fontSize: 13),
                 ),
               ),
@@ -177,7 +179,7 @@ class _PairStepState extends State<PairStep> {
                   ),
                 ),
                 child: Text(
-                  'Scan later',
+                  l10n.scanLater,
                   style: TextStyle(
                     fontFamily: kMonoFamily,
                     fontSize: 13,
@@ -213,14 +215,15 @@ class _PairStepState extends State<PairStep> {
     if (state is PairingConnecting) {
       return _StatusOverlay(
         icon: LucideIcons.refreshCw,
-        message: 'Pairing…',
+        message: AppLocalizations.of(context)!.pairing,
       );
     }
     if (state is PairingError) {
       return _StatusOverlay(
         icon: LucideIcons.circleAlert,
         message: state.message,
-        actionLabel: state.canRetry ? 'Try again' : null,
+        actionLabel:
+            state.canRetry ? AppLocalizations.of(context)!.tryAgain : null,
         onAction: state.canRetry
             ? () {
                 _scannerActive = true;
@@ -233,7 +236,7 @@ class _PairStepState extends State<PairStep> {
     if (state is PairingPaired) {
       return _StatusOverlay(
         icon: LucideIcons.circleCheck,
-        message: 'Paired!',
+        message: AppLocalizations.of(context)!.paired,
       );
     }
     return const SizedBox.shrink();

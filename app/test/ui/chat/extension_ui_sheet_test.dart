@@ -4,6 +4,7 @@
 // test/protocol/extension_ui_test.dart).
 
 import 'package:app/protocol/protocol.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,8 @@ void main() {
   }) {
     return tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: ExtensionUiSheet(
           key: ValueKey(request.id),
           request: request,

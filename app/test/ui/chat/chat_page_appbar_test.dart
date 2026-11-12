@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:app/data/actions/actions_repository.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/images/image_picker_service.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
@@ -104,6 +105,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: MultiProvider(
             providers: [
               ChangeNotifierProvider<ChatViewModel>.value(value: vm),
