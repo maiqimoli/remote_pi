@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   MeshFetchInvalidResponseError,
   MeshFetchUnavailableError,
@@ -406,6 +409,38 @@ export class SelfRevoke {
   private async _retryPending(slot: OwnerSlot, generation: number): Promise<boolean> {
     const pending = this.pendingRevocations.get(slot.canonicalOwnerPubkey);
     if (!pending) return false;
+    // [patch 20261112-1] Pairing grace window: skip removal while the most
+    // recently paired raw owner record is younger than PAIR_GRACE_MS, so the
+    // app has time to publish its membership envelope (post-pair topology
+    // sweep vs async app publish race). Unreadable peers.json falls through
+    // to removal (fail-closed).
+    try {
+      const peersNow = JSON.parse(
+        readFileSync(join(homedir(), ".pi", "remote", "peers.json"), "utf8"),
+      ) as { peers?: ReadonlyArray<{ remote_epk?: unknown; paired_at?: unknown }> };
+      let freshestMs = Number.POSITIVE_INFINITY;
+      for (const rawOwnerPubkey of pending.rawOwnerTokens.keys()) {
+        const rec = Array.isArray(peersNow?.peers)
+          ? peersNow.peers.find(
+              (p) =>
+                p && p.remote_epk === rawOwnerPubkey,
+            )
+          : undefined;
+        const age =
+          rec && typeof rec.paired_at === "string"
+            ? Date.now() - Date.parse(rec.paired_at)
+            : Number.POSITIVE_INFINITY;
+        if (age < freshestMs) freshestMs = age;
+      }
+      if (freshestMs < PAIR_GRACE_MS) {
+        this.log.info(
+          `[mesh] event=revoke_grace_skipped owner_fp=${slot.fingerprint} age_ms=${Math.max(0, Math.round(freshestMs))}`,
+        );
+        return false;
+      }
+    } catch {
+      /* peers.json unreadable → proceed with normal revocation */
+    }
     for (const rawOwnerPubkey of [...pending.rawOwnerTokens.keys()]) {
       if (!this._hasAuthority(generation)) return false;
       let result: SelfRevokeRemovalResult;

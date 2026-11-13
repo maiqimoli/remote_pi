@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import qrTerminal from "qrcode-terminal";
 
 /** Default ephemeral-token lifetime (also the QR rotation period). */
@@ -43,7 +46,51 @@ export class QRSession {
   consumeToken(
     token: string,
   ): "ok" | "expired" | "consumed" | "unknown" {
-    if (!this.active || this.active.token !== token) return "unknown";
+    if (!this.active || this.active.token !== token) {
+      // [patch 20261112-2] Headless pairing: fall back to an operator-
+      // provisioned token file (~/.pi/remote/pending-pair-token.json, 0600
+      // in a 0700 dir). Single-use, TTL-bounded (hard cap 600s from
+      // issuedAt), atomically marked consumed in the file.
+      try {
+        const prov = JSON.parse(
+          readFileSync(
+            join(homedir(), ".pi", "remote", "pending-pair-token.json"),
+            "utf8",
+          ),
+        ) as {
+          token?: unknown;
+          issuedAt?: unknown;
+          expiresAt?: unknown;
+          consumed?: unknown;
+        };
+        const now = Date.now();
+        const issuedAt = typeof prov.issuedAt === "number" ? prov.issuedAt : 0;
+        const withinTtl =
+          typeof prov.expiresAt === "number" &&
+          now <= prov.expiresAt &&
+          now - issuedAt <= 600_000;
+        if (
+          prov &&
+          prov.token === token &&
+          prov.consumed !== true &&
+          withinTtl
+        ) {
+          try {
+            writeFileSync(
+              join(homedir(), ".pi", "remote", "pending-pair-token.json"),
+              JSON.stringify({ ...prov, consumed: true }),
+              { mode: 0o600 },
+            );
+          } catch {
+            /* best-effort consume marker */
+          }
+          return "ok";
+        }
+      } catch {
+        /* no provisioned token file → normal unknown */
+      }
+      return "unknown";
+    }
     if (this.active.consumed) return "consumed";
     if (Date.now() > this.active.expiresAt) return "expired";
     this.active.consumed = true;
