@@ -419,10 +419,13 @@ class ChatPage extends StatelessWidget {
             message: 'Nothing here',
           );
         }
-        return _MessageList(
-          messages: visible,
-          streaming: streaming,
-          onDecide: (id, decision) => vm.approveTool(id, decision),
+        return _HistoryTruncationBanner(
+          visible: vm.historyTruncated,
+          child: _MessageList(
+            messages: visible,
+            streaming: streaming,
+            onDecide: (id, decision) => vm.approveTool(id, decision),
+          ),
         );
       }(),
     };
@@ -578,6 +581,45 @@ class ChatPage extends StatelessWidget {
       if (m is UserMsg) return m.text.substring(0, m.text.length.clamp(0, 32));
     }
     return 'Remote Pi';
+  }
+}
+
+/// LOCAL(20261113-5): quiet notice shown above the message list when the
+/// room's history was truncated by the Pi (only the most recent events were
+/// delivered; older ones remain on the desktop side). Invisible (renders
+/// [child] directly) while the flag is off so the list layout is unchanged.
+class _HistoryTruncationBanner extends StatelessWidget {
+  final bool visible;
+  final Widget child;
+
+  const _HistoryTruncationBanner({
+    required this.visible,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) return child;
+    final colors = context.colors;
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(bottom: BorderSide(color: colors.border)),
+          ),
+          child: Text(
+            '历史已截断：仅加载最近的事件，更早的消息请在电脑端查看',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: colors.muted),
+          ),
+        ),
+        Expanded(child: child),
+      ],
+    );
   }
 }
 

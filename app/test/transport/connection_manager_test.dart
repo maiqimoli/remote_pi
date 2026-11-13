@@ -1040,6 +1040,9 @@ void main() {
 // ---------------------------------------------------------------------------
 
 class _ControllableChannel implements IChannel, IControlLink {
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => const Stream.empty();
+
   final _ctrl = StreamController<ServerMessage>.broadcast();
   final _controlCtrl = StreamController<ControlInbound>.broadcast();
   final List<Map<String, dynamic>> sentControl = [];

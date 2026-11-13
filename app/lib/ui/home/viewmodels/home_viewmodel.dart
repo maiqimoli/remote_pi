@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
@@ -23,15 +24,19 @@ class HomeViewModel extends ViewModel<HomeState> {
   final PairingStorage _storage;
   final Preferences _prefs;
   final ConnectionManager _conn;
+  final UnreadStore _unread;
   StreamSubscription<Map<String, PresenceState>>? _presenceSub;
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<ConnectionStatus>? _statusSub;
+  StreamSubscription<void>? _unreadSub;
   bool _relayConnected = false;
   bool _disposed = false;
 
-  HomeViewModel(this._storage, this._prefs, this._conn)
+  HomeViewModel(this._storage, this._prefs, this._conn, this._unread)
     : super(const HomeLoading()) {
     _relayConnected = _conn.status is StatusOnline;
+    // LOCAL(20261113-4): badge refresh on background-room activity.
+    _unreadSub = _unread.changes.listen((_) => _onUnreadChanged());
     _load();
     _presenceSub = _conn.presenceStream.listen(_onPresence);
     _roomsSub = _conn.roomsStream.listen(_onRooms);
@@ -99,6 +104,29 @@ class HomeViewModel extends ViewModel<HomeState> {
     final s = state;
     if (s is! HomeList) return;
     emit(s.copyWith(roomsByPeer: snapshot));
+  }
+
+  /// LOCAL(20261113-4): unread record for a session tile (null = clean).
+  UnreadRecord? unreadFor(String epk, String roomId) =>
+      _unread.get(epk, roomId);
+
+  /// LOCAL(20261113-4): called when the user opens a session.
+  Future<void> clearUnread(String epk, String roomId) =>
+      _unread.clear(epk, roomId);
+
+  void _onUnreadChanged() {
+    if (_disposed) return;
+    final s = state;
+    if (s is HomeList) {
+      // emit() short-circuits identical instances — build a fresh one so
+      // tiles re-read unreadFor() and badges refresh.
+      emit(HomeList(
+        peers: s.peers,
+        statusByEpk: s.statusByEpk,
+        roomsByPeer: s.roomsByPeer,
+        filter: s.filter,
+      ));
+    }
   }
 
   void _onStatus(ConnectionStatus status) {
@@ -222,6 +250,7 @@ class HomeViewModel extends ViewModel<HomeState> {
     _presenceSub?.cancel();
     _roomsSub?.cancel();
     _statusSub?.cancel();
+    _unreadSub?.cancel();
     _storage.removeListener(_onStorageChanged);
     super.dispose();
   }

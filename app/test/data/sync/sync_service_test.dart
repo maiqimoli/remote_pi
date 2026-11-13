@@ -9,6 +9,7 @@ import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/session_index_record.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/domain/session_state.dart';
@@ -20,6 +21,12 @@ import 'package:hive/hive.dart';
 class _FakeChannel implements IChannel, IControlLink {
   final _ctrl = StreamController<ServerMessage>.broadcast();
   final _control = StreamController<ControlInbound>.broadcast();
+
+  /// LOCAL(20261113-4): background-room frames (unread feed).
+  final _bgCtrl = StreamController<BackgroundMessage>.broadcast();
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => _bgCtrl.stream;
+
   final List<ClientMessage> sent = [];
   @override
   Stream<ServerMessage> get serverMessages => _ctrl.stream;
@@ -37,6 +44,16 @@ class _FakeChannel implements IChannel, IControlLink {
 
   void push(ServerMessage m) => _ctrl.add(m);
   void pushControl(ControlInbound m) => _control.add(m);
+
+  /// LOCAL(20261113-4): inject a background-room frame.
+  void pushBackground(BackgroundMessage m) => _bgCtrl.add(m);
+
+  /// LOCAL(20261113-9): replay a reconnect — re-emit the SAME channel as a
+  /// fresh StatusOnline, mirroring ConnectionManager.adopt → _emit.
+  void emitStatusOnline() => onOnline?.call();
+
+  /// Set by the manager when this channel is adopted.
+  void Function()? onOnline;
 }
 
 class _FakeStorage extends PairingStorage {
@@ -62,7 +79,8 @@ void main() {
   });
 
   Future<
-    ({ConnectionManager conn, _FakeChannel ch, SyncService sync, String epk})
+    ({ConnectionManager conn, _FakeChannel ch, SyncService sync, String epk,
+        UnreadStore unread})
   >
   setup({Duration pendingSendTimeout = const Duration(seconds: 20)}) async {
     final ch = _FakeChannel();
@@ -72,9 +90,11 @@ void main() {
       emitDebounce: Duration.zero,
     );
     final boxes = LocalBoxes();
+    final unread = UnreadStore(boxes);
     final sync = SyncService(
       conn,
       boxes,
+      unread,
       pendingSendTimeout: pendingSendTimeout,
     );
     final epk = 'epk_sync_${++_counter}';
@@ -88,8 +108,193 @@ void main() {
       ),
     );
     await _settle(); // _onlineActivated → activate(epk) settles
-    return (conn: conn, ch: ch, sync: sync, epk: epk);
+    // LOCAL(20261113-9): let the test drive reconnect replays on the same
+    // channel (mirrors adopt → _emit(StatusOnline)).
+    ch.onOnline = () => conn.adopt(
+      ch,
+      PeerRecord(
+        remoteEpk: epk,
+        sessionName: 'Pi',
+        relayUrl: 'ws://localhost',
+        pairedAt: '2026-01-01T00:00:00Z',
+      ),
+    );
+    return (conn: conn, ch: ch, sync: sync, epk: epk, unread: unread);
   }
+
+  test('background agent messages feed the unread store (LOCAL 20261113-4)', () async {
+    final s = await setup();
+    // Another room's completed agent message → recorded.
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r1', text: 'bg hello'),
+    ));
+    await _settle();
+    var rec = s.unread.get(s.epk, 'roomB');
+    expect(rec, isNotNull);
+    expect(rec!.count, 1);
+    expect(rec.preview, 'bg hello');
+
+    // Second message accumulates; long previews truncate to 80 chars.
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r2', text: 'x' * 100),
+    ));
+    await _settle();
+    rec = s.unread.get(s.epk, 'roomB');
+    expect(rec!.count, 2);
+    expect(rec.preview.length, 80);
+
+    // The ACTIVE room's frames never land in the unread store.
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'main',
+      msg: AgentMessage(inReplyTo: 'r3', text: 'active room'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'main'), isNull);
+
+    // Opening the room clears the badge.
+    await s.unread.clear(s.epk, 'roomB');
+    expect(s.unread.get(s.epk, 'roomB'), isNull);
+
+    s.sync.dispose();
+    s.conn.dispose();
+  });
+
+  test('background live turns (agent_chunk + agent_done) badge unread (LOCAL 20261113-9)', () async {
+    final s = await setup();
+    // Live wire format: a turn in another room streams as agent_chunk
+    // frames closed by agent_done — the extension NEVER emits an
+    // agent_message frame on the live path. The badge must still record
+    // (this was the .237 zero-byte unread.hive failure).
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't1', delta: 'Hello ', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't1', delta: 'world!', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentDone(inReplyTo: 't1', room: 'roomB'),
+    ));
+    await _settle();
+    final rec = s.unread.get(s.epk, 'roomB');
+    expect(rec, isNotNull, reason: 'live chunk+done turn must badge');
+    expect(rec!.preview, 'Hello world!');
+
+    // Thinking deltas are not preview material; body text is.
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't2', delta: '💭 ', kind: 'thinking', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't2', delta: 'reasoning', kind: 'thinking', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't2', delta: 'final answer', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentDone(inReplyTo: 't2', room: 'roomB'),
+    ));
+    await _settle();
+    final rec2 = s.unread.get(s.epk, 'roomB');
+    expect(rec2!.count, 2);
+    expect(rec2.preview, 'final answer');
+
+    // The ACTIVE room's live turn never lands in the unread store.
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'main',
+      msg: AgentChunk(inReplyTo: 't3', delta: 'active', room: 'main'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'main',
+      msg: AgentDone(inReplyTo: 't3', room: 'main'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'main'), isNull);
+
+    // Opening the room consumes the badge via activate().
+    await s.sync.activate(s.epk, 'roomB');
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB'), isNull,
+        reason: 'activate() must clear the opened room\'s badge');
+
+    s.sync.dispose();
+    s.conn.dispose();
+  });
+
+  test('reconnect does not double-subscribe the background feed (LOCAL 20261113-9)', () async {
+    final s = await setup();
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r1', text: 'one'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB')!.count, 1);
+    // A reconnect replays StatusOnline (adopt → _emit) on the SAME channel.
+    // The background subscription must be REPLACED — a stacked one would
+    // deliver each frame to _onBackgroundMessage twice and double-count.
+    s.ch.emitStatusOnline();
+    await _settle();
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r2', text: 'two'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB')!.count, 2,
+        reason: 'stacked bg subscriptions would double-count');
+    s.sync.dispose();
+    s.conn.dispose();
+  });
+
+  test('background feed survives non-online status windows (LOCAL 20261113-11)', () async {
+    final s = await setup();
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r1', text: 'one'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB')!.count, 1);
+    // Drop the WS: manager sees onDone → _scheduleRetry → StatusRetrying.
+    // Old code cancelled BOTH subscriptions on every status event, leaving
+    // the broadcast streams listener-less until the next StatusOnline —
+    // events in that window vanished (chunks streamed during a flap were
+    // lost; only the closing agent_done survived → preview '(new message)').
+    // The fake's background controller is NOT closed by close(), so frames
+    // can still be pushed during the outage window.
+    await s.ch.close();
+    await _settle();
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentChunk(inReplyTo: 't1', delta: 'Hello ', room: 'roomB'),
+    ));
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentDone(inReplyTo: 't1', room: 'roomB'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB')!.count, 2,
+        reason: 'the turn must badge even though it spanned the outage');
+    expect(s.unread.get(s.epk, 'roomB')!.preview, 'Hello',
+        reason: 'chunk buffer must survive the status flap');
+    // Re-online on the SAME channel: identity gate keeps ONE subscription.
+    s.ch.emitStatusOnline();
+    await _settle();
+    s.ch.pushBackground(BackgroundMessage(
+      room: 'roomB',
+      msg: AgentMessage(inReplyTo: 'r3', text: 'two'),
+    ));
+    await _settle();
+    expect(s.unread.get(s.epk, 'roomB')!.count, 3,
+        reason: 'no stacked subs after re-online');
+    s.sync.dispose();
+    s.conn.dispose();
+  });
 
   List<MessageRecord> messages(String epk) {
     final box = LocalBoxes().openMsgsBox(epk, 'main');
@@ -656,6 +861,85 @@ void main() {
     s.sync.dispose();
   });
 
+  // LOCAL(20261113-5): the session_history truncated flag must drive the
+  // truncation-banner state: set on truncated:true, cleared on truncated:false.
+  test('session_history truncated flag is tracked per room (set + clear)', () async {
+    final s = await setup();
+
+    SessionHistory hist(String syncId, {bool truncated = false}) =>
+        SessionHistory(
+          inReplyTo: syncId,
+          sessionStartedAt: 0,
+          events: const [
+            UserInputEvt(ts: 1, id: 'u1', text: 'hi'),
+            AgentMessageEvt(ts: 2, inReplyTo: 'a1', text: 'hello'),
+          ],
+          eos: true,
+          truncated: truncated,
+        );
+
+    expect(s.sync.isTruncated(s.epk, 'main'), isFalse);
+
+    s.ch.push(hist('sync1', truncated: true));
+    await _settle();
+    expect(s.sync.isTruncated(s.epk, 'main'), isTrue);
+
+    // Next delivery without truncation clears the flag again.
+    s.ch.push(hist('sync2', truncated: false));
+    await _settle();
+    expect(s.sync.isTruncated(s.epk, 'main'), isFalse);
+
+    s.conn.dispose();
+    s.sync.dispose();
+  });
+
+  // LOCAL(20261113): the host emits one agent_message event per text block,
+  // all sharing in_reply_to. Duplicate row ids broke the chat list's
+  // ValueKey(msg.id) while scrolling (blank viewport) — segments must get
+  // unique ids, and re-applying the same history must stay idempotent.
+  test(
+    'history with repeated in_reply_to (multi-block assistant reply) '
+    'de-duplicates row ids with #seg suffixes; re-apply stays idempotent',
+    () async {
+      final s = await setup();
+
+      SessionHistory hist(String syncId) => SessionHistory(
+        inReplyTo: syncId,
+        sessionStartedAt: 0,
+        events: const [
+          UserInputEvt(ts: 1, id: 'u1', text: 'hi'),
+          AgentMessageEvt(ts: 2, inReplyTo: 'a1', text: 'block one'),
+          AgentMessageEvt(ts: 3, inReplyTo: 'a1', text: 'block two'),
+          AgentMessageEvt(ts: 4, inReplyTo: 'a1', text: 'block three'),
+        ],
+        eos: true,
+      );
+
+      s.ch.push(hist('sync1'));
+      await _settle();
+      expect(
+        messages(s.epk)
+            .where((r) => r.role == MsgRole.assistant)
+            .map((r) => r.id),
+        ['a1', 'a1#seg1', 'a1#seg2'],
+      );
+
+      // Same events re-delivered under a new envelope id: dedupe is
+      // deterministic → identical ids → reconcile must not churn the box.
+      s.ch.push(hist('sync2'));
+      await _settle();
+      expect(
+        messages(s.epk)
+            .where((r) => r.role == MsgRole.assistant)
+            .map((r) => r.id),
+        ['a1', 'a1#seg1', 'a1#seg2'],
+      );
+
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
   test(
     'switching the writer to a new session: a late frame from the OLD '
     "connection is dropped — it neither writes the new box nor appears in the "
@@ -940,7 +1224,7 @@ void main() {
         factory: (_, _) async => _FakeChannel(),
         storage: _FakeStorage(),
       );
-      final sync = SyncService(conn, LocalBoxes(), pendingSendTimeout: short);
+      final sync = SyncService(conn, LocalBoxes(), UnreadStore(LocalBoxes()), pendingSendTimeout: short);
       final epk = 'epk_offline_${++_counter}';
       await sync.activate(epk, 'main');
       await _settle();

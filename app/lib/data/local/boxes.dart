@@ -16,6 +16,10 @@ const String _kNamespace = 'rp_v2';
 const String _kSessionsIndex = 'sessions_index';
 const String _kRuntime = 'runtime';
 
+/// LOCAL(20261113-4) — durable unread/activity records, key `<epk>:<roomId>`
+/// → UnreadRecord JSON. NOT wiped on boot (unlike runtime).
+const String _kUnread = 'unread';
+
 /// Facade over the v2 Hive boxes. A single instance is shared by the
 /// [SyncService] (writer) and the read repositories (readers) so they observe
 /// the same open box objects (`Hive.openBox` is idempotent).
@@ -45,11 +49,15 @@ class LocalBoxes {
     await Hive.openBox<dynamic>(_kSessionsIndex);
     final runtime = await Hive.openBox<dynamic>(_kRuntime);
     await runtime.clear(); // VOLATILE — zero on boot (#3)
+    await Hive.openBox<dynamic>(_kUnread); // LOCAL(20261113-4) — durable
   }
 
   Box<dynamic> sessionsIndexBox() => Hive.box<dynamic>(_kSessionsIndex);
 
   Box<dynamic> runtimeBox() => Hive.box<dynamic>(_kRuntime);
+
+  /// LOCAL(20261113-4): unread/activity feed box (durable).
+  Box<dynamic> unreadBox() => Hive.box<dynamic>(_kUnread);
 
   /// Per-session message box. Lazily opened; idempotent (returns the already
   /// open box on subsequent calls).

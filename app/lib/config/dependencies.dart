@@ -10,6 +10,7 @@ import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/repositories/home_read_repository.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/channel.dart'; // IChannel
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/peer_channel.dart';
@@ -108,12 +109,18 @@ Future<void> setupDependencies() async {
   // dispose hook needed.
   _injector.addOther<IImagePickerService>(() => ImagePickerService());
 
+  // LOCAL(20261113-4) — background-room unread feed (shared singleton).
+  _injector.addService<UnreadStore>(
+    () => UnreadStore(_injector.get<LocalBoxes>()),
+  );
+
   // Plan 31 — SSOT writer + read-only repos. SyncService is the SINGLE
   // mutator of the message/index/runtime boxes; the read repos only watch.
   _injector.addService<SyncService>(
     () => SyncService(
       _injector.get<ConnectionManager>(),
       _injector.get<LocalBoxes>(),
+      _injector.get<UnreadStore>(),
     ),
   );
   _injector.addRepository<SessionReadRepository>(
@@ -143,6 +150,7 @@ Future<void> setupDependencies() async {
       _injector.get<PairingStorage>(),
       _injector.get<Preferences>(),
       _injector.get<ConnectionManager>(),
+      _injector.get<UnreadStore>(),
     ),
   );
   _injector.addViewModel<SettingsViewModel>(
@@ -160,6 +168,7 @@ Future<void> setupDependencies() async {
       _injector.get<ConnectionManager>(),
       _injector.get<Preferences>(),
       _injector.get<OwnerIdentityBridge>(),
+      _injector.get<MeshSyncService>(),
     ),
   );
   _injector.addViewModel<OnboardingViewModel>(OnboardingViewModel.new);

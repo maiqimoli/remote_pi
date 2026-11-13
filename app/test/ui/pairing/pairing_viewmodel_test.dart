@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:app/data/mesh/mesh_client.dart';
+import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
@@ -192,6 +194,30 @@ class _SpyConn extends ConnectionManager {
   Future<void> disconnect() async => disconnectCalls++;
 }
 
+/// LOCAL(20261113-5): spy for the mesh-sync settle hook on the pairing
+/// success path. Uses 'implements' + noSuchMethod because MeshSyncService
+/// extends ChangeNotifier and its real harness needs dio fixtures we do
+/// not want duplicated here; the pairing flow only calls publishSettled().
+class _SpyMeshSync implements MeshSyncService {
+  int settledCalls = 0;
+  int publishCalls = 0;
+
+  @override
+  Future<MeshPublishResult> publishSettled() async {
+    settledCalls++;
+    return const MeshPublishOk(version: 1, updatedAt: 0);
+  }
+
+  @override
+  Future<MeshPublishResult> publish({bool allowEmpty = false}) async {
+    publishCalls++;
+    return const MeshPublishOk(version: 1, updatedAt: 0);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests — PairingViewModel
 // ---------------------------------------------------------------------------
@@ -207,12 +233,16 @@ void main() {
         _SpyConn(),
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
       expect(vm.state, isA<PairingScanning>());
       vm.dispose();
     });
 
-    test('invalid QR is ignored — stays PairingScanning', () async {
+    // LOCAL(20261113): parse failures now surface a visible PairingError
+    // (retry re-arms the scanner) instead of being silently swallowed —
+    // the old silent-ignore left the pairing sheet looking dead.
+    test('invalid QR emits PairingError; retry re-arms scanning', () async {
       final storage = _FakeStorage();
       final bridge = await _bootedBridge(storage);
       final vm = PairingViewModel(
@@ -221,8 +251,13 @@ void main() {
         _SpyConn(),
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
       await vm.onQrScanned('https://example.com/not-a-qr');
+      final err = vm.state;
+      expect(err, isA<PairingError>());
+      expect((err as PairingError).canRetry, isTrue);
+      vm.retry();
       expect(vm.state, isA<PairingScanning>());
       vm.dispose();
     });
@@ -241,6 +276,7 @@ void main() {
         fakeRepo,
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
 
       final fut = vm.onQrScanned(_qrUri);
@@ -259,6 +295,35 @@ void main() {
       vm.dispose();
     });
 
+    // LOCAL(20261113-5): the success path must settle + publish the mesh
+    // membership blob (best-effort) BEFORE emitting PairingPaired, so other
+    // devices learn the new peer as soon as the post-pair flow starts.
+    test('successful pairing settles mesh publish once before PairingPaired', () async {
+      final storage = _FakeStorage();
+      final fakeRepo = _SpyConn();
+      final bridge = await _bootedBridge(storage);
+      final factory = _factoryReplyingWith({
+        'type': 'pair_ok',
+        'session_name': 'test session',
+      });
+      final mesh = _SpyMeshSync();
+      final vm = PairingViewModel(
+        storage,
+        factory,
+        fakeRepo,
+        _PrefsForTest(),
+        bridge,
+        mesh,
+      );
+
+      await vm.onQrScanned(_qrUri);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(vm.state, isA<PairingPaired>());
+      expect(mesh.settledCalls, 1);
+      vm.dispose();
+    });
+
     test('pair_error → PairingError(canRetry: true)', () async {
       final storage = _FakeStorage();
       final bridge = await _bootedBridge(storage);
@@ -273,6 +338,7 @@ void main() {
         _SpyConn(),
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
 
       await vm.onQrScanned(_qrUri);
@@ -299,6 +365,7 @@ void main() {
           _SpyConn(),
           _PrefsForTest(),
           bridge,
+          _SpyMeshSync(),
         );
 
         await vm.onQrScanned(_qrUri);
@@ -332,6 +399,7 @@ void main() {
         conn,
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
 
       await tester.pumpWidget(
@@ -371,6 +439,7 @@ void main() {
         conn,
         _PrefsForTest(),
         bridge,
+        _SpyMeshSync(),
       );
 
       await tester.pumpWidget(

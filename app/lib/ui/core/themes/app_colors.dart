@@ -19,6 +19,7 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.surface,
     required this.border,
     required this.text,
+    required this.heading,
     required this.muted,
     required this.muted2,
     required this.accent,
@@ -47,6 +48,10 @@ class AppColors extends ThemeExtension<AppColors> {
 
   /// Primary foreground text. Was `kText`.
   final Color text;
+
+  /// Heading foreground (markdown h1–h6) — orange to match the pi CLI
+  /// terminal theme.
+  final Color heading;
 
   /// Secondary / de-emphasized text. Was `kMuted`.
   final Color muted;
@@ -104,6 +109,7 @@ class AppColors extends ThemeExtension<AppColors> {
     surface: Color(0xFF121216),
     border: Color(0xFF2A2A30),
     text: Color(0xFFFFFFFF),
+    heading: Color(0xFFFF9457),
     muted: Color(0xFF6B6B6B),
     muted2: Color(0xFF8A8A8A),
     accent: Color(0xFF00D4FF),
@@ -131,6 +137,7 @@ class AppColors extends ThemeExtension<AppColors> {
     surface: Color(0xFFF4F4F5),
     border: Color(0xFFDADADD),
     text: Color(0xFF0A0A0A),
+    heading: Color(0xFFC2410C), // ~4.6:1 on white
     muted: Color(0xFF565656), // ~7:1 on white (was 0xFF6B6B6B, ~4:1)
     muted2: Color(0xFF424242), // ~9:1 on white
     accent: Color(0xFF0077A3), // ~4.6:1 on white — legible as text AND fill
@@ -154,6 +161,7 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? surface,
     Color? border,
     Color? text,
+    Color? heading,
     Color? muted,
     Color? muted2,
     Color? accent,
@@ -175,6 +183,7 @@ class AppColors extends ThemeExtension<AppColors> {
       surface: surface ?? this.surface,
       border: border ?? this.border,
       text: text ?? this.text,
+      heading: heading ?? this.heading,
       muted: muted ?? this.muted,
       muted2: muted2 ?? this.muted2,
       accent: accent ?? this.accent,
@@ -201,6 +210,7 @@ class AppColors extends ThemeExtension<AppColors> {
       surface: Color.lerp(surface, other.surface, t)!,
       border: Color.lerp(border, other.border, t)!,
       text: Color.lerp(text, other.text, t)!,
+      heading: Color.lerp(heading, other.heading, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
       muted2: Color.lerp(muted2, other.muted2, t)!,
       accent: Color.lerp(accent, other.accent, t)!,

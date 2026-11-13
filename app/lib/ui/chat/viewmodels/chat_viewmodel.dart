@@ -63,6 +63,12 @@ class ChatViewModel extends ViewModel<ChatState> {
   String? _peerOfflineReason;
   ConnectionStatus? _lastStatus;
 
+  // LOCAL(20261113-5): the loaded room's latest session_history arrived
+  // truncated (Pi kept only the most recent events). Surfaced to the page
+  // as a quiet banner; kept fresh via [SyncService.truncatedChanges].
+  bool historyTruncated = false;
+  StreamSubscription<void>? _truncSub;
+
   ChatViewModel(this._read, this._sync, this._conn, this._prefs, this._storage)
     : super(const ChatReady(messages: [])) {
     // Plan/32f — do NOT seed _streaming/_working from the shared SyncService
@@ -201,6 +207,15 @@ class ChatViewModel extends ViewModel<ChatState> {
     _queuedMessages = _sync.queuedMessages;
     _msgsSub = _read.watchMessages(epk, roomId).listen(_onMessages);
     _runtimeSub = _read.watchRuntime(epk, roomId).listen(_onRuntime);
+
+    // LOCAL(20261113-5): seed this room's truncation flag and keep following
+    // it — the next session_history (re)deliveries flip it on/off.
+    _truncSub?.cancel();
+    historyTruncated = _sync.isTruncated(epk, roomId);
+    _truncSub = _sync.truncatedChanges.listen((_) {
+      historyTruncated = _sync.isTruncated(epk, roomId);
+      _recompute();
+    });
 
     _bootstrapping = false;
     _sync.requestSync();
@@ -400,6 +415,7 @@ class ChatViewModel extends ViewModel<ChatState> {
     _uiReqSub?.cancel();
     _roomsSub?.cancel();
     _statusSub?.cancel();
+    _truncSub?.cancel();
     super.dispose();
   }
 }

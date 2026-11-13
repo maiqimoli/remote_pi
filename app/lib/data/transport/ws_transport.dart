@@ -36,6 +36,11 @@ class WsTransportError implements Exception {
 class WsTransport implements PeerTransport, IControlLink {
   final WebSocketChannel _ws;
   final _queue = _MsgQueue();
+
+  /// LOCAL(20261113-4): envelopes demuxed for rooms other than the active
+  /// one (unread feed). Broadcast; closed in [close].
+  final _background = StreamController<BackgroundFrame>.broadcast();
+  Stream<BackgroundFrame> get backgroundFrames => _background.stream;
   final _controlController =
       StreamController<ControlInbound>.broadcast();
 
@@ -99,9 +104,20 @@ class WsTransport implements PeerTransport, IControlLink {
             // match the currently-addressed Pi cwd, drop the payload.
             // Legacy Pis without `room` route unconditionally.
             if (senderRoom != null && senderRoom != transport._activeRoom) {
+              // LOCAL(20261113-4): no longer dropped — routed to the
+              // background channel so the app can badge other sessions.
               debugPrint(
                 '[ws-in] bytes=${rawStr.length} kind=envelope '
-                'sender_room=$senderRoom DROPPED (room-mismatch)',
+                'sender_room=$senderRoom -> background',
+              );
+              transport._background.add(
+                BackgroundFrame(
+                  room: senderRoom,
+                  bytes: bytes,
+                  // LOCAL(20261113-9): outer peer field (relay-rewritten sender
+                  // id) so the unread store can attribute cross-peer rooms.
+                  sender: frame['peer'] as String?,
+                ),
               );
               return;
             }
@@ -229,6 +245,7 @@ class WsTransport implements PeerTransport, IControlLink {
     await _sub?.cancel();
     await _ws.sink.close();
     _queue.close();
+    if (!_background.isClosed) await _background.close();
     if (!_controlController.isClosed) await _controlController.close();
   }
 }

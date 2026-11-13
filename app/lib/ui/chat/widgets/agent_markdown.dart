@@ -27,13 +27,15 @@ class AgentMarkdown extends StatelessWidget {
     final typo = context.typo;
     //LOCAL(fix): clamp heading styles — the package derives h1..h6 from
     //Material's headline typography (57px+), which dwarfed the chat body.
-    //Chat-scale headings: body size + a step, bold, text color (never the
-    //inherited accent), mono family to match the room.
+    //Chat-scale headings: body size + a step, bold, heading color (orange —
+    //matches the pi CLI terminal theme), mono family to match the room.
     final base = typo.mono.fontSize ?? 13;
     TextStyle heading(double size, FontWeight w) => typo.mono.copyWith(
       fontSize: size,
       fontWeight: w,
-      color: colors.text,
+      // LOCAL(20261113): dedicated orange token (was colors.text — all-white
+      // headings looked flat vs the desktop terminal).
+      color: colors.heading,
       height: 1.4,
     );
     final gptTheme = GptMarkdownThemeData(

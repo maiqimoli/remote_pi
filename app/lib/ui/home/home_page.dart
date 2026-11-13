@@ -345,6 +345,7 @@ class HomePage extends StatelessWidget {
     final isLive = vm.isRoomLive(it.peer.remoteEpk, it.room.roomId);
     final isReconnecting = !vm.isRelayConnected;
     final isWorking = vm.isRoomWorking(it.peer.remoteEpk, it.room.roomId);
+    final unread = vm.unreadFor(it.peer.remoteEpk, it.room.roomId);
     // Plan/tablet — highlight the open session, but only in the two-pane
     // layout (on phone the list is covered by the pushed chat, so a
     // persistent highlight would be meaningless).
@@ -362,6 +363,7 @@ class HomePage extends StatelessWidget {
           isLive: isLive,
           isReconnecting: isReconnecting,
           isWorking: isWorking,
+          unread: unread,
           isSelected: isSelected,
           room: it.room,
           onOpen: () => _open(context, vm, it.peer, it.room),
@@ -533,6 +535,9 @@ class HomePage extends StatelessWidget {
   ) async {
     // Sets prefs (selectedPeerEpk + room) + switchRoom so a fresh
     // ChatViewModel binds to this session.
+    // LOCAL(20261113-4): opening the session clears its unread badge.
+    // ignore: discarded_futures
+    vm.clearUnread(peer.remoteEpk, room.roomId);
     await vm.openSession(peer.remoteEpk, roomId: room.roomId);
     if (!context.mounted) return;
     final title = _titleFor(peer, room);

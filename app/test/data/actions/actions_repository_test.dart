@@ -14,6 +14,9 @@ import 'package:app/protocol/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeChannel implements IChannel, IControlLink {
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => const Stream.empty();
+
   final _ctrl = StreamController<ServerMessage>.broadcast();
   final _controlCtrl = StreamController<ControlInbound>.broadcast();
   final List<ClientMessage> sent = [];

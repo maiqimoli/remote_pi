@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/peer_channel.dart';
@@ -28,6 +29,9 @@ class PairingViewModel extends ViewModel<PairingState> {
   final ConnectionManager _conn;
   final Preferences _prefs;
   final OwnerIdentityBridge _ownerBridge;
+  // LOCAL(20261113-5): settle in-flight mesh publishes before declaring
+  // the pairing done (see onQrScanned success path).
+  final MeshSyncService _meshSync;
   pair_flow.PeerTransport? _transport;
   PlainPeerChannel? _liveChannel;
 
@@ -37,6 +41,7 @@ class PairingViewModel extends ViewModel<PairingState> {
     this._conn,
     this._prefs,
     this._ownerBridge,
+    this._meshSync,
   ) : super(const PairingScanning());
 
   // ---------------------------------------------------------------------------
@@ -48,7 +53,17 @@ class PairingViewModel extends ViewModel<PairingState> {
     if (state is PairingConnecting) return;
 
     final qr = QrPairPayload.tryParse(rawUri);
-    if (qr == null) return; // not a remotepi:// QR — ignore silently
+    if (qr == null) {
+      // LOCAL(20261113): silently ignoring unparseable payloads made scan
+      // failures indistinguishable from a dead scanner (and, combined with
+      // the _scannerActive gate in pairing_page, permanently disabled all
+      // further submit attempts). Surface a visible error; the retry view
+      // re-arms the scanner state.
+      emit(const PairingError(
+        message: '无法识别的配对码：不是有效的 remotepi:// 配对 URI',
+      ));
+      return;
+    }
 
     emit(PairingConnecting(sessionName: qr.sessionName));
 
@@ -87,6 +102,18 @@ class PairingViewModel extends ViewModel<PairingState> {
 
       _conn.adopt(channel, result.peer);
       _liveChannel = null;
+
+      // LOCAL(20261113-5): make sure any mesh publish already in flight
+      // (e.g. a mutation racing with pairing) has settled, then publish
+      // our own membership update, BEFORE the UI navigates away — the
+      // just-paired peer should be visible to other devices as soon as
+      // the post-pair flow starts. Best-effort: failures must not turn a
+      // successful pairing into an error screen.
+      try {
+        await _meshSync.publishSettled().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // best-effort — machine-side grace patch (self_revoke.js 120s) covers the race
+      }
 
       emit(PairingPaired(peer: result.peer, hostnameHint: result.hostnameHint));
     } on pair_flow.PairingError catch (e) {

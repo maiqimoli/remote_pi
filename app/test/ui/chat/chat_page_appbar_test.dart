@@ -13,6 +13,7 @@ import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/voice/speech_service.dart';
@@ -31,6 +32,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 class _FakeChannel implements IChannel {
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => const Stream.empty();
+
   final _ctrl = StreamController<ServerMessage>.broadcast();
   @override
   Stream<ServerMessage> get serverMessages => _ctrl.stream;
@@ -94,7 +98,7 @@ void main() {
         storage: _FakeStorage(),
       );
       final boxes = LocalBoxes();
-      final sync = SyncService(conn, boxes);
+      final sync = SyncService(conn, boxes, UnreadStore(boxes));
       final read = SessionReadRepository(boxes);
       final prefs = Preferences(_FakeSecureStorage()); // no selected peer
       final actions = ActionsRepository(conn);

@@ -28,6 +28,13 @@ class PlainPeerChannel implements IChannel, IControlLink {
   final PeerTransport _transport;
 
   final _controller = StreamController<ServerMessage>.broadcast();
+
+  /// LOCAL(20261113-4): decoded frames for non-active rooms.
+  final _backgroundController =
+      StreamController<BackgroundMessage>.broadcast();
+  StreamSubscription<BackgroundFrame>? _bgSub;
+  bool _bgStarted = false;
+
   bool _started = false;
   bool _closed = false;
 
@@ -71,6 +78,45 @@ class PlainPeerChannel implements IChannel, IControlLink {
     return _controller.stream;
   }
 
+  /// LOCAL(20261113-4): frames for rooms OTHER than the active one. The
+  /// WsTransport demux used to drop them; now they surface here so the
+  /// app can maintain unread badges without touching the active chat.
+  /// Empty stream for transports without background demux (test fakes).
+  @override
+  Stream<BackgroundMessage> get backgroundMessages {
+    _ensureBackgroundLoop();
+    return _backgroundController.stream;
+  }
+
+  void _ensureBackgroundLoop() {
+    if (_bgStarted || _closed) return;
+    _bgStarted = true;
+    try {
+      final frames =
+          (_transport as dynamic).backgroundFrames as Stream<BackgroundFrame>?;
+      if (frames == null) return;
+      _bgSub = frames.listen(
+        (BackgroundFrame f) {
+          try {
+            final msg = decodeServer(utf8.decode(f.bytes));
+            if (!_backgroundController.isClosed) {
+              _backgroundController.add(
+                BackgroundMessage(room: f.room, msg: msg, sender: f.sender),
+              );
+            }
+          } catch (_) {
+            // Malformed / unknown background frame — drop silently (no
+            // ErrorMessage conversion here; it's not the active chat).
+          }
+        },
+        onError: (Object _) {},
+        cancelOnError: false,
+      );
+    } catch (_) {
+      // Transport doesn't expose backgroundFrames — fine (in-memory fakes).
+    }
+  }
+
   @override
   Future<void> send(ClientMessage msg) async {
     final bytes = Uint8List.fromList(utf8.encode(encodeClient(msg).trimRight()));
@@ -82,7 +128,11 @@ class PlainPeerChannel implements IChannel, IControlLink {
     if (_closed) return;
     _closed = true;
     await _transport.close();
+    await _bgSub?.cancel();
     if (!_controller.isClosed) await _controller.close();
+    if (!_backgroundController.isClosed) {
+      await _backgroundController.close();
+    }
   }
 
   Future<void> _receiveLoop() async {

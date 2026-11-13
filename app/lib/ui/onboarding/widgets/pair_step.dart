@@ -5,7 +5,7 @@ import 'package:app/ui/pairing/viewmodels/pairing_viewmodel.dart';
 import 'package:app/ui/pairing/widgets/paste_qr_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/flutter_zxing.dart';
 import 'package:provider/provider.dart';
 
 /// Onboarding step 3 — embeds the existing pairing flow. Watches the
@@ -27,24 +27,19 @@ class PairStep extends StatefulWidget {
 }
 
 class _PairStepState extends State<PairStep> {
-  final _scanner = MobileScannerController();
   bool _scannerActive = true;
   PairingState? _lastObserved;
 
   @override
   void dispose() {
-    _scanner.dispose();
     super.dispose();
   }
 
-  void _onDetect(BarcodeCapture capture, PairingViewModel vm) {
+  void _onScan(Code result, PairingViewModel vm) {
     if (!_scannerActive) return;
-    for (final code in capture.barcodes) {
-      final raw = code.rawValue;
-      if (raw == null) continue;
-      _submitRaw(raw, vm);
-      break;
-    }
+    final raw = result.text;
+    if (raw == null || raw.isEmpty) return;
+    _submitRaw(raw, vm);
   }
 
   /// Shared path between camera scan and manual paste. Disarms the
@@ -53,8 +48,6 @@ class _PairStepState extends State<PairStep> {
   void _submitRaw(String raw, PairingViewModel vm) {
     if (!_scannerActive) return;
     _scannerActive = false;
-    // ignore: unawaited_futures
-    _scanner.stop();
     vm.onQrScanned(raw);
   }
 
@@ -199,9 +192,15 @@ class _PairStepState extends State<PairStep> {
     if (state is PairingScanning) {
       return Stack(
         children: [
-          MobileScanner(
-            controller: _scanner,
-            onDetect: (capture) => _onDetect(capture, vm),
+          // LOCAL(20261113-7): flutter_zxing instead of mobile_scanner
+          // (ML Kit reflective init fails on MagicOS/Honor devices).
+          ReaderWidget(
+            onScan: (code) => _onScan(code, vm),
+            codeFormat: Format.qrCode,
+            showScannerOverlay: false,
+            showToggleCamera: false,
+            showFlashlight: false,
+            showGallery: false,
           ),
           Container(
             decoration: BoxDecoration(
@@ -227,7 +226,6 @@ class _PairStepState extends State<PairStep> {
         onAction: state.canRetry
             ? () {
                 _scannerActive = true;
-                _scanner.start();
                 vm.retry();
               }
             : null,

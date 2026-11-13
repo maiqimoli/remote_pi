@@ -9,6 +9,7 @@ import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/pairing/storage.dart';
@@ -20,6 +21,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 
 class _FakeChannel implements IChannel, IControlLink {
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => const Stream.empty();
+
   final _ctrl = StreamController<ServerMessage>.broadcast();
   final _control = StreamController<ControlInbound>.broadcast();
   final List<ClientMessage> sent = [];
@@ -143,7 +147,7 @@ void main() {
       storage: storage,
     );
     final boxes = LocalBoxes();
-    final sync = SyncService(conn, boxes);
+    final sync = SyncService(conn, boxes, UnreadStore(boxes));
     final read = SessionReadRepository(boxes);
     final prefs = Preferences(_FakeSecureStorage());
     await prefs.setSelectedPeerEpk(_peer.remoteEpk);
@@ -262,7 +266,7 @@ void main() {
         storage: storage,
       );
       final boxes = LocalBoxes();
-      final sync = SyncService(conn, boxes);
+      final sync = SyncService(conn, boxes, UnreadStore(boxes));
 
       // No adopt → no live channel → nothing sent, false returned.
       final sent = await sync.respondExtensionUi(

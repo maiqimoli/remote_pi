@@ -1,3 +1,4 @@
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -22,6 +23,7 @@ class SessionTile extends StatelessWidget {
   /// currently producing a response. Highest-priority colour (blue).
   final bool isWorking;
   final RoomInfo? room;
+  final UnreadRecord? unread;
   final VoidCallback onOpen;
   /// Plan/tablet — `true` when this is the session shown in the tablet's
   /// detail pane. Paints the accent left-bar + faint fill from the mock.
@@ -37,6 +39,7 @@ class SessionTile extends StatelessWidget {
     required this.peer,
     required this.isLive,
     required this.onOpen,
+    this.unread,
     this.room,
     this.isReconnecting = false,
     this.isWorking = false,
@@ -69,7 +72,12 @@ class SessionTile extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _Avatar(name: _avatarName()),
+                // LOCAL(20261113-10): unread badge pinned to the avatar's
+                // top-right corner (WeChat-style) instead of a trailing pill.
+                _AvatarWithBadge(
+                  name: _avatarName(),
+                  unread: (unread != null && unread!.count > 0) ? unread : null,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: _TitleBlock(peer: peer, room: room),
@@ -99,6 +107,73 @@ class SessionTile extends StatelessWidget {
     }
     if (peer.nickname?.isNotEmpty == true) return peer.nickname!;
     return peer.sessionName;
+  }
+}
+
+/// LOCAL(20261113-10) — avatar with the unread count pinned to its
+/// top-right corner. Stack must not clip the badge's outward offset.
+class _AvatarWithBadge extends StatelessWidget {
+  const _AvatarWithBadge({required this.name, required this.unread});
+
+  final String name;
+  final UnreadRecord? unread;
+
+  @override
+  Widget build(BuildContext context) {
+    final record = unread;
+    final show = record != null && record.count > 0;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        _Avatar(name: name),
+        if (show)
+          Positioned(top: -5, right: -7, child: _UnreadBadge(record: record)),
+      ],
+    );
+  }
+}
+
+/// LOCAL(20261113-4/10) — unread count bubble for background-room activity.
+/// Round for 1–2 digits, widens to a pill for "99+"; a bg-colored ring +
+/// soft shadow keeps it readable where it overlaps the avatar edge.
+class _UnreadBadge extends StatelessWidget {
+  const _UnreadBadge({required this.record});
+
+  final UnreadRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final shown = record.count > 99 ? '99+' : '${record.count}';
+    return Container(
+      height: 18,
+      constraints: const BoxConstraints(minWidth: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: colors.accent,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colors.bg, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Text(
+        shown,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          height: 1.0,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
   }
 }
 

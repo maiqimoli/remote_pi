@@ -39,6 +39,9 @@ class _FakeStorage extends PairingStorage {
 }
 
 class _ControllableChannel implements IChannel, IControlLink {
+  @override
+  Stream<BackgroundMessage> get backgroundMessages => const Stream.empty();
+
   final _serverCtrl = StreamController<ServerMessage>.broadcast();
   final _controlCtrl = StreamController<ControlInbound>.broadcast();
 

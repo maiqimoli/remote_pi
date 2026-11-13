@@ -424,12 +424,17 @@ class ConnectionManager extends Service {
     _controlSub = null;
     if (_status is StatusOnline) {
       final old = (_status as StatusOnline).channel;
-      // ignore: unawaited_futures
-      Future(() async {
-        try {
-          await old.close();
-        } catch (_) {}
-      });
+      if (!identical(old, channel)) {
+        // Only close the PREVIOUS channel when it's actually a different
+        // one — re-adopting the same channel (reconnect replay, tests) must
+        // not close it out from under the new subscription.
+        // ignore: unawaited_futures
+        Future(() async {
+          try {
+            await old.close();
+          } catch (_) {}
+        });
+      }
     }
     _retryAttempt = 0;
     _missedPings = 0;
@@ -458,7 +463,18 @@ class ConnectionManager extends Service {
     _controlSub?.cancel();
     _controlSub = null;
     if (_status is StatusOnline) {
-      await (_status as StatusOnline).channel.close();
+      // LOCAL(20261113-8): a dead relay WS can hang close() forever
+      // (no close frame ever arrives), which froze PairingViewModel.
+      // onQrScanned -> _conn.disconnect() -> new transport never ran
+      // and every scan attempt timed out with no pair_request sent.
+      try {
+        await (_status as StatusOnline).channel.close().timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
+        );
+      } catch (_) {
+        // Close errors are non-fatal — the socket is going away anyway.
+      }
     }
     if (emitNoPeer) {
       _activePeer = null;

@@ -22,6 +22,20 @@ import 'storage.dart';
 // PeerTransport — minimal byte-level interface (was NoiseTransport pre-rollback)
 // ---------------------------------------------------------------------------
 
+/// LOCAL(20261113-4) — a decrypted-but-unrouted payload from a room OTHER
+/// than the transport's active one. WsTransport used to drop these at the
+/// demux; now they surface on `backgroundFrames` so the app can maintain
+/// unread badges without touching the active chat's stream.
+class BackgroundFrame {
+  final String room;
+  final Uint8List bytes;
+  /// LOCAL(20261113-9): sender peer id (relay-rewritten standard base64) so
+  /// multi-peer unread attribution works — the WS carries frames from ALL
+  /// paired machines, not just the one this channel was opened for.
+  final String? sender;
+  const BackgroundFrame({required this.room, required this.bytes, this.sender});
+}
+
 abstract class PeerTransport {
   Future<void> send(Uint8List data);
   Future<Uint8List> receive();

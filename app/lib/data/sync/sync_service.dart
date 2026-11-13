@@ -13,6 +13,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:app/data/local/boxes.dart';
+import 'package:app/data/transport/channel.dart';
+import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/runtime_record.dart';
 import 'package:app/data/local/records/session_index_record.dart';
@@ -27,9 +29,25 @@ import 'package:flutter/foundation.dart';
 class SyncService extends Service {
   final ConnectionManager _conn;
   final LocalBoxes _boxes;
+  /// LOCAL(20261113-4): durable unread badge store (per epk+room).
+  final UnreadStore _unread;
+
+  // LOCAL(20261113-5): history-truncation flags, keyed '<epk>:<room>'.
+  final Set<String> _truncatedRooms = {};
+  final StreamController<String?> _truncatedController =
+      StreamController<String?>.broadcast();
 
   StreamSubscription<ConnectionStatus>? _connSub;
   StreamSubscription<ServerMessage>? _msgSub;
+  StreamSubscription<BackgroundMessage>? _bgSub;
+  // LOCAL(20261113-11): channel the current subs are bound to — identity
+  // gate so status flaps don't tear down (and don't stack) subscriptions.
+  IChannel? _subscribedChannel;
+
+  /// LOCAL(20261113-9): live-turn body buffers for the background badge —
+  /// key '<epk>:<room>' → (in_reply_to → body text). Filled by agent_chunk,
+  /// consumed (and removed) by the closing agent_done.
+  final Map<String, Map<String, StringBuffer>> _bgTurnBuffers = {};
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<Map<String, PresenceState>>? _presenceSub;
 
@@ -46,6 +64,12 @@ class SyncService extends Service {
 
   // Serialise box mutations so concurrent async writes stay ordered.
   Future<void> _writeChain = Future<void>.value();
+
+  /// LOCAL(20261113-5): true when the server told us this room's history
+  /// was cut short (sync limit). ChatPage shows a banner.
+  bool isTruncated(String epk, String room) =>
+      _truncatedRooms.contains('$epk:$room');
+  Stream<String?> get truncatedChanges => _truncatedController.stream;
 
   // Streaming — in-memory only (#7).
   final StringBuffer _chunkBuffer = StringBuffer();
@@ -98,7 +122,8 @@ class SyncService extends Service {
 
   SyncService(
     this._conn,
-    this._boxes, {
+    this._boxes,
+    this._unread, {
     this.pendingSendTimeout = const Duration(seconds: 20),
   }) {
     _connSub = _conn.statusStream.listen(_onStatus);
@@ -143,6 +168,13 @@ class SyncService extends Service {
   /// rooms; also adopted automatically on the first StatusOnline.
   Future<void> activate(String epk, String roomId) async {
     final room = roomId.isEmpty ? 'main' : roomId;
+    // LOCAL(20261113-9): opening a room consumes its badge — even on a
+    // same-room re-activate (early return below) the unread store must be
+    // cleared, otherwise the badge survives “open → back → open” loops.
+    // A plain same-room reconnect (_onlineActivated) does NOT come through
+    // here — only a real user open (ChatViewModel) or a peer switch does.
+    // ignore: discarded_futures
+    _unread.clear(epk, room);
     if (_activeEpk == epk && _activeRoomId == room && _indexLoaded) return;
     // Genuine session switch: drop the in-memory turn state so the
     // PREVIOUS session's streaming buffer + whole-turn working flag can't
@@ -411,26 +443,46 @@ class SyncService extends Service {
   // ---------------------------------------------------------------------------
 
   void _onStatus(ConnectionStatus s) {
-    _msgSub?.cancel();
-    _msgSub = null;
     if (s is StatusOnline) {
-      // Plan/32f — bind this stream's writes to the PEER that owns the
-      // channel RIGHT NOW. After a `switchTo`, a late frame from the OLD
-      // peer's channel must not land in the NEW session's box: `_activeEpk`
-      // has already moved (the chat calls `activate()` before `switchTo`), so
-      // a straggler chat-1 frame would otherwise be written to chat-2's box
-      // and bleed across until chat-2's history re-applied. We capture the
-      // origin epk here and drop frames whose origin is no longer active.
-      //
-      // We gate on epk only — NOT room: rooms of the same peer share one
-      // channel and `_onStatus` doesn't re-fire on a same-peer room switch
-      // (the transport already demuxes by room), so a room gate would wrongly
-      // drop everything after switching cwds on the same Mac.
-      final originEpk = _conn.activePeer?.remoteEpk;
-      _msgSub = s.channel.serverMessages.listen(
-        (msg) => _onServerMessage(msg, originEpk),
-        onError: (Object _, StackTrace _) {},
-      );
+      // LOCAL(20261113-11): rebind ONLY when the channel object changed.
+      // Cancelling on every status event left both broadcast streams
+      // listener-less during StatusConnecting/StatusRetrying windows, and
+      // broadcast events with no listener vanish — a turn streamed across
+      // such a window lost its agent_chunk frames while the single closing
+      // agent_done (sent after reconnect) survived, so the unread preview
+      // degraded to '(new message)'. Keeping the subs across non-online
+      // statuses also preserves Plan/32f semantics: `originEpk` stays bound
+      // to the channel that was current at bind time.
+      if (!identical(s.channel, _subscribedChannel)) {
+        // Plan/32f — bind this stream's writes to the PEER that owns the
+        // channel RIGHT NOW. After a `switchTo`, a late frame from the OLD
+        // peer's channel must not land in the NEW session's box: `_activeEpk`
+        // has already moved (the chat calls `activate()` before `switchTo`), so
+        // a straggler chat-1 frame would otherwise be written to chat-2's box
+        // and bleed across until chat-2's history re-applied. We capture the
+        // origin epk here and drop frames whose origin is no longer active.
+        //
+        // We gate on epk only — NOT room: rooms of the same peer share one
+        // channel and `_onStatus` doesn't re-fire on a same-peer room switch
+        // (the transport already demuxes by room), so a room gate would wrongly
+        // drop everything after switching cwds on the same Mac.
+        final originEpk = _conn.activePeer?.remoteEpk;
+        _msgSub?.cancel();
+        _msgSub = null;
+        _bgSub?.cancel();
+        _bgSub = null;
+        _subscribedChannel = s.channel;
+        _msgSub = s.channel.serverMessages.listen(
+          (msg) => _onServerMessage(msg, originEpk),
+          onError: (Object _, StackTrace _) {},
+        );
+        // LOCAL(20261113-4): background ingest — frames for rooms OTHER than
+        // the active one feed the unread store (see _onBackgroundMessage).
+        _bgSub = s.channel.backgroundMessages.listen(
+          (bg) => _onBackgroundMessage(bg, originEpk),
+          onError: (Object _) {},
+        );
+      }
       // ignore: discarded_futures
       _onlineActivated();
     }
@@ -441,10 +493,76 @@ class SyncService extends Service {
     final peer = _conn.activePeer;
     if (peer != null && _activeEpk == null) {
       await activate(peer.remoteEpk, _conn.activeRoomId);
+    } else if (peer != null &&
+        _activeEpk == peer.remoteEpk &&
+        _conn.activeRoomId == _activeRoomId) {
+      // LOCAL(20261113-9): same-room reconnect — do NOT re-activate (that
+      // would wrongly consume the badge the user hasn't read yet); only
+      // the subscription replacement in _onStatus happened here.
     }
     _syncDebounce?.cancel();
     _syncDebounce = Timer(const Duration(milliseconds: 200), requestSync);
     if (_pendingSyncRequest) requestSync();
+  }
+
+  // LOCAL(20261113-4): background-room ingest. Only COMPLETED agent
+  // messages are recorded (unread badge + preview); streaming deltas are
+  // ignored — opening the room replays full history via session_sync.
+  // LOCAL(20261113-9): attribution now comes from the frame itself
+  // (relay-rewritten sender id). The old "origin must equal the active
+  // peer" gate dropped every other machine's rooms — with KALI + MI-BOOK
+  // both paired, only the active one ever counted unread. The record key
+  // is (epk, room), so cross-peer counting is already safe.
+  void _onBackgroundMessage(BackgroundMessage bg, [String? originEpk]) {
+    final sender = bg.sender;
+    if ((sender == null || sender == _activeEpk) &&
+        bg.room == _activeRoomId) {
+      return; // active path owns these
+    }
+    final msg = bg.msg;
+    // LOCAL(20261113-9): the live wire streams a turn as agent_chunk frames
+    // closed by agent_done — an `agent_message` ServerMessage only exists on
+    // the history/backfill path. Counting only AgentMessage here was why a
+    // background turn never badged (.237: unread.hive stayed 0 bytes). We
+    // now buffer body deltas per (sender,room,turn) and record ONE unread
+    // on the closing agent_done — preview is the turn's body text, not the
+    // thinking stream (💭/kind:'thinking' deltas are skipped).
+    switch (msg) {
+      case AgentChunk(:final inReplyTo, :final delta, :final kind):
+        if (kind == 'thinking') return; // preview shows body text only
+        if (delta.trim().isEmpty && delta != '\n') return;
+        final epk = sender ?? originEpk ?? _activeEpk;
+        if (epk == null) return;
+        final key = '$epk:${bg.room}';
+        _bgTurnBuffers.putIfAbsent(key, () => <String, StringBuffer>{});
+        final buf = _bgTurnBuffers[key]!
+          .putIfAbsent(inReplyTo, () => StringBuffer());
+        buf.write(delta);
+        break;
+      case AgentDone():
+        final epk = sender ?? originEpk ?? _activeEpk;
+        if (epk == null) return;
+        final key = '$epk:${bg.room}';
+        final turns = _bgTurnBuffers.remove(key);
+        final text = turns?[msg.inReplyTo]?.toString().trim();
+        // No buffered body (e.g. done-only turn, or chunks all thinking):
+        // still counts as one unread message with an empty-ish preview.
+        final preview = (text == null || text.isEmpty)
+            ? (turns == null ? '(new message)' : '')
+            : text;
+        if (preview.isEmpty) return;
+        // ignore: discarded_futures
+        _unread.record(epk, bg.room, preview);
+        break;
+      case AgentMessage(:final text):
+        final epk = sender ?? originEpk ?? _activeEpk;
+        if (epk == null) return;
+        // ignore: discarded_futures
+        _unread.record(epk, bg.room, text.isEmpty ? '(empty)' : text);
+        break;
+      default:
+        break; // tool_request/tool_result etc. are not badge material
+    }
   }
 
   void _onServerMessage(ServerMessage msg, [String? originEpk]) {
@@ -784,10 +902,26 @@ class SyncService extends Service {
         ),
       );
     }
+    // LOCAL(20261113-5): mirror the history's truncation flag into the
+    // banner state — AFTER the box reconciliation above so a flapping flag
+    // can't be observed before the rows it describes are consistent.
+    // Only emit when the flag actually flips (a re-sent identical history
+    // must not re-fire the banner).
+    final tKey = '$epk:$room';
+    final wasTruncated = _truncatedRooms.contains(tKey);
+    final nowTruncated = h.truncated;
+    if (nowTruncated && !wasTruncated) {
+      _truncatedRooms.add(tKey);
+      if (!_truncatedController.isClosed) _truncatedController.add(tKey);
+    } else if (!nowTruncated && wasTruncated) {
+      _truncatedRooms.remove(tKey);
+      if (!_truncatedController.isClosed) _truncatedController.add(tKey);
+    }
   }
 
   List<MessageRecord> _convertHistory(List<SessionHistoryEvent> events) {
     final out = <MessageRecord>[];
+    final segSeen = <String, int>{};
     var seq = 0;
     for (final e in events) {
       switch (e) {
@@ -805,9 +939,18 @@ class SyncService extends Service {
             ),
           );
         case AgentMessageEvt(:final inReplyTo, :final text):
+          // LOCAL(v1.2.1 fix, rebuilt 2026-11-13): history can carry the
+          // SAME in_reply_to across consecutive agent blocks (multi-block
+          // reply). Duplicate ids would collide in `_idToSeq` and the box
+          // reconcile, merging three blocks into one row. Deterministic
+          // #segN suffixes (per in_reply_to, in event order) keep ids unique
+          // AND stable across re-deliveries, so an identical re-applied
+          // history still produces zero box churn.
+          final segIdx = segSeen[inReplyTo] = (segSeen[inReplyTo] ?? 0) + 1;
+          final id = segIdx == 1 ? inReplyTo : '$inReplyTo#seg${segIdx - 1}';
           out.add(
             MessageRecord(
-              id: inReplyTo,
+              id: id,
               seq: seq++,
               role: MsgRole.assistant,
               text: text,
@@ -1233,6 +1376,8 @@ class SyncService extends Service {
     _cancelAllSendTimers();
     _connSub?.cancel();
     _msgSub?.cancel();
+    _bgSub?.cancel();
+    _subscribedChannel = null;
     _roomsSub?.cancel();
     _presenceSub?.cancel();
     _streamingController.close();
@@ -1240,5 +1385,6 @@ class SyncService extends Service {
     _extensionUiController.close();
     _workingController.close();
     _queuedController.close();
+    _truncatedController.close();
   }
 }

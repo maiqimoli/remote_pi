@@ -9,7 +9,7 @@ import 'package:app/ui/pairing/widgets/paste_qr_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/flutter_zxing.dart';
 import 'package:provider/provider.dart';
 
 // ---------------------------------------------------------------------------
@@ -24,7 +24,6 @@ class PairingPage extends StatefulWidget {
 }
 
 class _PairingPageState extends State<PairingPage> {
-  final _scanner = MobileScannerController();
   bool _scannerActive = true;
   // Guards against [_runPostPairFlow] firing twice — `PairingPaired`
   // is rebroadcast on every `applyNickname` emit, and we only want to
@@ -33,14 +32,13 @@ class _PairingPageState extends State<PairingPage> {
 
   @override
   void dispose() {
-    _scanner.dispose();
     super.dispose();
   }
 
-  void _onDetect(BarcodeCapture capture) {
+  void _onScan(Code result) {
     if (!_scannerActive) return;
-    final raw = capture.barcodes.firstOrNull?.rawValue;
-    if (raw == null) return;
+    final raw = result.text;
+    if (raw == null || raw.isEmpty) return;
     _submitRaw(raw);
   }
 
@@ -50,7 +48,6 @@ class _PairingPageState extends State<PairingPage> {
   void _submitRaw(String raw) {
     if (!_scannerActive) return;
     setState(() => _scannerActive = false);
-    _scanner.stop();
     context.read<PairingViewModel>().onQrScanned(raw);
   }
 
@@ -112,7 +109,6 @@ class _PairingPageState extends State<PairingPage> {
         onRetry: () {
           vm.retry();
           setState(() => _scannerActive = true);
-          _scanner.start();
         },
       ),
     };
@@ -127,7 +123,18 @@ class _PairingPageState extends State<PairingPage> {
     return Stack(
       children: [
         if (!isConnecting)
-          MobileScanner(controller: _scanner, onDetect: _onDetect),
+          // LOCAL(20261113-7): replaced mobile_scanner (Google ML Kit) with
+          // flutter_zxing — ML Kit's reflective ComponentDiscovery fails on
+          // MagicOS/Honor devices (NoSuchMethodException on registrar ctors)
+          // while plain CameraX works fine there.
+          ReaderWidget(
+            onScan: _onScan,
+            codeFormat: Format.qrCode,
+            showScannerOverlay: false,
+            showToggleCamera: false,
+            showFlashlight: false,
+            showGallery: false,
+          ),
         Center(
           child: Container(
             width: 268,

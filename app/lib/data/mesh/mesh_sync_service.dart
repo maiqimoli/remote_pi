@@ -36,6 +36,10 @@ class MeshSyncService extends ChangeNotifier {
   /// the next fetch loop instead.
   bool _publishing = false;
 
+  /// LOCAL(20261113-5): future of the publish currently in flight, kept so
+  /// [publishSettled] can await (rather than race) a concurrent publish.
+  Future<MeshPublishResult>? _inFlight;
+
   Timer? _pollTimer;
   bool _disposed = false;
 
@@ -178,14 +182,34 @@ class MeshSyncService extends ChangeNotifier {
     }
     _publishing = true;
     try {
-      return await _publishOnce(
+      final f = _publishOnce(
         pk,
         refetchOnConflict: true,
         allowEmpty: allowEmpty,
       );
+      _inFlight = f;
+      return await f;
     } finally {
       _publishing = false;
+      _inFlight = null;
     }
+  }
+
+  /// LOCAL(20261113-5): settle any in-flight publish, then run our own.
+  /// Pairing uses this right before emitting [PairingPaired] so the
+  /// membership blob published on pairing waits for (instead of colliding
+  /// with) a publish already started by a concurrent mutation path.
+  /// Best-effort by design: never throws, falls back to a [MeshPublishFailure]
+  /// if the in-flight publish refuses to settle within the retry budget.
+  Future<MeshPublishResult> publishSettled() async {
+    for (var i = 0; i < 5; i++) {
+      final f = _inFlight;
+      if (f == null) return publish();
+      try {
+        await f;
+      } catch (_) {}
+    }
+    return const MeshPublishFailure('publish stayed in flight');
   }
 
   Future<MeshPublishResult> _publishOnce(

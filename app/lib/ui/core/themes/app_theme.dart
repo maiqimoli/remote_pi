@@ -29,6 +29,23 @@ ThemeData _buildTheme({
       error: colors.error,
       onError: colors.onAccent,
       outline: colors.border,
+      //LOCAL(fix): unset ColorScheme slots fall back to Material's LIGHT
+      //defaults even under dark brightness in practice (e.g.
+      //surfaceContainerHighest 0xFFE6E0E9) — gpt_markdown's table header
+      //painted its band with it, producing a light strip with invisible
+      //white text. Pin every slot third-party widgets reach for.
+      surfaceContainerLowest: colors.codeBg,
+      surfaceContainerLow: colors.codeBg,
+      surfaceContainer: colors.surface,
+      surfaceContainerHigh: colors.surface,
+      surfaceContainerHighest: colors.surface,
+      surfaceTint: colors.accent,
+      onSurfaceVariant: colors.muted,
+      surfaceVariant: colors.codeBg,
+      inverseSurface: colors.text,
+      onInverseSurface: colors.bg,
+      inversePrimary: colors.accent,
+      scrim: colors.bg,
     ),
     dividerColor: colors.border,
     extensions: <ThemeExtension<dynamic>>[colors, typo],
