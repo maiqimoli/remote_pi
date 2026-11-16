@@ -32,6 +32,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    kotlin {
+        compilerOptions {
+            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        }
+    }
     defaultConfig {
         applicationId = "work.jacobmoura.remotepi"
         // plan/23 § "Versão mínima Android" — the remote_pi_identity

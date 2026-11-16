@@ -8,6 +8,8 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/routing/adaptive.dart';
+import 'package:app/pairing/deeplink.dart';
+import 'package:flutter/services.dart';
 import 'package:app/routing/app_router.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -42,10 +44,41 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
     injector.get<MeshSyncService>(),
   );
 
+  static const _intentCh = MethodChannel('remotepi/intent');
+  bool _deeplinkBusy = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _intentCh.setMethodCallHandler((call) async {
+      if (call.method == 'onNewTarget') {
+        // ignore: unawaited_futures
+        _runDeeplink();
+      }
+      return null;
+    });
+    // ignore: unawaited_futures
+    _runDeeplink();
+  }
+
+  Future<void> _runDeeplink() async {
+    if (_deeplinkBusy) return;
+    _deeplinkBusy = true;
+    try {
+      await handleDeeplinkTarget(
+        takeTarget: () => _intentCh.invokeMethod<String>('takeTarget'),
+        listPeers: () => injector.get<PairingStorage>().listPeers(),
+        loadRooms: (epk) => injector.get<PairingStorage>().loadRooms(epk),
+        onSelect: (m) {
+          injector.get<SessionSelection>().select(m.epk, m.roomId, m.title, m.device, false);
+          _router.go('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+        },
+      );
+    } catch (_) {
+    } finally {
+      _deeplinkBusy = false;
+    }
   }
 
   @override
