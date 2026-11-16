@@ -236,6 +236,25 @@ class ChatPage extends StatelessWidget {
                         );
                       },
                     ),
+                    Builder(
+                      builder: (_) {
+                        final m = room?.model;
+                        if (m == null || m.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        final t = m.length <= 22 ? m : m.substring(0, 19) + '…';
+                        return Text(
+                          ' · ' + t,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: kMonoFamily,
+                            fontSize: 10,
+                            color: colors.accent,
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ],
