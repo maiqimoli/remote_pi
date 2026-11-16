@@ -1,0 +1,178 @@
+{
+ "_note": "估算价目 USD/1M tokens;estCost 按模型名含 key 子串取第一个命中,顺序敏感:具体在前",
+ "5.3-flash": {
+  "in": 0.25,
+  "out": 1.2,
+  "cacheRead": 0.02
+ },
+ "5.3-Flash": {
+  "in": 0.25,
+  "out": 1.2,
+  "cacheRead": 0.02
+ },
+ "glm-5.3": {
+  "in": 1,
+  "out": 3,
+  "cacheRead": 0.1
+ },
+ "GLM-5.3": {
+  "in": 1,
+  "out": 3,
+  "cacheRead": 0.1
+ },
+ "glm-5.1": {
+  "in": 1,
+  "out": 3,
+  "cacheRead": 0.1
+ },
+ "GLM-5.1": {
+  "in": 1,
+  "out": 3,
+  "cacheRead": 0.1
+ },
+ "v4.1-flash": {
+  "in": 0.2,
+  "out": 0.8,
+  "cacheRead": 0.02
+ },
+ "V4.1-Flash": {
+  "in": 0.2,
+  "out": 0.8,
+  "cacheRead": 0.02
+ },
+ "DeepSeek-Flash": {
+  "in": 0.2,
+  "out": 0.8,
+  "cacheRead": 0.02
+ },
+ "deepseek-v4-pro": {
+  "in": 0.6,
+  "out": 2.2,
+  "cacheRead": 0.1
+ },
+ "deepseek-v4-flash": {
+  "in": 0.2,
+  "out": 0.8,
+  "cacheRead": 0.02
+ },
+ "gpt-6.1-sol": {
+  "in": 1.5,
+  "out": 6,
+  "cacheRead": 0.15
+ },
+ "gpt-5.6-sol": {
+  "in": 1.5,
+  "out": 6,
+  "cacheRead": 0.15
+ },
+ "gpt-5.5": {
+  "in": 1.5,
+  "out": 6,
+  "cacheRead": 0.15
+ },
+ "gpt-6-astra": {
+  "in": 1.2,
+  "out": 5,
+  "cacheRead": 0.15
+ },
+ "gpt-5.4-mini": {
+  "in": 0.4,
+  "out": 1.6,
+  "cacheRead": 0.05
+ },
+ "Qwen3.8-Max": {
+  "in": 1.2,
+  "out": 4.8,
+  "cacheRead": 0.1
+ },
+ "Qwen3.8-Flash": {
+  "in": 0.15,
+  "out": 0.6,
+  "cacheRead": 0.02
+ },
+ "grok-4.7": {
+  "in": 3,
+  "out": 15,
+  "cacheRead": 0.3
+ },
+ "spark-x": {
+  "in": 0.15,
+  "out": 0.6,
+  "cacheRead": 0.02
+ },
+ "QoDuck": {
+  "in": 0.2,
+  "out": 1,
+  "cacheRead": 0.02
+ },
+ "hy4": {
+  "in": 0.3,
+  "out": 1.2,
+  "cacheRead": 0.03
+ },
+ "hy3": {
+  "in": 0.2,
+  "out": 0.8,
+  "cacheRead": 0.02
+ },
+ "minimax-m2": {
+  "in": 0.3,
+  "out": 1.2,
+  "cacheRead": 0.03
+ },
+ "claude-opus": {
+  "in": 5,
+  "out": 25,
+  "cacheRead": 0.5
+ },
+ "gemma": {
+  "in": 0.15,
+  "out": 0.6,
+  "cacheRead": 0.02
+ },
+ "nemotron": {
+  "in": 0.15,
+  "out": 0.6,
+  "cacheRead": 0.02
+ },
+ "command-a": {
+  "in": 0.5,
+  "out": 2,
+  "cacheRead": 0.05
+ },
+ "aya-vision": {
+  "in": 0.5,
+  "out": 2,
+  "cacheRead": 0.05
+ },
+ "laguna": {
+  "in": 0,
+  "out": 0,
+  "cacheRead": 0
+ },
+ "cohere/": {
+  "in": 0,
+  "out": 0,
+  "cacheRead": 0
+ },
+ "openrouter/free": {
+  "in": 0,
+  "out": 0,
+  "cacheRead": 0
+ },
+ "free": {
+  "in": 0,
+  "out": 0,
+  "cacheRead": 0
+ },
+ "zai_auto": {
+  "in": 0.5,
+  "out": 2,
+  "cacheRead": 0.05
+ },
+ "auto": {
+  "in": 0.5,
+  "out": 2,
+  "cacheRead": 0.05
+ }
+}
