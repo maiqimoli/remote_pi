@@ -25,6 +25,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+class PairingBootRef {
+  /// Fork fix — exposes the router's private boot state so the deep-link
+  /// handler can re-run boot.load() after a flaky Block Store start.
+  static dynamic boot;
+}
+
 // Boot decision is async — _BootState is a ChangeNotifier used as
 // refreshListenable so the router redirects once the storage check finishes.
 class _BootState extends ChangeNotifier {
@@ -66,7 +72,13 @@ class _BootState extends ChangeNotifier {
     // Owner-key (loaded or freshly generated). If sync is off, the
     // router redirects to /sync-required and the user retries from
     // there once they flip the toggle in Settings.
-    final ownerResult = await ownerBridge.boot();
+    var ownerResult = await ownerBridge.boot();
+    if (ownerResult is SyncUnavailableResult) {
+      // Fork fix — Block Store is flaky right after a cold start; one
+      // delayed retry usually recovers instead of hard-gating /boot.
+      await Future.delayed(const Duration(seconds: 3));
+      ownerResult = await ownerBridge.boot();
+    }
     if (ownerResult is SyncUnavailableResult) {
       _syncAvailable = false;
       _ready = true;
@@ -140,6 +152,7 @@ GoRouter buildRouter(
   MeshSyncService meshSync,
 ) {
   final boot = _BootState();
+  PairingBootRef.boot = boot;
 
   // Plan 23 — watch for Owner-key drift on the sync surface. When the
   // platform delivers a different keypair (restored on a new device,
@@ -192,7 +205,8 @@ GoRouter buildRouter(
       // Backup on and taps "Check again". Don't redirect away from
       // /sync-required while the bridge still reports unavailable.
       if (!boot.syncAvailable) {
-        return state.uri.path == '/sync-required' ? null : '/sync-required';
+        final r = state.uri.path == '/sync-required' ? null : '/sync-required';
+        return r;
       }
       // Onboarding stepper only runs on a truly fresh install — when
       // the Owner key was generated this run AND there is no

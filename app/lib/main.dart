@@ -70,9 +70,71 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         takeTarget: () => _intentCh.invokeMethod<String>('takeTarget'),
         listPeers: () => injector.get<PairingStorage>().listPeers(),
         loadRooms: (epk) => injector.get<PairingStorage>().loadRooms(epk),
-        onSelect: (m) {
+        onSelect: (m) async {
+          debugPrint('DEEPLINK select epk=${m.epk} room=${m.roomId}');
           injector.get<SessionSelection>().select(m.epk, m.roomId, m.title, m.device, false);
-          _router.go('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+          var _chatOk = false;
+          var _lastBootFix = 0;
+          for (var i = 0; i < 240; i++) {
+            await Future.delayed(const Duration(milliseconds: 500));
+            var p = '';
+            try {
+              p = _router.routerDelegate.currentConfiguration.uri.path;
+            } catch (_) {
+              continue;
+            }
+            if (p == '/boot' || p == '/sync-required' || p == '/onboarding') {
+              final now = DateTime.now().millisecondsSinceEpoch;
+              if (now - _lastBootFix > 4000) {
+                _lastBootFix = now;
+                debugPrint('DEEPLINK bootfix at $p');
+                try {
+                  final r = await injector.get<OwnerIdentityBridge>().boot();
+                  debugPrint('DEEPLINK bootfix r=${r.runtimeType}');
+                  if (r is! SyncUnavailableResult) {
+                    final b = PairingBootRef.boot;
+                    if (b != null) {
+                      await (b as dynamic).load(
+                        injector.get<PairingStorage>(),
+                        injector.get<ConnectionManager>(),
+                        injector.get<Preferences>(),
+                        injector.get<OwnerIdentityBridge>(),
+                        injector.get<MeshSyncService>(),
+                      );
+                    }
+                    _router.go('/boot');
+                  }
+                } catch (e) {
+                  debugPrint('DEEPLINK bootfix err $e');
+                }
+              }
+              continue;
+            }
+            debugPrint('DEEPLINK nav from $p try$i');
+            _router.go('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+            for (var k = 1; k <= 6; k++) {
+              await Future.delayed(const Duration(milliseconds: 60));
+              var q = '';
+              try {
+                q = _router.routerDelegate.currentConfiguration.uri.path;
+              } catch (_) {}
+              if (k == 1 || k == 6 || q == '/chat') debugPrint('DEEPLINK g$k q=$q');
+              if (q == '/chat') { _chatOk = true; break; }
+            }
+            if (_chatOk) break;
+            _router.push('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+            for (var k = 1; k <= 6; k++) {
+              await Future.delayed(const Duration(milliseconds: 60));
+              var q = '';
+              try {
+                q = _router.routerDelegate.currentConfiguration.uri.path;
+              } catch (_) {}
+              if (k == 1 || k == 6 || q == '/chat') debugPrint('DEEPLINK k$k q=$q');
+              if (q == '/chat') { _chatOk = true; break; }
+            }
+            if (_chatOk) break;
+          }
+          debugPrint('DEEPLINK done ok=$_chatOk');
         },
       );
     } catch (_) {
