@@ -195,7 +195,7 @@ function startServer(port) {
     const authed = (tok && qtok === tok) || (pass && cok);
     if (p0 === '/client.js') {
       if (!authed) { res.writeHead(401, { 'content-type': 'text/plain' }); return res.end('auth required'); }
-      gzSend(req, res, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }, CLIENT_JS);
+      return gzSend(req, res, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }, CLIENT_JS);
     }
     if (p0 === '/auth' && req.method === 'POST') {
       let bb = '';
@@ -230,10 +230,10 @@ function startServer(port) {
         let week = 0; for (const k in dd) if (k >= k7) week += dd[k];
         stats = { today: dd[tk] || 0, week: week };
       } catch (e) {}
-      gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify({ machines: machines, relay: await fetchRelay(), stats: stats }));
+      return gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify({ machines: machines, relay: await fetchRelay(), stats: stats }));
     }
     if (u.pathname === '/api/prices') {
-      gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify(loadPrices()));
+      return gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify(loadPrices()));
     }
     if (u.pathname === '/api/skills') {
       const skOne = (h) => new Promise((r2) => {
@@ -250,7 +250,7 @@ function startServer(port) {
       return;
     }
     if (u.pathname === '/api/relay') {
-      gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify({ data: await fetchRelay() }));
+      return gzSend(req, res, { 'content-type': 'application/json' }, JSON.stringify({ data: await fetchRelay() }));
     }
     if (u.pathname === '/api/act') {
       if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
