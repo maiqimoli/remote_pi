@@ -14,7 +14,7 @@ function act(host,op,extra,btn){
   return r.json();
  }).then(function(res){
   if(btn){btn.textContent='✓';setTimeout(function(){btn.textContent=btn.getAttribute('data-l');},1200);}
-  if(res&&res.error)alert(op+' 失败: '+JSON.stringify(res.error).slice(0,200));
+  if(res&&res.error){var _m=op+' 失败: '+JSON.stringify(res.error).slice(0,140);try{window.__piToast(_m);}catch(e){alert(_m);}}
   return res;
  });
 }
