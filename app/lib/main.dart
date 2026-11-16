@@ -10,6 +10,7 @@ import 'package:app/pairing/storage.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/pairing/deeplink.dart';
 import 'package:flutter/services.dart';
+import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
 import 'package:app/routing/app_router.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -72,6 +73,12 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         loadRooms: (epk) => injector.get<PairingStorage>().loadRooms(epk),
         onSelect: (m) async {
           debugPrint('DEEPLINK select epk=${m.epk} room=${m.roomId}');
+          // ChatViewModel._bootstrap binds to Preferences.selectedPeerEpk,
+          // NOT SessionSelection — Home._open goes through openSession()
+          // which writes the pref + switches the conn room. The deeplink
+          // must do the same or the fresh ChatPage rebinds to the stale
+          // peer and the UI keeps showing the old chat.
+          await injector.get<HomeViewModel>().openSession(m.epk, roomId: m.roomId);
           injector.get<SessionSelection>().select(m.epk, m.roomId, m.title, m.device, false);
           var _chatOk = false;
           var _lastBootFix = 0;
@@ -111,6 +118,14 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
               continue;
             }
             debugPrint('DEEPLINK nav from $p try$i');
+            if (p == '/chat') {
+              // Already inside a chat — go() to the same path is a no-op
+              // (and replace() does not rebuild either), leaving the stale
+              // room on screen. Drop to /home first so the next go() builds
+              // a fresh ChatPage bound to the newly selected room.
+              _router.go('/home');
+              await Future.delayed(const Duration(milliseconds: 120));
+            }
             _router.go('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
             for (var k = 1; k <= 6; k++) {
               await Future.delayed(const Duration(milliseconds: 60));
