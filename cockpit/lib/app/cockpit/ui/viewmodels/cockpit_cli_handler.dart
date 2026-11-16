@@ -1,7 +1,12 @@
+import '../document/open_files_channel.dart';
+import '../session/orchestration_session.dart';
+import 'orchestration_cli_handler.dart';
 import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:io' show Directory, File, FileSystemException, Platform;
 
+import 'package:cockpit_remote/cockpit_remote.dart' show RemoteRpcException;
+import 'package:cockpit/app/cockpit/data/remote/remote_host_connector.dart';
 import 'package:cockpit/app/cockpit/domain/entities/layout_spec.dart';
 import 'package:cockpit/app/core/data/diagnostics/diagnostics_log.dart';
 import 'package:cockpit/app/cockpit/domain/contracts/http_request_runner.dart';
@@ -12,6 +17,7 @@ import 'package:cockpit/app/cockpit/domain/entities/db_connection.dart';
 import 'package:cockpit/app/cockpit/domain/entities/db_result.dart';
 import 'package:cockpit/app/cockpit/domain/entities/dbq_document.dart';
 import 'package:cockpit/app/cockpit/domain/entities/http_document.dart';
+import 'package:cockpit/app/cockpit/domain/services/http_script_session.dart';
 import 'package:cockpit/app/cockpit/domain/entities/notebook_document.dart';
 import 'package:cockpit/app/cockpit/domain/exceptions/http_request_error.dart';
 import 'package:cockpit/app/cockpit/domain/entities/project.dart';
@@ -23,15 +29,16 @@ import 'package:cockpit/app/cockpit/domain/entities/sql_statements.dart';
 import 'package:cockpit/app/cockpit/domain/services/db_access_gate.dart';
 import 'package:cockpit/app/cockpit/domain/services/db_query_service.dart';
 import 'package:cockpit/app/cockpit/domain/services/mongo_browse_service.dart';
+import 'package:cockpit/app/cockpit/domain/services/open_target_resolver.dart';
 import 'package:cockpit/app/cockpit/domain/entities/browser_capability.dart';
 import 'package:cockpit/app/core/domain/result.dart';
 import 'package:cockpit/app/core/utils/path_utils.dart';
 import 'package:cockpit/app/core/utils/shell_command.dart';
-import 'package:cockpit/app/cockpit/ui/document/document_windows.dart';
 import 'package:cockpit/app/cockpit/ui/session/empty_tab.dart';
 import 'package:cockpit/app/cockpit/ui/session/browser_session.dart';
 import 'package:cockpit/app/cockpit/ui/session/notebook_session.dart';
 import 'package:cockpit/app/cockpit/ui/session/file_viewer_session.dart';
+import 'package:cockpit/app/cockpit/ui/widgets/panel_view.dart';
 import 'package:cockpit/app/cockpit/ui/session/mongo_browser_session.dart';
 import 'package:cockpit/app/cockpit/ui/session/neovim_session.dart';
 import 'package:cockpit/app/cockpit/ui/session/pane_item.dart';
@@ -127,6 +134,37 @@ class CockpitCliHandler {
   /// `BuildContext`, só lê/muta o estado da VM. Retorna rápido (o `insertText`
   /// só enfileira o write no PTY).
   Future<CockpitCommandResult> handle(CockpitCommand rawCommand) async {
+    final scoped = await OrchestrationCliRouter(
+      findSession: _vm.session,
+      findOwner: _vm.orchestrationById,
+      focusedTabId: () => _vm.focusedTabId,
+      workspace: (id) {
+        final project = _vm.projectById(id);
+        return project == null
+            ? null
+            : (
+                root: project.effectiveRoot,
+                name: project.name,
+                remote: project.remoteHostId != null,
+              );
+      },
+      projectCommand: _handleUnscoped,
+    ).handle(rawCommand);
+    return scoped ?? _handleUnscoped(rawCommand);
+  }
+
+  Future<CockpitCommandResult> _handleUnscoped(
+    CockpitCommand rawCommand,
+  ) async {
+    final originId = rawCommand.callerTabId;
+    final originPane = originId == null ? null : _vm.session(originId);
+    if (originId != null &&
+        (originPane == null ||
+            (originPane is TerminalSession && originPane.hasExited))) {
+      return const CockpitCommandResult.fail(
+        'Originating pane is no longer available',
+      );
+    }
     // `--focused` chega como o sentinela `@focused` no `tabId`: quem sabe qual
     // aba está em foco é a VM, não a CLI. Resolver aqui (e não em cada case)
     // vale pra todo comando que mira aba. Ferramenta externa (ditado por voz,
@@ -142,9 +180,26 @@ class CockpitCliHandler {
     if (TelemetryCliHandler.handles(c.cmd)) {
       // `--app` (plano 68): store do próprio Cockpit, sem workspace.
       if (c.args['app'] == true) return _telemetry.handle(c, null, '');
+      final telemetryOrigin = originPane ?? _vm.session(c.tabId ?? '');
+      final ownerId = telemetryOrigin?.owner.instanceId;
+      bool originAvailable() {
+        if (ownerId == null) return true;
+        final owner = _vm.orchestrationById(ownerId);
+        return owner != null &&
+            !owner.disposed &&
+            !owner.closing &&
+            identical(_vm.session(telemetryOrigin!.id), telemetryOrigin);
+      }
+
       return _projectCommand(
         c,
-        (project, root) => _telemetry.handle(c, project, root),
+        (project, root) => _telemetry.handle(
+          c,
+          project,
+          root,
+          terminalOwnerId: ownerId,
+          originAvailable: originAvailable,
+        ),
       );
     }
     switch (c.cmd) {
@@ -175,6 +230,10 @@ class CockpitCliHandler {
           );
         }
         s.insertText(text);
+        final source = c.args['sourceTabId'];
+        if (source is String && source.isNotEmpty) {
+          _vm.recordGraphTraffic(source, id);
+        }
         return const CockpitCommandResult.ok();
 
       case 'list-panes':
@@ -225,15 +284,27 @@ class CockpitCliHandler {
           return CockpitCommandResult.fail('file not found: "$path"');
         }
         final from = c.tabId;
-        String? targetProject;
-        String? targetLeaf;
+        String? callerProject;
+        String? callerLeaf;
         if (from != null && from.isNotEmpty) {
           final s = _vm.session(from);
           if (s != null) {
-            targetProject = s.projectId;
-            targetLeaf = _vm.leafOfTab(targetProject, from);
+            callerProject = s.projectId;
+            callerLeaf = _vm.leafOfTab(callerProject, from);
           }
         }
+        // A aba emissora pode não ser a do agente: o daemon do Codex é
+        // compartilhado e herda o COCKPIT_TAB_ID da primeira aba. O caminho do
+        // arquivo desempata (ver `resolveOpenTargetProject`).
+        final targetProject = resolveOpenTargetProject(
+          path: path,
+          callerProjectId: callerProject,
+          projects: _vm.projects,
+          caseInsensitive: Platform.isWindows,
+        );
+        // Mudou de workspace → a folha do terminal emissor não existe lá; abre
+        // na folha em foco do destino.
+        final targetLeaf = targetProject == callerProject ? callerLeaf : null;
         if (targetProject != null && targetProject != _vm.selectedProjectId) {
           _vm.selectProject(targetProject);
         }
@@ -259,7 +330,7 @@ class CockpitCliHandler {
         }
         for (final path in paths) {
           if (await File(path).exists() || await Directory(path).exists()) {
-            unawaited(DocumentWindows.open(path));
+            unawaited(OpenFilesChannel.open(path));
           }
         }
         return const CockpitCommandResult.ok();
@@ -309,6 +380,13 @@ class CockpitCliHandler {
               'invalid split "$split" (expected right or down)',
             );
         }
+        if (originId != null &&
+            (!identical(_vm.session(originId), originPane) ||
+                (originPane is TerminalSession && originPane.hasExited))) {
+          return const CockpitCommandResult.fail(
+            'Originating pane is no longer available',
+          );
+        }
         final title = (c.args['title'] ?? '').toString();
         final sender = c.tabId == null ? null : _vm.session(c.tabId!);
         String? anchorLeaf;
@@ -356,6 +434,11 @@ class CockpitCliHandler {
             return CockpitCommandResult.fail('tab "$id" does not exist');
           }
         }
+        if (s is OrchestrationSession) {
+          return const CockpitCommandResult.fail(
+            'Close the orchestration app through its own controls',
+          );
+        }
         // `closeTab` opera sobre o workspace ATIVO (lê `_activeTree`), então
         // fechar aba de outro workspace exige trazê-lo pra frente antes —
         // mesma regra do `open`/`new-tab`.
@@ -375,6 +458,11 @@ class CockpitCliHandler {
               'Neovim has modified buffers; close it from the UI to confirm',
             );
           }
+        }
+        if (_vm.graphBoxForTab(s.id) != null) {
+          return const CockpitCommandResult.fail(
+            'This terminal belongs to a graph box. Close it in the Cockpit UI to choose whether to keep or remove the box.',
+          );
         }
         // O fechamento roda DEPOIS da resposta (`afterResponse`): fechar a
         // própria aba emissora mata o PTY — e com ele o shell e o processo
@@ -719,7 +807,14 @@ class CockpitCliHandler {
             'tab "${s.id}" (${_paneKind(s)}) has no readable output',
           );
         }
-        return CockpitCommandResult.ok(readTerminalWindow(term, c.args));
+        final window = readTerminalWindow(term, c.args);
+        if ((window['lines'] as int? ?? 0) > 0) {
+          final source = c.args['sourceTabId'];
+          if (source is String && source.isNotEmpty) {
+            _vm.recordGraphTraffic(s.id, source);
+          }
+        }
+        return CockpitCommandResult.ok(window);
 
       // `cockpit exec <command...>` (plano 67) — roda uma linha de shell na
       // máquina do app e devolve stdout/stderr/exit code. O shell é o **perfil
@@ -736,17 +831,116 @@ class CockpitCliHandler {
         final cwd = (c.args['cwd'] ?? '').toString();
         final timeoutRaw = c.args['timeout'];
         final timeout = timeoutRaw is num ? timeoutRaw.toInt() : 60;
+        // Aba remota: o comando e o cwd são do HOST. Roda lá via `proc.run`
+        // (cockpit-server ≥ 2.1.13); antes executava aqui, com um cwd que
+        // não existe neste disco, e o `.panel` remoto recebia erro em tudo.
+        if (_isRemoteTab(c.tabId)) {
+          final session = _vm.session(c.tabId!);
+          final host = session == null
+              ? null
+              : _vm.remote.hostForWorkspace(session.projectId);
+          if (host == null) {
+            return const CockpitCommandResult.fail('remote host not found');
+          }
+          try {
+            final proc = await _vm.remoteHosts.procServiceFor(host);
+            final data = await proc.run(
+              command,
+              cwd: cwd,
+              timeoutSeconds: timeout <= 0 ? 60 : timeout,
+            );
+            return CockpitCommandResult.ok(data);
+          } on RemoteRpcException catch (e) {
+            return CockpitCommandResult.fail(switch (e.code) {
+              'cwd_not_found' => 'cwd not found on host: "$cwd"',
+              'unknown_method' =>
+                'the cockpit-server on this host is too old for exec '
+                    '(update it: curl -fsSL '
+                    'https://remote-pi.jacobmoura.work/cockpit-server.sh | bash)',
+              _ => 'exec failed on host: ${e.detail ?? e.code}',
+            });
+          } on RemoteHostException catch (e) {
+            return CockpitCommandResult.fail(
+              'host unreachable: ${e.kind.name}',
+            );
+          }
+        }
+        final environment = _vm.cliEnvironment(tabId: c.tabId);
+        final profile = _vm.defaultTerminalProfile;
         if (cwd.isNotEmpty && !await Directory(cwd).exists()) {
           return CockpitCommandResult.fail('cwd not found: "$cwd"');
         }
         final result = await runShellCommand(
           command,
+          operation: ShellCommandOperation.cliExec,
           cwd: cwd.isEmpty ? null : cwd,
-          environment: _vm.cliEnvironment(tabId: c.tabId),
+          environment: environment,
           timeout: Duration(seconds: timeout <= 0 ? 60 : timeout),
-          profile: _vm.defaultTerminalProfile,
+          profile: profile,
         );
         return CockpitCommandResult.ok(result.toJson());
+
+      // `cockpit panel screenshot [<label|tab-id|file.panel>] [--out x.png]`
+      // (plano 69): PNG da webview de um .panel aberto, pro agente ver o que
+      // escreveu. Sem --out grava em arquivo temporário e devolve o caminho.
+      case 'panel-screenshot':
+        final target = (c.args['target'] ?? '').toString();
+        final PaneItem? s;
+        if (target.isNotEmpty) {
+          if (target.endsWith('.panel')) {
+            s = _vm.allSessions
+                .whereType<FileViewerSession>()
+                .cast<PaneItem?>()
+                .firstWhere(
+                  (x) => (x as FileViewerSession).path == target,
+                  orElse: () => null,
+                );
+            if (s == null) {
+              return CockpitCommandResult.fail('no open tab for "$target"');
+            }
+          } else {
+            final resolved = _resolvePaneTarget(target);
+            if (resolved case Failure(:final error)) {
+              return CockpitCommandResult.fail(error);
+            }
+            s = (resolved as Success<PaneItem, String>).value;
+          }
+        } else {
+          final id = c.tabId;
+          s = (id == null || id.isEmpty) ? null : _vm.session(id);
+          if (s == null) {
+            return const CockpitCommandResult.fail(
+              'missing target (pass <label|tab-id|file.panel> or run from the panel)',
+            );
+          }
+        }
+        if (s is! FileViewerSession ||
+            !s.path.toLowerCase().endsWith('.panel')) {
+          return CockpitCommandResult.fail('tab "${s.id}" is not a .panel');
+        }
+        final web = PanelWebViews.of(s.id);
+        if (web == null) {
+          return CockpitCommandResult.fail(
+            'panel "${s.id}" has no web view yet (not visible or still loading)',
+          );
+        }
+        final png = await web.takeScreenshot();
+        if (png == null || png.isEmpty) {
+          return const CockpitCommandResult.fail('screenshot failed');
+        }
+        final out = (c.args['out'] ?? '').toString();
+        final file = out.isNotEmpty
+            ? File(out)
+            : File(
+                '${Directory.systemTemp.path}/cockpit-panel-${s.id}-'
+                '${DateTime.now().millisecondsSinceEpoch}.png',
+              );
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(png, flush: true);
+        return CockpitCommandResult.ok({
+          'path': file.path,
+          'bytes': png.length,
+        });
 
       // `cockpit list-tasks` — tasks do workspace do pane emissor (tabId,
       // default da CLI = a própria tab; fallback: workspace selecionado).
@@ -1037,14 +1231,34 @@ class CockpitCliHandler {
           }
           final path = (c.args['path'] ?? '').toString();
           final timeout = int.tryParse('${c.args['timeout'] ?? ''}');
-          final result = await _http.send(
-            doc.resolveRequest(doc.requests[index]),
+          final result = await HttpScriptSession.shared.run(
+            _http,
+            doc,
+            doc.requests[index],
             baseDir: Directory(path).parent.path,
             timeout: Duration(seconds: timeout ?? 30),
           );
-          return result.fold(
-            (value) => CockpitCommandResult.ok(value.toJson()),
-            (error) => CockpitCommandResult.fail(_httpErrorText(error)),
+          if (result.transportError case final error?) {
+            return CockpitCommandResult.fail(_httpErrorText(error));
+          }
+          if (result.response case final response?) {
+            return CockpitCommandResult.ok({
+              ...response.toJson(),
+              'passed': !result.failed,
+              'tests': [
+                for (final test in result.tests)
+                  {
+                    'name': test.name,
+                    'passed': test.passed,
+                    'message': test.message,
+                  },
+              ],
+              'logs': result.logs,
+              if (result.scriptError != null) 'scriptError': result.scriptError,
+            });
+          }
+          return CockpitCommandResult.fail(
+            result.scriptError ?? 'script_failed',
           );
         });
 
@@ -1584,6 +1798,11 @@ class CockpitCliHandler {
     if (c.tabId != _focusSentinel) return c;
     final id = _vm.focusedTabId;
     if (id == null || id.isEmpty) return null;
-    return CockpitCommand(cmd: c.cmd, tabId: id, args: c.args);
+    return CockpitCommand(
+      cmd: c.cmd,
+      tabId: id,
+      callerTabId: c.callerTabId,
+      args: c.args,
+    );
   }
 }

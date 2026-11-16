@@ -47,7 +47,12 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$settings$en settings = Translations$settings$en.internal(_root);
 	late final Translations$automation$en automation = Translations$automation$en.internal(_root);
 	late final Translations$fileOperation$en fileOperation = Translations$fileOperation$en.internal(_root);
+	late final Translations$graphSubagent$en graphSubagent = Translations$graphSubagent$en.internal(_root);
+	late final Translations$graphView$en graphView = Translations$graphView$en.internal(_root);
 	late final Translations$theme$en theme = Translations$theme$en.internal(_root);
+	late final Translations$workspaceView$en workspaceView = Translations$workspaceView$en.internal(_root);
+	late final Translations$terminalAttachment$en terminalAttachment = Translations$terminalAttachment$en.internal(_root);
+	late final Translations$orchestration$en orchestration = Translations$orchestration$en.internal(_root);
 }
 
 // Path: core
@@ -177,6 +182,7 @@ class Translations$cockpit$en {
 	late final Translations$cockpit$topbar$en topbar = Translations$cockpit$topbar$en.internal(_root);
 	late final Translations$cockpit$tasks$en tasks = Translations$cockpit$tasks$en.internal(_root);
 	late final Translations$cockpit$notifications$en notifications = Translations$cockpit$notifications$en.internal(_root);
+	late final Translations$cockpit$terminalLink$en terminalLink = Translations$cockpit$terminalLink$en.internal(_root);
 	late final Translations$cockpit$terminal$en terminal = Translations$cockpit$terminal$en.internal(_root);
 	late final Translations$cockpit$remoteHost$en remoteHost = Translations$cockpit$remoteHost$en.internal(_root);
 	late final Translations$cockpit$browserPane$en browserPane = Translations$cockpit$browserPane$en.internal(_root);
@@ -186,6 +192,7 @@ class Translations$cockpit$en {
 	late final Translations$cockpit$layoutPreview$en layoutPreview = Translations$cockpit$layoutPreview$en.internal(_root);
 	late final Translations$cockpit$telemetry$en telemetry = Translations$cockpit$telemetry$en.internal(_root);
 	late final Translations$cockpit$panelView$en panelView = Translations$cockpit$panelView$en.internal(_root);
+	late final Translations$cockpit$cloneRepoDialog$en cloneRepoDialog = Translations$cockpit$cloneRepoDialog$en.internal(_root);
 }
 
 // Path: settings
@@ -220,6 +227,153 @@ class Translations$fileOperation$en {
 	late final Translations$fileOperation$error$en error = Translations$fileOperation$error$en.internal(_root);
 }
 
+// Path: graphSubagent
+class Translations$graphSubagent$en {
+	Translations$graphSubagent$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'TEMPORARY SUBAGENT'
+	String get badge => 'TEMPORARY SUBAGENT';
+
+	/// en: 'Subagent'
+	String get nameFallback => 'Subagent';
+
+	/// en: '● running'
+	String get active => '● running';
+
+	/// en: '◌ host disconnected'
+	String get disconnected => '◌ host disconnected';
+
+	/// en: 'Temporary subagent: ${type} ID: ${id} Tool: ${harness} Controlled by tab ${tab} Started: ${time} Tokens/context: unavailable from this hook Source: SubagentStart hook'
+	String tooltip({required Object type, required Object id, required Object harness, required Object tab, required Object time}) => 'Temporary subagent: ${type}\nID: ${id}\nTool: ${harness}\nControlled by tab ${tab}\nStarted: ${time}\nTokens/context: unavailable from this hook\nSource: SubagentStart hook';
+}
+
+// Path: graphView
+class Translations$graphView$en {
+	Translations$graphView$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'LEGEND'
+	String get legend => 'LEGEND';
+
+	/// en: 'Working'
+	String get working => 'Working';
+
+	/// en: 'Waiting'
+	String get waiting => 'Waiting';
+
+	/// en: 'Idle'
+	String get idle => 'Idle';
+
+	/// en: 'Starting'
+	String get starting => 'Starting';
+
+	/// en: 'Ended'
+	String get ended => 'Ended';
+
+	/// en: 'Host disconnected'
+	String get disconnected => 'Host disconnected';
+
+	/// en: 'Unknown'
+	String get unknown => 'Unknown';
+
+	/// en: 'Planned link'
+	String get planned => 'Planned link';
+
+	/// en: 'Observed exchange'
+	String get observed => 'Observed exchange';
+
+	/// en: 'Temporary subagent'
+	String get temporary => 'Temporary subagent';
+
+	/// en: 'Claude recipient'
+	String get unresolvedPeer => 'Claude recipient';
+
+	/// en: 'Tab not identified yet'
+	String get unresolvedPeerHint => 'Tab not identified yet';
+
+	/// en: 'Message observed for ${address}. Cockpit has not identified a matching tab, so no terminal connection was assumed.'
+	String unresolvedPeerTooltip({required Object address}) => 'Message observed for ${address}. Cockpit has not identified a matching tab, so no terminal connection was assumed.';
+
+	/// en: 'No role defined'
+	String get noRole => 'No role defined';
+
+	/// en: 'Terminal'
+	String get terminal => 'Terminal';
+
+	/// en: 'Default model'
+	String get defaultModel => 'Default model';
+
+	/// en: 'Context ${percent}%'
+	String context({required Object percent}) => 'Context ${percent}%';
+
+	/// en: 'Context unavailable'
+	String get contextUnavailable => 'Context unavailable';
+
+	/// en: 'Compaction suggested'
+	String get compactHint => 'Compaction suggested';
+
+	/// en: 'Prepare a handoff'
+	String get handoffHint => 'Prepare a handoff';
+
+	/// en: 'Connections'
+	String get connections => 'Connections';
+
+	/// en: 'No planned connections'
+	String get noConnections => 'No planned connections';
+
+	/// en: 'Open terminal'
+	String get openTerminal => 'Open terminal';
+
+	/// en: 'Controlled by the parent terminal'
+	String get controlledBy => 'Controlled by the parent terminal';
+
+	/// en: 'Tokens: ${count}'
+	String tokens({required Object count}) => 'Tokens: ${count}';
+
+	/// en: 'METRICS'
+	String get metrics => 'METRICS';
+
+	/// en: 'Source: ${value}'
+	String source({required Object value}) => 'Source: ${value}';
+
+	/// en: 'Updated: ${value}'
+	String updated({required Object value}) => 'Updated: ${value}';
+
+	/// en: 'SESSION'
+	String get tooltipSession => 'SESSION';
+
+	/// en: 'CONTEXT AND TOKENS'
+	String get tooltipContext => 'CONTEXT AND TOKENS';
+
+	/// en: 'MACHINE'
+	String get tooltipMachine => 'MACHINE';
+
+	/// en: '${tool} · ${model} · ${status}'
+	String tooltipIdentity({required Object tool, required Object model, required Object status}) => '${tool} · ${model} · ${status}';
+
+	/// en: '${used} / ${window} context tokens'
+	String tooltipUsage({required Object used, required Object window}) => '${used} / ${window} context tokens';
+
+	/// en: 'CPU ${value}%'
+	String tooltipCpu({required Object value}) => 'CPU ${value}%';
+
+	/// en: 'RAM ${value} MiB'
+	String tooltipRam({required Object value}) => 'RAM ${value} MiB';
+
+	/// en: '${source} · ${time}'
+	String tooltipSourceUpdated({required Object source, required Object time}) => '${source} · ${time}';
+
+	/// en: 'Unavailable: ${reason}'
+	String tooltipReason({required Object reason}) => 'Unavailable: ${reason}';
+}
+
 // Path: theme
 class Translations$theme$en {
 	Translations$theme$en.internal(this._root);
@@ -228,6 +382,312 @@ class Translations$theme$en {
 
 	// Translations
 	late final Translations$theme$error$en error = Translations$theme$error$en.internal(_root);
+}
+
+// Path: workspaceView
+class Translations$workspaceView$en {
+	Translations$workspaceView$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Terminals'
+	String get terminals => 'Terminals';
+
+	/// en: 'List'
+	String get boxes => 'List';
+
+	/// en: 'Graph'
+	String get graph => 'Graph';
+
+	/// en: 'New terminal'
+	String get newTerminal => 'New terminal';
+
+	/// en: 'Configure terminal'
+	String get configure => 'Configure terminal';
+
+	/// en: 'Close inspector'
+	String get closeInspector => 'Close inspector';
+
+	/// en: 'Search name or function'
+	String get search => 'Search name or function';
+
+	/// en: 'All states'
+	String get allStates => 'All states';
+
+	/// en: 'Terminal'
+	String get name => 'Terminal';
+
+	/// en: 'State'
+	String get state => 'State';
+
+	/// en: 'Tool'
+	String get tool => 'Tool';
+
+	/// en: 'Function'
+	String get role => 'Function';
+
+	/// en: 'Context'
+	String get context => 'Context';
+
+	/// en: 'Function (optional)'
+	String get optionalRole => 'Function (optional)';
+
+	/// en: 'Model (empty = default)'
+	String get model => 'Model (empty = default)';
+
+	/// en: 'None'
+	String get noTool => 'None';
+
+	/// en: 'Shell'
+	String get shell => 'Shell';
+
+	/// en: 'Working'
+	String get working => 'Working';
+
+	/// en: 'Waiting'
+	String get waiting => 'Waiting';
+
+	/// en: 'Idle'
+	String get idle => 'Idle';
+
+	/// en: 'Closed'
+	String get closed => 'Closed';
+
+	/// en: 'Disconnected'
+	String get disconnected => 'Disconnected';
+
+	/// en: 'Unavailable'
+	String get unavailable => 'Unavailable';
+
+	/// en: 'Add a function'
+	String get noRole => 'Add a function';
+
+	/// en: 'No terminals yet'
+	String get noBoxes => 'No terminals yet';
+
+	/// en: 'No terminals match your search'
+	String get noMatches => 'No terminals match your search';
+
+	/// en: 'Select a box to preview its terminal'
+	String get selectBox => 'Select a box to preview its terminal';
+
+	/// en: 'This terminal has no session'
+	String get noSession => 'This terminal has no session';
+
+	/// en: 'Start terminal'
+	String get startShell => 'Start terminal';
+
+	/// en: 'Open in Terminals'
+	String get openTerminal => 'Open in Terminals';
+
+	/// en: 'Save'
+	String get save => 'Save';
+
+	/// en: 'Configuration saved'
+	String get saved => 'Configuration saved';
+
+	/// en: 'Start CLI'
+	String get startCli => 'Start CLI';
+
+	/// en: 'Compact context'
+	String get compact => 'Compact context';
+
+	/// en: 'Prepare handoff'
+	String get handoff => 'Prepare handoff';
+
+	/// en: 'Handoff summary'
+	String get handoffTitle => 'Handoff summary';
+
+	/// en: 'Describe the current state and next steps. The summary will be copied for the new session.'
+	String get handoffHelp => 'Describe the current state and next steps. The summary will be copied for the new session.';
+
+	/// en: 'New session ready. Paste the copied summary when the tool is ready.'
+	String get handoffReady => 'New session ready. Paste the copied summary when the tool is ready.';
+
+	/// en: 'Connections'
+	String get connections => 'Connections';
+
+	/// en: 'No connections'
+	String get noConnections => 'No connections';
+
+	/// en: 'Cancel'
+	String get cancel => 'Cancel';
+
+	/// en: 'Unable to update box'
+	String get error => 'Unable to update box';
+
+	/// en: 'Planned connection'
+	String get planned => 'Planned connection';
+
+	/// en: 'Observed activity'
+	String get observed => 'Observed activity';
+
+	/// en: 'Temporary subagent'
+	String get temporary => 'Temporary subagent';
+
+	/// en: 'Connect terminals'
+	String get linkBoxes => 'Connect terminals';
+
+	/// en: 'Select source and target'
+	String get selectEndpoints => 'Select source and target';
+
+	/// en: 'Reset zoom'
+	String get zoomFit => 'Reset zoom';
+
+	/// en: 'Session'
+	String get session => 'Session';
+
+	/// en: 'Configuration'
+	String get configuration => 'Configuration';
+
+	/// en: 'Enter a terminal name'
+	String get nameRequired => 'Enter a terminal name';
+
+	/// en: 'Remove connection'
+	String get removeLink => 'Remove connection';
+
+	/// en: 'Summary'
+	String get handoffSummary => 'Summary';
+
+	/// en: 'Copy function'
+	String get copyRole => 'Copy function';
+
+	/// en: 'Show inspector'
+	String get showInspector => 'Show inspector';
+
+	/// en: 'Connect to another terminal'
+	String get addConnection => 'Connect to another terminal';
+
+	/// en: 'Actions'
+	String get actions => 'Actions';
+
+	/// en: 'Hide terminal'
+	String get closeTerminal => 'Hide terminal';
+
+	/// en: 'Legend'
+	String get legend => 'Legend';
+
+	/// en: 'Saved in the .orc file. Session actions live in the terminal menu.'
+	String get portableHint => 'Saved in the .orc file. Session actions live in the terminal menu.';
+}
+
+// Path: terminalAttachment
+class Translations$terminalAttachment$en {
+	Translations$terminalAttachment$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Copying attachments: ${completed}/${total}'
+	String importing({required Object completed, required Object total}) => 'Copying attachments: ${completed}/${total}';
+
+	/// en: 'Image paste requested from the agent.'
+	String get nativeImage => 'Image paste requested from the agent.';
+
+	/// en: 'Local references inserted.'
+	String get referenced => 'Local references inserted.';
+
+	/// en: 'Files and images are not supported in remote terminals yet. Paste text or transfer the file to the host.'
+	String get remoteUnavailable => 'Files and images are not supported in remote terminals yet. Paste text or transfer the file to the host.';
+
+	/// en: 'Some attachments could not be inserted: ${detail}'
+	String failed({required Object detail}) => 'Some attachments could not be inserted: ${detail}';
+}
+
+// Path: orchestration
+class Translations$orchestration$en {
+	Translations$orchestration$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'New terminal'
+	String get newTerminal => 'New terminal';
+
+	/// en: 'Reload'
+	String get reload => 'Reload';
+
+	/// en: 'Unsaved changes'
+	String get savePending => 'Unsaved changes';
+
+	/// en: 'A definition was removed from the file. Close its terminal?'
+	String get removed => 'A definition was removed from the file. Close its terminal?';
+
+	/// en: 'Close terminal'
+	String get closeTerminal => 'Close terminal';
+
+	/// en: 'Keep terminal and restore definition'
+	String get restoreDefinition => 'Keep terminal and restore definition';
+
+	/// en: 'Directory relative to worktree'
+	String get directory => 'Directory relative to worktree';
+
+	/// en: 'Go to terminal'
+	String get openTerminal => 'Go to terminal';
+
+	/// en: 'Import existing configuration?'
+	String get importTitle => 'Import existing configuration?';
+
+	/// en: 'Existing box configuration was found. Include its roles, tools, order, positions and connections in the new document? Current terminals are included either way.'
+	String get importHelp => 'Existing box configuration was found. Include its roles, tools, order, positions and connections in the new document? Current terminals are included either way.';
+
+	/// en: 'Create without importing'
+	String get createWithoutImport => 'Create without importing';
+
+	/// en: 'Import configuration'
+	String get importLegacy => 'Import configuration';
+
+	/// en: 'No CLI detected'
+	String get noCli => 'No CLI detected';
+
+	/// en: 'Connected CLI'
+	String get connectedCli => 'Connected CLI';
+
+	/// en: 'Needs your input'
+	String get needsInput => 'Needs your input';
+
+	/// en: 'New result'
+	String get newActivity => 'New result';
+
+	/// en: 'No role defined. Ask the connected agent for a suggestion.'
+	String get roleMissing => 'No role defined. Ask the connected agent for a suggestion.';
+
+	/// en: 'Ask agent for role'
+	String get askRole => 'Ask agent for role';
+
+	/// en: 'Waiting for agent…'
+	String get askingRole => 'Waiting for agent…';
+
+	/// en: 'Suggested role — review before saving'
+	String get roleSuggestion => 'Suggested role — review before saving';
+
+	/// en: 'Use suggestion'
+	String get useSuggestion => 'Use suggestion';
+
+	/// en: 'Discard'
+	String get discardSuggestion => 'Discard';
+
+	/// en: 'No CLI detected in this terminal.'
+	String get roleNoAgent => 'No CLI detected in this terminal.';
+
+	/// en: 'Wait until the agent is idle before asking.'
+	String get roleBusy => 'Wait until the agent is idle before asking.';
+
+	/// en: 'The terminal or document changed. Ask again.'
+	String get roleChanged => 'The terminal or document changed. Ask again.';
+
+	/// en: 'The agent did not return a suggestion in time. You can try again or fill the role manually.'
+	String get roleTimeout => 'The agent did not return a suggestion in time. You can try again or fill the role manually.';
+
+	/// en: 'The agent returned an invalid role suggestion.'
+	String get roleInvalid => 'The agent returned an invalid role suggestion.';
+
+	/// en: 'Select a terminal in the list or graph to work in it.'
+	String get noBoxSelected => 'Select a terminal in the list or graph to work in it.';
 }
 
 // Path: core.bootstrapError
@@ -382,8 +842,14 @@ class Translations$core$menu$en {
 	/// en: 'New Terminal'
 	String get newTerminal => 'New Terminal';
 
+	/// en: 'New File'
+	String get newFile => 'New File';
+
 	/// en: 'Open Workspace'
 	String get openWorkspace => 'Open Workspace';
+
+	/// en: 'Go to File…'
+	String get goToFile => 'Go to File…';
 
 	/// en: 'Save'
 	String get save => 'Save';
@@ -438,6 +904,9 @@ class Translations$core$menu$en {
 
 	/// en: 'Next Workspace'
 	String get nextWorkspace => 'Next Workspace';
+
+	/// en: 'Toggle Word Wrap'
+	String get toggleWordWrap => 'Toggle Word Wrap';
 
 	/// en: 'Zoom In'
 	String get zoomIn => 'Zoom In';
@@ -930,6 +1399,12 @@ class Translations$cockpit$paneView$en {
 
 	/// en: 'Open as HTML'
 	String get openAsHtml => 'Open as HTML';
+
+	/// en: 'Open as JSON'
+	String get openAsJson => 'Open as JSON';
+
+	/// en: 'Open as orchestration'
+	String get openAsOrchestration => 'Open as orchestration';
 }
 
 // Path: cockpit.fileTreePanel
@@ -1267,6 +1742,15 @@ class Translations$cockpit$fileViewer$en {
 
 	// Translations
 
+	/// en: 'Save as'
+	String get saveAs => 'Save as';
+
+	/// en: 'Could not save'
+	String get couldNotSave => 'Could not save';
+
+	/// en: 'untitled.txt'
+	String get untitledDefaultName => 'untitled.txt';
+
 	/// en: 'Can't open this file.'
 	String get cantOpen => 'Can\'t open this file.';
 
@@ -1519,8 +2003,59 @@ class Translations$cockpit$httpView$en {
 	/// en: 'Run'
 	String get run => 'Run';
 
+	/// en: 'Run All'
+	String get runAll => 'Run All';
+
+	/// en: 'Expand to edit'
+	String get expandToEdit => 'Expand to edit';
+
+	/// en: 'No matching variables'
+	String get noMatchingVariables => 'No matching variables';
+
+	/// en: 'No suggestions for this expression'
+	String get noScriptSuggestions => 'No suggestions for this expression';
+
 	/// en: 'Running…'
 	String get running => 'Running…';
+
+	/// en: 'No Environment'
+	String get noEnvironment => 'No Environment';
+
+	/// en: 'Temporary'
+	String get overrideTemporary => 'Temporary';
+
+	/// en: 'HTTP file'
+	String get overrideFile => 'HTTP file';
+
+	/// en: 'Environment'
+	String get overrideEnvironment => 'Environment';
+
+	/// en: 'Global'
+	String get overrideGlobal => 'Global';
+
+	/// en: 'Restore'
+	String get overrideRestore => 'Restore';
+
+	/// en: 'Apply'
+	String get overrideApply => 'Apply';
+
+	/// en: 'Invalid number'
+	String get overrideInvalidNumber => 'Invalid number';
+
+	/// en: 'Enter a finite number'
+	String get overrideNonFiniteNumber => 'Enter a finite number';
+
+	/// en: 'Use true or false'
+	String get overrideInvalidBoolean => 'Use true or false';
+
+	/// en: 'Invalid JSON'
+	String get overrideInvalidJson => 'Invalid JSON';
+
+	/// en: 'No environment selected. Cannot resolve variable '${name}'.'
+	String unresolvedVariableNoEnvironment({required Object name}) => 'No environment selected. Cannot resolve variable \'${name}\'.';
+
+	/// en: 'Variable '${name}' is not defined in environment '${environment}'.'
+	String unresolvedVariableInEnvironment({required Object name, required Object environment}) => 'Variable \'${name}\' is not defined in environment \'${environment}\'.';
 
 	/// en: 'No request in this file — write one, e.g. GET https://example.com'
 	String get noRequests => 'No request in this file — write one, e.g. GET https://example.com';
@@ -1534,11 +2069,23 @@ class Translations$cockpit$httpView$en {
 		other: '${n} requests',
 	);
 
-	/// en: 'Run the request (⌘↵) to see the response here.'
-	String get runHint => 'Run the request (⌘↵) to see the response here.';
+	/// en: 'Run this request to see its response here.'
+	String get runHint => 'Run this request to see its response here.';
 
 	/// en: 'Empty response body.'
 	String get emptyBody => 'Empty response body.';
+
+	/// en: 'Response'
+	String get response => 'Response';
+
+	/// en: 'Copy content'
+	String get copyResponse => 'Copy content';
+
+	/// en: 'Save response'
+	String get saveResponse => 'Save response';
+
+	/// en: 'Clear response'
+	String get clearResponse => 'Clear response';
 
 	/// en: 'JSON'
 	String get body => 'JSON';
@@ -1548,6 +2095,18 @@ class Translations$cockpit$httpView$en {
 
 	/// en: 'Text'
 	String get raw => 'Text';
+
+	/// en: 'Tests'
+	String get tests => 'Tests';
+
+	/// en: 'Script'
+	String get script => 'Script';
+
+	/// en: 'No tests registered.'
+	String get noTests => 'No tests registered.';
+
+	/// en: 'No script output.'
+	String get noScriptOutput => 'No script output.';
 
 	/// en: ' · truncated (response too large)'
 	String get truncatedSuffix => ' · truncated (response too large)';
@@ -2051,6 +2610,9 @@ class Translations$cockpit$findBar$en {
 	/// en: 'Bad pattern'
 	String get badPattern => 'Bad pattern';
 
+	/// en: '${current} of ${total}'
+	String counter({required Object current, required Object total}) => '${current} of ${total}';
+
 	/// en: 'No results'
 	String get noResults => 'No results';
 }
@@ -2152,6 +2714,36 @@ class Translations$cockpit$notifications$en {
 
 	/// en: 'Agent needs your input'
 	String get agentNeedsAction => 'Agent needs your input';
+}
+
+// Path: cockpit.terminalLink
+class Translations$cockpit$terminalLink$en {
+	Translations$cockpit$terminalLink$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Open'
+	String get open => 'Open';
+
+	/// en: 'Reveal in Finder'
+	String get revealFinder => 'Reveal in Finder';
+
+	/// en: 'Show in Explorer'
+	String get revealExplorer => 'Show in Explorer';
+
+	/// en: 'Open containing folder'
+	String get revealFolder => 'Open containing folder';
+
+	/// en: 'Copy path'
+	String get copyPath => 'Copy path';
+
+	/// en: 'Open link'
+	String get openLink => 'Open link';
+
+	/// en: 'Copy link'
+	String get copyLink => 'Copy link';
 }
 
 // Path: cockpit.terminal
@@ -2384,6 +2976,7 @@ class Translations$cockpit$gallery$en {
 	late final Translations$cockpit$gallery$notebook$en notebook = Translations$cockpit$gallery$notebook$en.internal(_root);
 	late final Translations$cockpit$gallery$workspaceEnv$en workspaceEnv = Translations$cockpit$gallery$workspaceEnv$en.internal(_root);
 	late final Translations$cockpit$gallery$panel$en panel = Translations$cockpit$gallery$panel$en.internal(_root);
+	late final Translations$cockpit$gallery$orchestration$en orchestration = Translations$cockpit$gallery$orchestration$en.internal(_root);
 }
 
 // Path: cockpit.notebook
@@ -2730,6 +3323,87 @@ class Translations$cockpit$panelView$en {
 	String get openAsHtml => 'Open as HTML';
 }
 
+// Path: cockpit.cloneRepoDialog
+class Translations$cockpit$cloneRepoDialog$en {
+	Translations$cockpit$cloneRepoDialog$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Clone repository'
+	String get menuItem => 'Clone repository';
+
+	/// en: 'Clone Git repository'
+	String get title => 'Clone Git repository';
+
+	/// en: 'Repository URL (SSH or HTTPS)'
+	String get urlLabel => 'Repository URL (SSH or HTTPS)';
+
+	/// en: 'git@github.com:org/repo.git'
+	String get urlPlaceholder => 'git@github.com:org/repo.git';
+
+	/// en: 'Paste'
+	String get paste => 'Paste';
+
+	/// en: 'Destination folder'
+	String get parentLabel => 'Destination folder';
+
+	/// en: 'Choose…'
+	String get choose => 'Choose…';
+
+	/// en: 'Choose where to clone the repository'
+	String get chooseParentDialogTitle => 'Choose where to clone the repository';
+
+	/// en: 'Folder name'
+	String get folderLabel => 'Folder name';
+
+	/// en: 'Clones into ${path}'
+	String targetPreview({required Object path}) => 'Clones into ${path}';
+
+	/// en: 'Paste an SSH (git@host:org/repo.git) or HTTPS Git URL.'
+	String get errUrl => 'Paste an SSH (git@host:org/repo.git) or HTTPS Git URL.';
+
+	/// en: 'Pick an existing destination folder.'
+	String get errParent => 'Pick an existing destination folder.';
+
+	/// en: 'Folder name required, without / or \.'
+	String get errFolder => 'Folder name required, without / or \.';
+
+	/// en: '${path} already exists and is not empty.'
+	String errExists({required Object path}) => '${path} already exists and is not empty.';
+
+	/// en: 'Clone'
+	String get cloneAction => 'Clone';
+
+	/// en: 'Cloning ${name}'
+	String progressTitle({required Object name}) => 'Cloning ${name}';
+
+	/// en: 'Windows does not allow < > : " | ? * in folder names.'
+	String get errFolderChars => 'Windows does not allow < > : " | ? * in folder names.';
+
+	/// en: '"${name}" is a reserved name on Windows.'
+	String errFolderReserved({required Object name}) => '"${name}" is a reserved name on Windows.';
+
+	/// en: 'On Windows a folder name cannot end with a dot or a space.'
+	String get errFolderTrailing => 'On Windows a folder name cannot end with a dot or a space.';
+
+	/// en: 'Git was not found. Install it and try again: on macOS run xcode-select --install (or brew install git); on Windows install Git for Windows from git-scm.com.'
+	String get hintGitMissing => 'Git was not found. Install it and try again: on macOS run xcode-select --install (or brew install git); on Windows install Git for Windows from git-scm.com.';
+
+	/// en: 'macOS Command Line Tools are missing. Run xcode-select --install in Terminal, then try again.'
+	String get hintXcodeTools => 'macOS Command Line Tools are missing. Run xcode-select --install in Terminal, then try again.';
+
+	/// en: 'SSH is not available for this URL. Use the HTTPS URL, or install OpenSSH (Git for Windows ships one).'
+	String get hintSshMissing => 'SSH is not available for this URL. Use the HTTPS URL, or install OpenSSH (Git for Windows ships one).';
+
+	/// en: 'The server's SSH host key could not be verified or has changed. Check ~/.ssh/known_hosts before trying again.'
+	String get hintHostKey => 'The server\'s SSH host key could not be verified or has changed. Check ~/.ssh/known_hosts before trying again.';
+
+	/// en: 'Access denied or repository not found. For SSH, check your key with ssh -T git@github.com; for HTTPS, sign in with your Git credential manager (or gh auth login).'
+	String get hintAuth => 'Access denied or repository not found. For SSH, check your key with ssh -T git@github.com; for HTTPS, sign in with your Git credential manager (or gh auth login).';
+}
+
 // Path: settings.language
 class Translations$settings$language$en {
 	Translations$settings$language$en.internal(this._root);
@@ -2752,6 +3426,9 @@ class Translations$settings$language$en {
 
 	/// en: 'Español'
 	String get spanish => 'Español';
+
+	/// en: '简体中文'
+	String get simplifiedChinese => '简体中文';
 }
 
 // Path: settings.page
@@ -3212,6 +3889,21 @@ class Translations$cockpit$gallery$panel$en {
 	String get description => 'An HTML page with a bridge to the app: its buttons run Cockpit CLI and shell commands on this machine. A playground for quick dashboards.';
 }
 
+// Path: cockpit.gallery.orchestration
+class Translations$cockpit$gallery$orchestration$en {
+	Translations$cockpit$gallery$orchestration$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Agent Orchestration'
+	String get title => 'Agent Orchestration';
+
+	/// en: 'Manage terminal boxes and their connections in a portable worktree document.'
+	String get description => 'Manage terminal boxes and their connections in a portable worktree document.';
+}
+
 // Path: cockpit.notebook.format
 class Translations$cockpit$notebook$format$en {
 	Translations$cockpit$notebook$format$en.internal(this._root);
@@ -3348,6 +4040,14 @@ class Translations$settings$page$general$en {
 
 	/// en: 'Check again'
 	String get neovimRefresh => 'Check again';
+
+	/// en: 'Word wrap'
+	String get wordWrapTitle => 'Word wrap';
+
+	/// en: 'Wrap long lines at the pane width. Alt+Z (⌥Z on macOS) toggles it from the editor.'
+	String get wordWrapDesc => 'Wrap long lines at the pane width. Alt+Z (⌥Z on macOS) toggles it from the editor.';
+
+	late final Translations$settings$page$general$wordWrap$en wordWrap = Translations$settings$page$general$wordWrap$en.internal(_root);
 
 	/// en: 'Show Cockpit terminal'
 	String get showCockpitTitle => 'Show Cockpit terminal';
@@ -3512,6 +4212,15 @@ class Translations$settings$page$terminal$en {
 
 	/// en: 'No WSL distros found. Install one (wsl.exe --install) and restart Cockpit to see it listed here.'
 	String get noWslMessage => 'No WSL distros found. Install one (wsl.exe --install) and restart Cockpit to see it listed here.';
+
+	/// en: 'Behavior'
+	String get sectionBehavior => 'Behavior';
+
+	/// en: 'Close tab when the shell exits'
+	String get closeOnExitTitle => 'Close tab when the shell exits';
+
+	/// en: 'When a shell ends on its own (exit, Ctrl-D), close its tab instead of leaving a dead terminal.'
+	String get closeOnExitDesc => 'When a shell ends on its own (exit, Ctrl-D), close its tab instead of leaving a dead terminal.';
 }
 
 // Path: settings.page.appearance
@@ -3889,6 +4598,24 @@ class Translations$settings$page$automations$en {
 	String get recommendedSuffix => 'Recommended';
 }
 
+// Path: settings.page.general.wordWrap
+class Translations$settings$page$general$wordWrap$en {
+	Translations$settings$page$general$wordWrap$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Markdown and text'
+	String get byLanguage => 'Markdown and text';
+
+	/// en: 'All files'
+	String get always => 'All files';
+
+	/// en: 'Off'
+	String get off => 'Off';
+}
+
 // Path: settings.page.general.updateFrequency
 class Translations$settings$page$general$updateFrequency$en {
 	Translations$settings$page$general$updateFrequency$en.internal(this._root);
@@ -3948,7 +4675,9 @@ extension on Translations {
 			'core.menu.checkForUpdates' => 'Check for Updates…',
 			'core.menu.file' => 'File',
 			'core.menu.newTerminal' => 'New Terminal',
+			'core.menu.newFile' => 'New File',
 			'core.menu.openWorkspace' => 'Open Workspace',
+			'core.menu.goToFile' => 'Go to File…',
 			'core.menu.save' => 'Save',
 			'core.menu.discard' => 'Discard',
 			'core.menu.format' => 'Format',
@@ -3967,6 +4696,7 @@ extension on Translations {
 			'core.menu.lastTab' => 'Last Tab',
 			'core.menu.previousWorkspace' => 'Previous Workspace',
 			'core.menu.nextWorkspace' => 'Next Workspace',
+			'core.menu.toggleWordWrap' => 'Toggle Word Wrap',
 			'core.menu.zoomIn' => 'Zoom In',
 			'core.menu.zoomOut' => 'Zoom Out',
 			'core.menu.actualSize' => 'Actual Size',
@@ -4129,6 +4859,8 @@ extension on Translations {
 			'cockpit.paneView.openAsYaml' => 'Open as YAML',
 			'cockpit.paneView.openAsPanel' => 'Open as panel',
 			'cockpit.paneView.openAsHtml' => 'Open as HTML',
+			'cockpit.paneView.openAsJson' => 'Open as JSON',
+			'cockpit.paneView.openAsOrchestration' => 'Open as orchestration',
 			'cockpit.fileTreePanel.viewDiff' => 'View Diff',
 			'cockpit.fileTreePanel.commit' => 'Commit',
 			'cockpit.fileTreePanel.stageAndCommit' => 'Stage and Commit',
@@ -4235,6 +4967,9 @@ extension on Translations {
 			'cockpit.fileTreePanel.importAction' => 'Copy',
 			'cockpit.fileTreePanel.couldNotImportTitle' => 'Could not copy',
 			'cockpit.fileTreePanel.openInAgent' => ({required Object harness}) => 'Open in ${harness}',
+			'cockpit.fileViewer.saveAs' => 'Save as',
+			'cockpit.fileViewer.couldNotSave' => 'Could not save',
+			'cockpit.fileViewer.untitledDefaultName' => 'untitled.txt',
 			'cockpit.fileViewer.cantOpen' => 'Can\'t open this file.',
 			'cockpit.fileViewer.couldNotLoadImage' => 'Could not load the image.',
 			'cockpit.fileViewer.preview' => 'Preview',
@@ -4301,15 +5036,40 @@ extension on Translations {
 			'cockpit.httpView.saveRequestAs' => 'Save request as',
 			'cockpit.httpView.couldNotSave' => 'Could not save',
 			'cockpit.httpView.run' => 'Run',
+			'cockpit.httpView.runAll' => 'Run All',
+			'cockpit.httpView.expandToEdit' => 'Expand to edit',
+			'cockpit.httpView.noMatchingVariables' => 'No matching variables',
+			'cockpit.httpView.noScriptSuggestions' => 'No suggestions for this expression',
 			'cockpit.httpView.running' => 'Running…',
+			'cockpit.httpView.noEnvironment' => 'No Environment',
+			'cockpit.httpView.overrideTemporary' => 'Temporary',
+			'cockpit.httpView.overrideFile' => 'HTTP file',
+			'cockpit.httpView.overrideEnvironment' => 'Environment',
+			'cockpit.httpView.overrideGlobal' => 'Global',
+			'cockpit.httpView.overrideRestore' => 'Restore',
+			'cockpit.httpView.overrideApply' => 'Apply',
+			'cockpit.httpView.overrideInvalidNumber' => 'Invalid number',
+			'cockpit.httpView.overrideNonFiniteNumber' => 'Enter a finite number',
+			'cockpit.httpView.overrideInvalidBoolean' => 'Use true or false',
+			'cockpit.httpView.overrideInvalidJson' => 'Invalid JSON',
+			'cockpit.httpView.unresolvedVariableNoEnvironment' => ({required Object name}) => 'No environment selected. Cannot resolve variable \'${name}\'.',
+			'cockpit.httpView.unresolvedVariableInEnvironment' => ({required Object name, required Object environment}) => 'Variable \'${name}\' is not defined in environment \'${environment}\'.',
 			'cockpit.httpView.noRequests' => 'No request in this file — write one, e.g. GET https://example.com',
 			'cockpit.httpView.selectRequest' => 'Select request',
 			'cockpit.httpView.requestCount' => ({required num n}) => (_root.$meta.cardinalResolver ?? PluralResolvers.cardinal('en'))(n, one: '1 request', other: '${n} requests', ), 
-			'cockpit.httpView.runHint' => 'Run the request (⌘↵) to see the response here.',
+			'cockpit.httpView.runHint' => 'Run this request to see its response here.',
 			'cockpit.httpView.emptyBody' => 'Empty response body.',
+			'cockpit.httpView.response' => 'Response',
+			'cockpit.httpView.copyResponse' => 'Copy content',
+			'cockpit.httpView.saveResponse' => 'Save response',
+			'cockpit.httpView.clearResponse' => 'Clear response',
 			'cockpit.httpView.body' => 'JSON',
 			'cockpit.httpView.headers' => 'Headers',
 			'cockpit.httpView.raw' => 'Text',
+			'cockpit.httpView.tests' => 'Tests',
+			'cockpit.httpView.script' => 'Script',
+			'cockpit.httpView.noTests' => 'No tests registered.',
+			'cockpit.httpView.noScriptOutput' => 'No script output.',
 			'cockpit.httpView.truncatedSuffix' => ' · truncated (response too large)',
 			'cockpit.httpView.error.title' => 'Request failed',
 			'cockpit.httpView.error.noRequest' => 'No request found at the cursor.',
@@ -4397,6 +5157,8 @@ extension on Translations {
 			'cockpit.dbMongoView.loadMore' => 'Load more',
 			'cockpit.dbMongoView.edit' => 'Edit',
 			'cockpit.dbMongoView.insert' => 'Insert',
+			_ => null,
+		} ?? switch (path) {
 			'cockpit.dbConnectionDialog.chooseFileTitle' => 'Choose SQLite database',
 			'cockpit.dbConnectionDialog.file' => 'File',
 			'cockpit.dbConnectionDialog.chooseFilePlaceholder' => 'Choose a SQLite file…',
@@ -4430,8 +5192,6 @@ extension on Translations {
 			'cockpit.sshPrompts.trust' => 'Trust',
 			'cockpit.sshPrompts.sshKeyPassphraseTitle' => 'SSH key passphrase',
 			'cockpit.sshPrompts.unlockMessage' => ({required Object keyPath, required Object connectionName}) => 'Unlock ${keyPath} to connect "${connectionName}".',
-			_ => null,
-		} ?? switch (path) {
 			'cockpit.sshPrompts.keptInMemoryHint' => 'Kept in memory until Cockpit quits. To let agents use this connection, enable "Save passphrase" in the connection.',
 			'cockpit.sshPrompts.unlock' => 'Unlock',
 			'cockpit.projectsRail.workspaces' => 'Workspaces',
@@ -4468,6 +5228,7 @@ extension on Translations {
 			'cockpit.findBar.next' => 'Next (⏎)',
 			'cockpit.findBar.close' => 'Close (Esc)',
 			'cockpit.findBar.badPattern' => 'Bad pattern',
+			'cockpit.findBar.counter' => ({required Object current, required Object total}) => '${current} of ${total}',
 			'cockpit.findBar.noResults' => 'No results',
 			'cockpit.contentSearch.sectionSearch' => 'SEARCH',
 			'cockpit.contentSearch.searchInFiles' => 'Search in files',
@@ -4490,6 +5251,13 @@ extension on Translations {
 			'cockpit.notifications.agentFinished' => 'Agent finished',
 			'cockpit.notifications.open' => 'Open',
 			'cockpit.notifications.agentNeedsAction' => 'Agent needs your input',
+			'cockpit.terminalLink.open' => 'Open',
+			'cockpit.terminalLink.revealFinder' => 'Reveal in Finder',
+			'cockpit.terminalLink.revealExplorer' => 'Show in Explorer',
+			'cockpit.terminalLink.revealFolder' => 'Open containing folder',
+			'cockpit.terminalLink.copyPath' => 'Copy path',
+			'cockpit.terminalLink.openLink' => 'Open link',
+			'cockpit.terminalLink.copyLink' => 'Copy link',
 			'cockpit.terminal.cwdFallbackWarning' => ({required Object requested, required Object path}) => 'Warning: the folder "${requested}" does not exist. This terminal opened in "${path}".',
 			'cockpit.terminal.workspaceEnvTracked' => ({required Object keys}) => 'Notice: .env.cockpit is tracked by git (it came with the repository). Injected: ${keys}',
 			'cockpit.remoteHost.addHost' => 'Add remote host',
@@ -4567,6 +5335,8 @@ extension on Translations {
 			'cockpit.gallery.workspaceEnv.description' => 'Variables injected into every terminal of this workspace. Put API tokens or logins here instead of pasting them into the agent\'s prompt. Kept out of git.',
 			'cockpit.gallery.panel.title' => 'Panel',
 			'cockpit.gallery.panel.description' => 'An HTML page with a bridge to the app: its buttons run Cockpit CLI and shell commands on this machine. A playground for quick dashboards.',
+			'cockpit.gallery.orchestration.title' => 'Agent Orchestration',
+			'cockpit.gallery.orchestration.description' => 'Manage terminal boxes and their connections in a portable worktree document.',
 			'cockpit.notebook.notes' => 'Notes',
 			'cockpit.notebook.newNote' => 'New note',
 			'cockpit.notebook.searchPlaceholder' => 'Search notes',
@@ -4686,11 +5456,36 @@ extension on Translations {
 			'cockpit.panelView.unavailable' => 'Panels need the embedded web view, which is not available on Linux yet.',
 			'cockpit.panelView.openInBrowser' => 'Open in browser',
 			'cockpit.panelView.openAsHtml' => 'Open as HTML',
+			'cockpit.cloneRepoDialog.menuItem' => 'Clone repository',
+			'cockpit.cloneRepoDialog.title' => 'Clone Git repository',
+			'cockpit.cloneRepoDialog.urlLabel' => 'Repository URL (SSH or HTTPS)',
+			'cockpit.cloneRepoDialog.urlPlaceholder' => 'git@github.com:org/repo.git',
+			'cockpit.cloneRepoDialog.paste' => 'Paste',
+			'cockpit.cloneRepoDialog.parentLabel' => 'Destination folder',
+			'cockpit.cloneRepoDialog.choose' => 'Choose…',
+			'cockpit.cloneRepoDialog.chooseParentDialogTitle' => 'Choose where to clone the repository',
+			'cockpit.cloneRepoDialog.folderLabel' => 'Folder name',
+			'cockpit.cloneRepoDialog.targetPreview' => ({required Object path}) => 'Clones into ${path}',
+			'cockpit.cloneRepoDialog.errUrl' => 'Paste an SSH (git@host:org/repo.git) or HTTPS Git URL.',
+			'cockpit.cloneRepoDialog.errParent' => 'Pick an existing destination folder.',
+			'cockpit.cloneRepoDialog.errFolder' => 'Folder name required, without / or \.',
+			'cockpit.cloneRepoDialog.errExists' => ({required Object path}) => '${path} already exists and is not empty.',
+			'cockpit.cloneRepoDialog.cloneAction' => 'Clone',
+			'cockpit.cloneRepoDialog.progressTitle' => ({required Object name}) => 'Cloning ${name}',
+			'cockpit.cloneRepoDialog.errFolderChars' => 'Windows does not allow < > : " | ? * in folder names.',
+			'cockpit.cloneRepoDialog.errFolderReserved' => ({required Object name}) => '"${name}" is a reserved name on Windows.',
+			'cockpit.cloneRepoDialog.errFolderTrailing' => 'On Windows a folder name cannot end with a dot or a space.',
+			'cockpit.cloneRepoDialog.hintGitMissing' => 'Git was not found. Install it and try again: on macOS run xcode-select --install (or brew install git); on Windows install Git for Windows from git-scm.com.',
+			'cockpit.cloneRepoDialog.hintXcodeTools' => 'macOS Command Line Tools are missing. Run xcode-select --install in Terminal, then try again.',
+			'cockpit.cloneRepoDialog.hintSshMissing' => 'SSH is not available for this URL. Use the HTTPS URL, or install OpenSSH (Git for Windows ships one).',
+			'cockpit.cloneRepoDialog.hintHostKey' => 'The server\'s SSH host key could not be verified or has changed. Check ~/.ssh/known_hosts before trying again.',
+			'cockpit.cloneRepoDialog.hintAuth' => 'Access denied or repository not found. For SSH, check your key with ssh -T git@github.com; for HTTPS, sign in with your Git credential manager (or gh auth login).',
 			'settings.language.title' => 'Language',
 			'settings.language.system' => 'System',
 			'settings.language.english' => 'English',
 			'settings.language.portugueseBr' => 'Português (BR)',
 			'settings.language.spanish' => 'Español',
+			'settings.language.simplifiedChinese' => '简体中文',
 			'settings.page.header.back' => 'Back',
 			'settings.page.header.title' => 'Settings',
 			'settings.page.nav.general' => 'General',
@@ -4708,6 +5503,11 @@ extension on Translations {
 			'settings.page.general.neovimChecking' => 'Looking for Neovim…',
 			'settings.page.general.neovimNotFound' => 'Neovim was not found in your shell PATH.',
 			'settings.page.general.neovimRefresh' => 'Check again',
+			'settings.page.general.wordWrapTitle' => 'Word wrap',
+			'settings.page.general.wordWrapDesc' => 'Wrap long lines at the pane width. Alt+Z (⌥Z on macOS) toggles it from the editor.',
+			'settings.page.general.wordWrap.byLanguage' => 'Markdown and text',
+			'settings.page.general.wordWrap.always' => 'All files',
+			'settings.page.general.wordWrap.off' => 'Off',
 			'settings.page.general.showCockpitTitle' => 'Show Cockpit terminal',
 			'settings.page.general.showCockpitDesc' => 'Keep a pathless, terminal-only workspace pinned at the top of the rail. Turning it off closes its terminals.',
 			'settings.page.general.launchAtStartupTitle' => 'Launch at login',
@@ -4757,6 +5557,9 @@ extension on Translations {
 			'settings.page.terminal.shellTitle' => 'Shell',
 			'settings.page.terminal.shellDesc' => 'Which shell new terminal tabs open. The arrow next to + still opens any other one, just for that tab.',
 			'settings.page.terminal.noWslMessage' => 'No WSL distros found. Install one (wsl.exe --install) and restart Cockpit to see it listed here.',
+			'settings.page.terminal.sectionBehavior' => 'Behavior',
+			'settings.page.terminal.closeOnExitTitle' => 'Close tab when the shell exits',
+			'settings.page.terminal.closeOnExitDesc' => 'When a shell ends on its own (exit, Ctrl-D), close its tab instead of leaving a dead terminal.',
 			'settings.page.appearance.sectionTheme' => 'Theme',
 			'settings.page.appearance.themeTitle' => 'Theme',
 			'settings.page.appearance.themeDesc' => 'App colors, code highlighting and terminal palette.',
@@ -4868,6 +5671,8 @@ extension on Translations {
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => 'Model "${model}" is no longer available for ${harness}. Using the CLI default — pick another model in Settings if needed.',
 			'settings.page.automations.recommendedSuffix' => 'Recommended',
 			'settings.remoteHosts.title' => 'Remote hosts',
+			_ => null,
+		} ?? switch (path) {
 			'settings.remoteHosts.description' => 'Machines you reach over SSH. Adding a host here is the same as adding one from the workspace "+" menu.',
 			'settings.remoteHosts.empty' => 'No remote hosts yet.',
 			'settings.remoteHosts.add' => 'Add host',
@@ -4925,6 +5730,49 @@ extension on Translations {
 			'fileOperation.error.nameHasSlash' => 'Name cannot contain “/”.',
 			'fileOperation.error.invalidName' => 'Invalid name.',
 			'fileOperation.error.remoteDropUnsupported' => 'Dropping files into a remote workspace is not supported yet.',
+			'graphSubagent.badge' => 'TEMPORARY SUBAGENT',
+			'graphSubagent.nameFallback' => 'Subagent',
+			'graphSubagent.active' => '● running',
+			'graphSubagent.disconnected' => '◌ host disconnected',
+			'graphSubagent.tooltip' => ({required Object type, required Object id, required Object harness, required Object tab, required Object time}) => 'Temporary subagent: ${type}\nID: ${id}\nTool: ${harness}\nControlled by tab ${tab}\nStarted: ${time}\nTokens/context: unavailable from this hook\nSource: SubagentStart hook',
+			'graphView.legend' => 'LEGEND',
+			'graphView.working' => 'Working',
+			'graphView.waiting' => 'Waiting',
+			'graphView.idle' => 'Idle',
+			'graphView.starting' => 'Starting',
+			'graphView.ended' => 'Ended',
+			'graphView.disconnected' => 'Host disconnected',
+			'graphView.unknown' => 'Unknown',
+			'graphView.planned' => 'Planned link',
+			'graphView.observed' => 'Observed exchange',
+			'graphView.temporary' => 'Temporary subagent',
+			'graphView.unresolvedPeer' => 'Claude recipient',
+			'graphView.unresolvedPeerHint' => 'Tab not identified yet',
+			'graphView.unresolvedPeerTooltip' => ({required Object address}) => 'Message observed for ${address}. Cockpit has not identified a matching tab, so no terminal connection was assumed.',
+			'graphView.noRole' => 'No role defined',
+			'graphView.terminal' => 'Terminal',
+			'graphView.defaultModel' => 'Default model',
+			'graphView.context' => ({required Object percent}) => 'Context ${percent}%',
+			'graphView.contextUnavailable' => 'Context unavailable',
+			'graphView.compactHint' => 'Compaction suggested',
+			'graphView.handoffHint' => 'Prepare a handoff',
+			'graphView.connections' => 'Connections',
+			'graphView.noConnections' => 'No planned connections',
+			'graphView.openTerminal' => 'Open terminal',
+			'graphView.controlledBy' => 'Controlled by the parent terminal',
+			'graphView.tokens' => ({required Object count}) => 'Tokens: ${count}',
+			'graphView.metrics' => 'METRICS',
+			'graphView.source' => ({required Object value}) => 'Source: ${value}',
+			'graphView.updated' => ({required Object value}) => 'Updated: ${value}',
+			'graphView.tooltipSession' => 'SESSION',
+			'graphView.tooltipContext' => 'CONTEXT AND TOKENS',
+			'graphView.tooltipMachine' => 'MACHINE',
+			'graphView.tooltipIdentity' => ({required Object tool, required Object model, required Object status}) => '${tool} · ${model} · ${status}',
+			'graphView.tooltipUsage' => ({required Object used, required Object window}) => '${used} / ${window} context tokens',
+			'graphView.tooltipCpu' => ({required Object value}) => 'CPU ${value}%',
+			'graphView.tooltipRam' => ({required Object value}) => 'RAM ${value} MiB',
+			'graphView.tooltipSourceUpdated' => ({required Object source, required Object time}) => '${source} · ${time}',
+			'graphView.tooltipReason' => ({required Object reason}) => 'Unavailable: ${reason}',
 			'theme.error.io' => 'Could not read or write the theme file.',
 			'theme.error.ioDetail' => ({required Object detail}) => 'Could not read or write the theme file: ${detail}',
 			'theme.error.malformedJson' => ({required Object detail}) => 'This file is not valid JSON: ${detail}',
@@ -4935,6 +5783,99 @@ extension on Translations {
 			'theme.error.badColor' => ({required Object value, required Object field}) => '"${value}" at "${field}" is not a color. Use #RGB, #RRGGBB or #RRGGBBAA.',
 			'theme.error.unknownBase' => ({required Object value}) => 'Unknown base theme "${value}" in "extends".',
 			'theme.error.noVariants' => 'The theme declares no variant. Add "dark", "light" or both under "variants".',
+			'workspaceView.terminals' => 'Terminals',
+			'workspaceView.boxes' => 'List',
+			'workspaceView.graph' => 'Graph',
+			'workspaceView.newTerminal' => 'New terminal',
+			'workspaceView.configure' => 'Configure terminal',
+			'workspaceView.closeInspector' => 'Close inspector',
+			'workspaceView.search' => 'Search name or function',
+			'workspaceView.allStates' => 'All states',
+			'workspaceView.name' => 'Terminal',
+			'workspaceView.state' => 'State',
+			'workspaceView.tool' => 'Tool',
+			'workspaceView.role' => 'Function',
+			'workspaceView.context' => 'Context',
+			'workspaceView.optionalRole' => 'Function (optional)',
+			'workspaceView.model' => 'Model (empty = default)',
+			'workspaceView.noTool' => 'None',
+			'workspaceView.shell' => 'Shell',
+			'workspaceView.working' => 'Working',
+			'workspaceView.waiting' => 'Waiting',
+			'workspaceView.idle' => 'Idle',
+			'workspaceView.closed' => 'Closed',
+			'workspaceView.disconnected' => 'Disconnected',
+			'workspaceView.unavailable' => 'Unavailable',
+			'workspaceView.noRole' => 'Add a function',
+			'workspaceView.noBoxes' => 'No terminals yet',
+			'workspaceView.noMatches' => 'No terminals match your search',
+			'workspaceView.selectBox' => 'Select a box to preview its terminal',
+			'workspaceView.noSession' => 'This terminal has no session',
+			'workspaceView.startShell' => 'Start terminal',
+			'workspaceView.openTerminal' => 'Open in Terminals',
+			'workspaceView.save' => 'Save',
+			'workspaceView.saved' => 'Configuration saved',
+			'workspaceView.startCli' => 'Start CLI',
+			'workspaceView.compact' => 'Compact context',
+			'workspaceView.handoff' => 'Prepare handoff',
+			'workspaceView.handoffTitle' => 'Handoff summary',
+			'workspaceView.handoffHelp' => 'Describe the current state and next steps. The summary will be copied for the new session.',
+			'workspaceView.handoffReady' => 'New session ready. Paste the copied summary when the tool is ready.',
+			'workspaceView.connections' => 'Connections',
+			'workspaceView.noConnections' => 'No connections',
+			'workspaceView.cancel' => 'Cancel',
+			'workspaceView.error' => 'Unable to update box',
+			'workspaceView.planned' => 'Planned connection',
+			'workspaceView.observed' => 'Observed activity',
+			'workspaceView.temporary' => 'Temporary subagent',
+			'workspaceView.linkBoxes' => 'Connect terminals',
+			'workspaceView.selectEndpoints' => 'Select source and target',
+			'workspaceView.zoomFit' => 'Reset zoom',
+			'workspaceView.session' => 'Session',
+			'workspaceView.configuration' => 'Configuration',
+			'workspaceView.nameRequired' => 'Enter a terminal name',
+			'workspaceView.removeLink' => 'Remove connection',
+			'workspaceView.handoffSummary' => 'Summary',
+			'workspaceView.copyRole' => 'Copy function',
+			'workspaceView.showInspector' => 'Show inspector',
+			'workspaceView.addConnection' => 'Connect to another terminal',
+			'workspaceView.actions' => 'Actions',
+			'workspaceView.closeTerminal' => 'Hide terminal',
+			'workspaceView.legend' => 'Legend',
+			'workspaceView.portableHint' => 'Saved in the .orc file. Session actions live in the terminal menu.',
+			'terminalAttachment.importing' => ({required Object completed, required Object total}) => 'Copying attachments: ${completed}/${total}',
+			'terminalAttachment.nativeImage' => 'Image paste requested from the agent.',
+			'terminalAttachment.referenced' => 'Local references inserted.',
+			'terminalAttachment.remoteUnavailable' => 'Files and images are not supported in remote terminals yet. Paste text or transfer the file to the host.',
+			'terminalAttachment.failed' => ({required Object detail}) => 'Some attachments could not be inserted: ${detail}',
+			'orchestration.newTerminal' => 'New terminal',
+			'orchestration.reload' => 'Reload',
+			'orchestration.savePending' => 'Unsaved changes',
+			'orchestration.removed' => 'A definition was removed from the file. Close its terminal?',
+			'orchestration.closeTerminal' => 'Close terminal',
+			'orchestration.restoreDefinition' => 'Keep terminal and restore definition',
+			'orchestration.directory' => 'Directory relative to worktree',
+			'orchestration.openTerminal' => 'Go to terminal',
+			'orchestration.importTitle' => 'Import existing configuration?',
+			'orchestration.importHelp' => 'Existing box configuration was found. Include its roles, tools, order, positions and connections in the new document? Current terminals are included either way.',
+			'orchestration.createWithoutImport' => 'Create without importing',
+			'orchestration.importLegacy' => 'Import configuration',
+			'orchestration.noCli' => 'No CLI detected',
+			'orchestration.connectedCli' => 'Connected CLI',
+			'orchestration.needsInput' => 'Needs your input',
+			'orchestration.newActivity' => 'New result',
+			'orchestration.roleMissing' => 'No role defined. Ask the connected agent for a suggestion.',
+			'orchestration.askRole' => 'Ask agent for role',
+			'orchestration.askingRole' => 'Waiting for agent…',
+			'orchestration.roleSuggestion' => 'Suggested role — review before saving',
+			'orchestration.useSuggestion' => 'Use suggestion',
+			'orchestration.discardSuggestion' => 'Discard',
+			'orchestration.roleNoAgent' => 'No CLI detected in this terminal.',
+			'orchestration.roleBusy' => 'Wait until the agent is idle before asking.',
+			'orchestration.roleChanged' => 'The terminal or document changed. Ask again.',
+			'orchestration.roleTimeout' => 'The agent did not return a suggestion in time. You can try again or fill the role manually.',
+			'orchestration.roleInvalid' => 'The agent returned an invalid role suggestion.',
+			'orchestration.noBoxSelected' => 'Select a terminal in the list or graph to work in it.',
 			_ => null,
 		};
 	}

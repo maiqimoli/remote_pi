@@ -7,11 +7,24 @@ import 'package:meta/meta.dart';
 import 'package:cockpit_core/cockpit_core.dart';
 import 'package:cockpit_protocol/cockpit_protocol.dart';
 
+import 'host_process_metrics.dart';
 import 'pty_output_coalescer.dart';
 
 class _RpcUnknown implements Exception {
   const _RpcUnknown(this.method);
   final String method;
+}
+
+class _RpcSessionNotFound implements Exception {
+  const _RpcSessionNotFound();
+}
+
+/// Falha tipada de um RPC sem exceção de domínio própria (`proc.run`):
+/// vira `RpcResponse{ok:false, code, detail}` como as demais.
+class RemoteRpcFailure implements Exception {
+  const RemoteRpcFailure(this.code, [this.detail]);
+  final String code;
+  final String? detail;
 }
 
 /// Servidor do protocolo Cockpit Remote sobre socket local (UDS).
@@ -191,7 +204,11 @@ class RemoteServer {
     // O comando vai para o cliente DONO da aba. Dois clientes no mesmo host
     // (desktop e iPad) compartilham este servidor, e responder pelo último que
     // conectou fazia o comando de um agente cair no outro dispositivo.
-    final tabId = (request['tabId'] ?? '').toString();
+    final caller = request['callerTabId'];
+    if (caller != null && (caller is! String || caller.isEmpty)) {
+      return <String, Object?>{'ok': false, 'error': 'invalid callerTabId'};
+    }
+    final tabId = (caller ?? request['tabId'] ?? '').toString();
     _Connection? connection;
     if (tabId.isNotEmpty) {
       for (final c in _connections) {
@@ -205,7 +222,8 @@ class RemoteServer {
     // veio de fora de uma aba). Com um cliente só, ele é a resposta óbvia;
     // com vários, chutar erraria de dispositivo — melhor dizer o que houve.
     if (connection == null) {
-      if (_connections.length > 1) {
+      // A known origin cannot be rerouted to a different client's selection.
+      if (caller != null || _connections.length > 1) {
         return <String, Object?>{
           'ok': false,
           'error': tabId.isEmpty
@@ -689,6 +707,70 @@ class _Connection {
     }
   }
 
+  /// `proc.run`: roda UMA linha de shell neste host e devolve
+  /// `{code, stdout, stderr, timedOut}` (mesmo mapa do `exec` local do app).
+  /// É o `cockpit exec` de um terminal remoto e o `await cockpit("exec …")`
+  /// de um `.panel` em workspace remoto: antes, o app executava no cliente,
+  /// com o cwd do host, e falhava. Shell de login (`-lc`) pelo mesmo motivo
+  /// das PTYs: o PATH do perfil do usuário vale. Env leva a CLI `cockpit` e o
+  /// socket de status, então o comando pode chamar `cockpit` de volta.
+  Future<Map<String, Object?>> _procRun(Map<String, Object?> p) async {
+    final command = (p['command'] ?? '').toString();
+    if (command.trim().isEmpty) {
+      throw const RemoteRpcFailure('bad_request', 'missing command');
+    }
+    final cwd = (p['cwd'] ?? '').toString();
+    if (cwd.isNotEmpty && !await Directory(cwd).exists()) {
+      throw RemoteRpcFailure('cwd_not_found', cwd);
+    }
+    final timeoutRaw = p['timeout'];
+    final seconds = (timeoutRaw is num ? timeoutRaw.toInt() : 60).clamp(1, 600);
+    final env = <String, String>{..._statusEnv, ..._cliPathEnv(null)};
+    final shell = Platform.environment['SHELL'] ?? '/bin/sh';
+    final Process proc;
+    try {
+      proc = await Process.start(
+        shell,
+        <String>['-lc', command],
+        workingDirectory: cwd.isEmpty ? null : cwd,
+        environment: env,
+        includeParentEnvironment: true,
+      );
+    } on ProcessException catch (e) {
+      return <String, Object?>{
+        'code': 127,
+        'stdout': '',
+        'stderr': 'cockpit-server: spawn failed: ${e.message}',
+        'timedOut': false,
+      };
+    }
+    final out = StringBuffer();
+    final err = StringBuffer();
+    final drained = Future.wait<void>([
+      proc.stdout.transform(utf8.decoder).forEach(out.write),
+      proc.stderr.transform(utf8.decoder).forEach(err.write),
+    ]);
+    var timedOut = false;
+    final code = await proc.exitCode.timeout(
+      Duration(seconds: seconds),
+      onTimeout: () {
+        timedOut = true;
+        proc.kill(ProcessSignal.sigkill);
+        return 124;
+      },
+    );
+    await drained.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => const <void>[],
+    );
+    return <String, Object?>{
+      'code': code,
+      'stdout': out.toString(),
+      'stderr': err.toString(),
+      'timedOut': timedOut,
+    };
+  }
+
   /// Prefixa a pasta da CLI `cockpit` deste host no PATH da PTY, para que
   /// `cockpit …` resolva num terminal remoto como resolve num local. Sem a CLI
   /// instalada, devolve vazio (e o comando segue "not found", como hoje).
@@ -731,6 +813,16 @@ class _Connection {
             ),
           ),
         },
+        'fs.create' => () async {
+          final files = _files;
+          if (files is! ExclusiveFileCreator) throw _RpcUnknown(req.method);
+          return {
+            'created': await (files as ExclusiveFileCreator).createNew(
+              p['path'] as String,
+              base64Decode(p['b64'] as String),
+            ),
+          };
+        }(),
         'fs.write' => () async {
           await _files.write(
             p['path'] as String,
@@ -739,6 +831,15 @@ class _Connection {
           return null;
         }(),
         'fs.home' => {'home': await _files.home()},
+        'process.metrics' => () async {
+          final id = p['session'] as String;
+          final sessions = await _terminals.sessions();
+          final matches = sessions.where((session) => session.id == id);
+          if (matches.isEmpty || matches.first.exitCode != null) {
+            throw const _RpcSessionNotFound();
+          }
+          return readHostProcessMetrics(matches.first.pid);
+        }(),
         'git.status' => (await _git.status(p['repo'] as String)).toJson(),
         'git.diff' => {
           'diff': await _git.diff(
@@ -769,6 +870,7 @@ class _Connection {
           p['repo'] as String,
           (p['args'] as List).cast<String>(),
         )).toJson(),
+        'proc.run' => await _procRun(p),
         'db.query' => _db.query(
           await _conn(p),
           p['sql'] as String,
@@ -866,6 +968,10 @@ class _Connection {
           detail: e.detail,
         ),
       );
+    } on RemoteRpcFailure catch (e) {
+      _send(
+        RpcResponse(rid: req.rid, ok: false, code: e.code, detail: e.detail),
+      );
     } on _RpcUnknown catch (e) {
       _send(
         RpcResponse(
@@ -875,6 +981,8 @@ class _Connection {
           detail: e.method,
         ),
       );
+    } on _RpcSessionNotFound {
+      _send(RpcResponse(rid: req.rid, ok: false, code: 'session_not_found'));
     } catch (e) {
       _send(
         RpcResponse(rid: req.rid, ok: false, code: 'internal', detail: '$e'),
@@ -989,6 +1097,27 @@ class TurnStatusReceiver {
       return;
     }
     final paneId = json['paneId'];
+    if (json['type'] == 'metric') {
+      final tokens = json['ct'], window = json['cw'];
+      if (paneId is! String ||
+          paneId.isEmpty ||
+          tokens is! int ||
+          tokens < 0 ||
+          window is! int ||
+          window <= 0)
+        return;
+      onStatus(
+        TurnStatus(
+          paneId: paneId,
+          status: 'metric',
+          harness: 'claude',
+          sid: json['sid'] is String ? json['sid'] as String : null,
+          contextTokens: tokens,
+          contextWindow: window,
+        ),
+      );
+      return;
+    }
     final status = json['st'];
     if (paneId is! String || status is! String) return;
     onStatus(
@@ -999,6 +1128,11 @@ class TurnStatusReceiver {
         sid: json['sid'] as String?,
         transcriptPath: json['tx'] as String?,
         harness: json['hn'] as String?,
+        subagentId: json['aid'] as String?,
+        subagentType: json['at'] as String?,
+        eventEpochMs: json['ts'] as int?,
+        graphRecipient: json['gm'] is String ? json['gm'] as String : null,
+        graphSelfName: json['gi'] is String ? json['gi'] as String : null,
       ),
     );
   }

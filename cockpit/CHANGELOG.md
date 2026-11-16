@@ -24,6 +24,244 @@ As versões seguem o `version:` do `pubspec.yaml` (SSOT). O campo `notes` do
     linhas não-vazias — o começo da seção deve fazer sentido sozinho.
 -->
 
+## [2.1.25] - 2026-11-11
+
+### Fixed
+- The notification chime no longer keeps the audio output open after it finishes. On macOS this left a CoreAudio IO thread running and `coreaudiod` busy while Cockpit was idle; the chime player and the Settings sound preview now stop as soon as the sound completes (#314, #315).
+
+### Changed
+- Shell commands run by `.panel` pages and `cockpit exec` now record correlated spawn, first-output and completion metrics with an operation id and an invocation sequence. The slow-spawn warning names the operation; commands, arguments, cwd and environment stay out of the diagnostics (#317).
+
+## [2.1.24] - 2026-11-09
+
+### Changed
+- Agent Orchestration (`.orc`) redesigned: no toolbar; the footer shows the file path, the selected terminal, the graph legend, reload and the List | Graph switch. The terminal appears only while a definition is selected, centered with a maximum width on wide screens, and hides with Esc, its close button or a click on the background. Internal tabs are gone: the list and the graph are the navigation
+- `.orc` configuration opens as a centered dialog with the portable fields only (name, function, tool, model, directory, connections); session actions (start shell or CLI, compact, handoff, copy function, close) moved to the terminal header menu. "Box" is now called "Terminal"
+- Fonts used by the app are bundled; the app no longer downloads them at startup, so offline machines render the intended typefaces (#61)
+- Linux RPM package is named `remote-pi-cockpit`, matching the deb (#198)
+
+### Added
+- HTTP Client: expanded request editor and workflow (#304)
+- Cut the whole line with Cmd/Ctrl+X when nothing is selected (#285)
+
+### Fixed
+- Pasting attachments into a terminal: the confirmation notice now disappears after a few seconds instead of staying forever
+- Pasting a URL into a terminal is no longer treated as a file path (macOS pasteboard returned the URL as a path, which failed to import)
+- Files open in the workspace that contains them (#307)
+- The native image paste notice is hidden (#275)
+- Pane tools (browser, split, close) no longer sit against the "+" button on macOS and Linux
+
+## [2.1.23] - 2026-10-31
+
+### Added
+- Clone a Git repository from the workspace "+" menu: paste an SSH or HTTPS URL (prefilled from the clipboard), pick the destination folder and name, watch the clone in the git dialog and register the folder as a workspace on success (#277)
+- Credential prompts never hang the clone: the GUI runs git without terminal prompts and, unless you configured your own SSH command, with non-interactive SSH that accepts a new host key on first contact; known failures show a hint (git or Xcode tools missing, ssh missing, host key, authentication)
+- Git for Windows is found in Program Files and in the per-user install even when it is not on PATH
+
+## [2.1.22] - 2026-10-28
+
+### Added
+- Agent Orchestration app in the Gallery: an `.orc` document with Boxes and Graph views over its own terminal multiplexer, portable between worktrees, with a shared inspector, planned connections, observed traffic and temporary subagents (#272)
+- Paste and drop attachments into terminals: files, folders and clipboard images are handed to Claude, Codex, Pi and Copilot, with Windows clipboard support and WSL path conversion (#268)
+- `cockpit hook statusline` reports Claude Code context usage to the app when no custom status line is configured
+
+### Changed
+- anaki database drivers updated (sqlite 0.1.7, postgres 0.1.10, mysql 0.1.11, mssql 0.1.8, redis 0.1.6, mongodb 0.1.9) in the app and in cockpit-server
+- Telemetry writes SQLite rows in batches
+
+### Fixed
+- macOS Intel builds no longer fail when bundling native assets (dylib header padding)
+- Moving a terminal between docks keeps its native view mounted instead of freezing the window
+- Neovim settings check no longer notifies after the settings page is closed
+
+## [2.1.21] - 2026-10-26
+
+### Added
+- File > New File (Cmd+N / Ctrl+N) opens an untitled text buffer, like VS Code.
+  The first save asks for a name and creates the file in the workspace root;
+  the editor then follows the chosen extension (highlighting and LSP).
+
+### Fixed
+- Kanban boards with more columns than the window width can now be scrolled
+  horizontally: the board shows a horizontal scrollbar and the mouse wheel
+  moves it sideways once the column under the cursor has nothing left to scroll.
+- Windows: document windows (markdown, panel, kanban) no longer share plugin
+  registrations with the main window.
+- App telemetry now keeps the exception text in warnings, so spawn failures
+  arrive with their cause and errno.
+
+## [2.1.20] - 2026-10-25
+
+### Changed
+- Terminal engine (flterm/libghostty) updated: compression scheduling no longer
+  busy-spins, IME geometry is pushed to the system only while a composition is
+  active (lower CPU while typing), and Ctrl+Tab / Ctrl+Shift+Tab are no longer
+  sent to the shell, leaving them free for app shortcuts.
+
+## [2.1.19] - 2026-10-25
+
+### Added
+- New Cockpit brand: a pi built from three split panes, with the Remote Pi
+  blue dot as the status indicator. New app icon on macOS, Windows, Linux,
+  iOS and Android, plus the in-app logo. Sources live in
+  `assets/branding/` (SVG, PNG and a README with the grid and colors).
+- Soft wrap in the file editor (View > Toggle Word Wrap, Alt+Z / Option+Z).
+  On by default for Markdown and plain text; code files keep the current
+  layout. A Settings > General > Word wrap selector picks between
+  "Markdown and text", "All files" and "Off".
+- Simplified Chinese (zh) locale, available in Settings > Language.
+  Maintained on a best-effort basis: strings that are not translated yet
+  fall back to English.
+
+### Fixed
+- macOS app icon now ships in Apple's icon grid shape, so Cockpit no
+  longer shows in the Dock as a larger full-bleed square.
+- Windows: the app could look frozen while agents kept running. Closed
+  popovers left an invisible modal barrier mounted when animation ticks
+  stopped (minimized or offstage window), swallowing clicks on project
+  and terminal tabs. The barrier is now removed on a deadline independent
+  of animation frames.
+
+## [2.1.18] - 2026-10-19
+
+**Hover finally works inside web views, plus find-in-terminal.** Previews,
+`.panel` dashboards and the built-in browser now react to the mouse like a
+normal page: `:hover` styles, link cursors and tooltips follow the pointer.
+
+### Added
+
+- **Find in terminal** (⌘F on macOS, Ctrl+F elsewhere): a floating bar over
+  the terminal buffer with match highlighting, "N of M" counter, Enter and
+  Shift+Enter to step, Esc to close. Works on both the Ghostty and the xterm
+  engine.
+- **Go to File in the menu** (⌘P): also works while the focus is inside a
+  markdown or HTML preview.
+
+### Fixed
+
+- **Hover in web views (macOS)**: the native drop target used for Finder
+  drag-and-drop covered the whole window and stole the pointer from embedded
+  web views, so pages never saw mouse movement. It is now transparent to the
+  pointer unless a drag is in progress.
+- **Hover in web views (Windows)**: the WebView2 host now sends mouse leave
+  events and batches cursor moves per frame, so hover state and the cursor
+  reset when the pointer leaves the page.
+- **Markdown preview** fills the pane width instead of a centered 860px
+  column; long paths and URLs inside table cells wrap instead of forcing a
+  horizontal scroll.
+- **Linux**: new workspaces could get a broken path when the folder picker
+  output carried a Mesa `DRI_PRIME` warning.
+- **Linux**: the bundled `cockpit-server` could fail to start after the Dart
+  3.14 toolchain change (AOT snapshot resolved by executable name).
+
+### Changed
+
+- Built with Flutter 3.50 (beta channel, Dart 3.14); Android now builds with
+  AGP 9.3 and Gradle 9.5.
+
+## [2.1.15] - 2026-10-11
+
+**Four agent skills instead of one, installed on every machine (including
+remote hosts), and a design kit for `.panel` dashboards.** Pair with
+cockpit-server 2.1.15 so hosts get the skills too.
+
+### Added
+
+- **Skills split by purpose**: `cockpit-cli` (tabs, tasks, exec),
+  `cockpit-db` (SQL, Redis, Mongo, connections), `cockpit-telemetry` (the
+  error store) and `cockpit-design` (files the human reads: `.panel`, `.html`,
+  `.kanban`, `.notebook`, `.ckp`, `.http`, `.dbq`). Each is short, with
+  references read on demand, so the right one triggers for the right task.
+- **Skills everywhere**: `cockpit install-skill` installs all four into every
+  harness found on the machine (Claude Code, Codex, Pi), keeps a manifest per
+  skill (updates and removals are exact, your own files are left alone), and
+  the remote `cockpit-server` installs them on the host at boot.
+- **`cockpit panel new --template dashboard|list-detail|form <file>`**:
+  scaffolds a working `.panel` from a bundled template and opens it.
+- **`cockpit panel screenshot [<tab|file>] [--out x.png]`**: a PNG of an open
+  `.panel`, so an agent can look at what it built and iterate.
+- **`cockpit.css` page anatomy**: `.page`, `.toolbar`, `.kpis`, `.split`,
+  `.empty`, `.skeleton`, `.status-dot`, `.kv`, responsive in narrow panes.
+  The Gallery's "panel" template is now a real dashboard.
+
+## [2.1.14] - 2026-10-10
+
+**Copying from Linux terminals works, and remote `.panel` buttons reach the
+host.** No server update needed: cockpit-server 2.1.13 stays compatible.
+
+### Fixed
+
+- **Copy from programs in the terminal (OSC 52)**: tmux, neovim, `yank` and
+  Claude Code copy through the terminal when there is no `pbcopy`, which is
+  every Linux, local or remote. The Ghostty engine supported it but the app
+  never handled the request, so nothing reached the clipboard. Writes to the
+  system clipboard are now honored (text only, `standard` destination);
+  clipboard reads by terminal content stay disabled.
+- **Remote `.panel` `exec`**: the bridge launched the CLI with the panel's
+  folder as working directory, a host path that does not exist on this
+  machine, so the call failed before reaching the host. Remote panels now run
+  `exec` with `--cwd <host folder>` through the host as intended in 2.1.13.
+
+## [2.1.13] - 2026-10-09
+
+**Remote workspaces: `cockpit exec` and `.panel` buttons now run on the
+host.** Requires cockpit-server 2.1.13 on the host (same version as the app).
+
+### Fixed
+
+- **`exec` from a remote terminal or a remote `.panel`** used to run on the
+  Cockpit machine with the host's working directory, which does not exist
+  there, so every call failed or returned nothing. It now runs on the host
+  through the new `proc.run` RPC: login shell, host cwd, timeout, and the
+  `cockpit` CLI available to the command. An old server answers with a
+  message explaining how to update.
+- **Remote `.panel` showed the previous file**: when the preview tab was
+  reused, the panel rendered the previous file's text as HTML and ignored the
+  real content when it arrived. The tab now shows a spinner while loading and
+  applies a late reload.
+- **cockpit-server installer left a dead Claude hook**: the smoke test ran
+  the server from the staging folder and registered the hook with that path,
+  which disappears after the swap ("Stop hook error" in Claude Code). The
+  smoke test no longer registers hooks, and the installer removes stale
+  staging entries from `~/.claude/settings.json`.
+- **Narrow panes hid the `+` button**: the new-tab control and the profile
+  picker sit outside the scrollable tab strip, and the `+` responds on
+  mouse-down like tab selection (#232, moregola).
+
+## [2.1.12] - 2026-10-06
+
+**Comment toggling in the editor, a link menu in the terminal, ⌘T for a new
+terminal, and an opt-in to close a tab when its shell exits.**
+
+### Added
+
+- **Comment and uncomment** in the code editor, VS Code style: `⌘/` toggles,
+  `⌘K ⌘C` comments, `⌘K ⌘U` uncomments (`Ctrl` on Windows and Linux). The
+  token follows the file type (`//`, `#`, `--` for SQL in `.dbq` and HTML
+  comments for Markdown and HTML); unknown languages are left untouched.
+- **Terminal link menu**: right-click a path or URL in a terminal to Open,
+  Reveal in Finder/Explorer or Copy. ⌘-click still opens directly; a text file
+  opens in Cockpit's viewer, a binary (dmg, image, PDF) in the OS default app,
+  a URL in the browser. Works in both terminal engines (#234, cfbraun).
+- **⌘T / Ctrl+T** opens a new terminal tab in the active workspace, from
+  File → New Terminal (#233, cfbraun).
+- **Close tab when the shell exits** (Settings → Terminal → Behavior, off by
+  default): `exit` or Ctrl-D closes the tab instead of leaving a dead
+  terminal (#235, cfbraun).
+
+### Fixed
+
+- **Markdown preview tables** had centered header cells; cells are now
+  left-aligned by default, and explicit column alignment still applies.
+
+### Changed
+
+- Terminal engine (flterm) refreshed to tag `cockpit-pin-flterm-upstream-2026-10d`
+  with the link hooks above.
+- README explains how to inspect the installed app's own telemetry
+  (Developer mode → Telemetry → Cockpit) and what it costs in disk, memory
+  and CPU.
+
 ## [2.1.11] - 2026-10-03
 
 **Terminals in hidden tabs no longer cost frames, and the Windows app no

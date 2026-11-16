@@ -13,26 +13,26 @@ packages:
     dependency: "direct main"
     description:
       name: anaki_mongodb
-      sha256: "36921adcb3df189c4279d45ca54e74c058ff0de2660a6735d4a6db5b739d1171"
+      sha256: "75c000d311734b80ba718ffbb90c1ce23de9dd008f60c2c385a252a42f843903"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.8"
+    version: "0.1.9"
   anaki_mssql:
     dependency: "direct main"
     description:
       name: anaki_mssql
-      sha256: b0ba134072359a5fef2760eba6719dc4fac2e99d978cd2cb3e5f290e79dcda4b
+      sha256: ab9c8962251cc17a5695831a2938b8a98770f63fbc27889611c31c33efd418ac
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.7"
+    version: "0.1.8"
   anaki_mysql:
     dependency: "direct main"
     description:
       name: anaki_mysql
-      sha256: "9be22d2201180f9d5ef09b889fe7499664e5b5a6dbd5b6dd9f5112f268c29159"
+      sha256: "08136b6c22c02f43a1782852e2cf6688afd5eea104bd9558e38c66c3f6bba105"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.10"
+    version: "0.1.11"
   anaki_orm:
     dependency: "direct main"
     description:
@@ -45,26 +45,26 @@ packages:
     dependency: "direct main"
     description:
       name: anaki_postgres
-      sha256: b9cbf7308d794be0347aa0e980686e6c0525815c5edba57977a444737906fce6
+      sha256: fb185a73b146b793613ccd0082a6517735ff74150420b3994411154625fc8e1b
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.9"
+    version: "0.1.10"
   anaki_redis:
     dependency: "direct main"
     description:
       name: anaki_redis
-      sha256: "7175e514a6ec262085527645ad8702b6a9df551752d414568e4de818839f3aef"
+      sha256: dedd80e99001da035f018d1e146244273062f81f3365a1263efda593ca71bed4
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.5"
+    version: "0.1.6"
   anaki_sqlite:
     dependency: "direct main"
     description:
       name: anaki_sqlite
-      sha256: c9c1e2b15e085102935f071275c379c14556a40a7b85ad5c87672a5f0396fbe5
+      sha256: "9fcf9d53123b74ae598ff7bd12042f2c596b9229b9fe803c3a3f3a9452ed862c"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.6"
+    version: "0.1.7"
   analyzer:
     dependency: transitive
     description:
@@ -359,11 +359,10 @@ packages:
   desktop_drop:
     dependency: "direct main"
     description:
-      name: desktop_drop
-      sha256: "03abf1c0443afdd1d65cf8fa589a2f01c67a11da56bbb06f6ea1de79d5628e94"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.0"
+      path: "plugins/desktop_drop"
+      relative: true
+    source: path
+    version: "0.5.0+cockpit.1"
   desktop_multi_window:
     dependency: "direct main"
     description:
@@ -432,8 +431,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/flterm"
-      ref: cockpit-pin-flterm-upstream-2026-10c
-      resolved-ref: b41f11821467a5c6c9830845ef3034b6281b880e
+      ref: cockpit-pin-flterm-upstream-2026-10e
+      resolved-ref: d63161d85d8a070bf206084d89be7b0134c967fb
       url: "https://github.com/jacobaraujo7/libghostty.git"
     source: git
     version: "0.0.5"
@@ -499,12 +498,13 @@ packages:
     source: hosted
     version: "1.1.2"
   flutter_inappwebview_windows:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: flutter_inappwebview_windows
-      sha256: "8b4d3a46078a2cdc636c4a3d10d10f2a16882f6be607962dbfff8874d1642055"
-      url: "https://pub.dev"
-    source: hosted
+      path: flutter_inappwebview_windows
+      ref: cockpit-windows-hover-1
+      resolved-ref: b1ea7adc628a0625ab4964d1eb26ff48ea941b40
+      url: "https://github.com/jacobaraujo7/flutter_inappwebview.git"
+    source: git
     version: "0.6.0"
   flutter_launcher_icons:
     dependency: "direct dev"
@@ -837,8 +837,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/libghostty"
-      ref: cockpit-pin-flterm-upstream-2026-10c
-      resolved-ref: b41f11821467a5c6c9830845ef3034b6281b880e
+      ref: cockpit-pin-flterm-upstream-2026-10e
+      resolved-ref: d63161d85d8a070bf206084d89be7b0134c967fb
       url: "https://github.com/jacobaraujo7/libghostty.git"
     source: git
     version: "0.0.12"
@@ -1171,6 +1171,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.1"
+  quickjs_engine:
+    dependency: "direct main"
+    description:
+      name: quickjs_engine
+      sha256: "76fd249a53e5505111596231d4667c464bb8f19d029dde53f5d13f37b6a6bffb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.7"
   quiver:
     dependency: "direct main"
     description:
@@ -1360,6 +1368,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  sync_http:
+    dependency: transitive
+    description:
+      name: sync_http
+      sha256: "7f0cd72eca000d2e026bcd6f990b81d0ca06022ef4e32fb257b30d3d1014a961"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.1"
   synchronized:
     dependency: transitive
     description:
@@ -1524,10 +1540,10 @@ packages:
     dependency: transitive
     description:
       name: vector_math
-      sha256: f36f9f3be64c6198714492bb455c11056e33e2f85d9a0b676a48301e44fdcf47
+      sha256: "92b9910f66ed1057fd4da7b040ae7c74cafacf885bdc81be496928d5049b032d"
       url: "https://pub.dev"
     source: hosted
-    version: "2.4.2"
+    version: "2.4.3"
   vm_service:
     dependency: "direct main"
     description:
