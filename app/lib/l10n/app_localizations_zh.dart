@@ -138,6 +138,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relayUpdated => '中继地址已更新';
 
   @override
+  String get relaySwitchTitle => '切换中继';
+
+  @override
   String relayCurrentHelper(String url) {
     return '当前：$url';
   }

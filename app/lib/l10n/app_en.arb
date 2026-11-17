@@ -43,6 +43,7 @@
   "sectionPairings": "Pairings",
   "addNewPairing": "Add new pairing",
   "relayUpdated": "Relay updated",
+  "relaySwitchTitle": "Switch relay",
   "relayCurrentHelper": "Current: {url}",
   "@relayCurrentHelper": {
     "placeholders": {

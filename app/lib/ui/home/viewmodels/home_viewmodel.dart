@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_config.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -57,6 +58,41 @@ class HomeViewModel extends ViewModel<HomeState> {
   /// colour (amber) regardless of `isRoomLive`, because the app has
   /// no fresh signal on any room.
   bool get isRelayConnected => _relayConnected;
+
+  /// Effective relay endpoint URL (never null: falls back to the default).
+  String get currentRelayUrl => _prefs.relayUrl ?? kDefaultRelayUrl;
+
+  /// Display label for the current relay (custom remark > default name).
+  String get relayLabel {
+    final url = currentRelayUrl;
+    for (final e in _prefs.relayHistory) {
+      if (e.url == url) return e.label;
+    }
+    return defaultRelayLabel(url);
+  }
+
+  /// History entries for the relay switch sheet.
+  List<RelayEntry> get relayEntries => _prefs.relayHistory;
+
+  Future<void> ensureRelaySeeds() async {
+    const seeds = <String>[
+      'http://192.168.31.11:3000',
+      'http://relay.clawedu.xin:3000',
+      'https://relay-rp1.jacobmoura.work',
+    ];
+    final current = _prefs.relayUrl;
+    for (final u in <String>[if (current != null) current, ...seeds]) {
+      await _prefs.addRelayHistory(u);
+    }
+  }
+
+  /// Switch relay endpoint and reconnect (mirrors Settings saveRelayUrl).
+  Future<void> switchRelay(String url) async {
+    await _prefs.setRelayUrl(url);
+    await _prefs.addRelayHistory(url);
+    await _conn.disconnect();
+    _conn.boot(preferredEpk: _prefs.selectedPeerEpk);
+  }
 
   /// `true` when `(epk, roomId)`'s agent is currently mid-turn. Drives
   /// the blue "working" dot on the Home tile.
@@ -120,12 +156,14 @@ class HomeViewModel extends ViewModel<HomeState> {
     if (s is HomeList) {
       // emit() short-circuits identical instances — build a fresh one so
       // tiles re-read unreadFor() and badges refresh.
-      emit(HomeList(
-        peers: s.peers,
-        statusByEpk: s.statusByEpk,
-        roomsByPeer: s.roomsByPeer,
-        filter: s.filter,
-      ));
+      emit(
+        HomeList(
+          peers: s.peers,
+          statusByEpk: s.statusByEpk,
+          roomsByPeer: s.roomsByPeer,
+          filter: s.filter,
+        ),
+      );
     }
   }
 

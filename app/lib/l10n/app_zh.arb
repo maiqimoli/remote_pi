@@ -43,6 +43,7 @@
   "sectionPairings": "配对",
   "addNewPairing": "添加新配对",
   "relayUpdated": "中继地址已更新",
+  "relaySwitchTitle": "切换中继",
   "relayCurrentHelper": "当前：{url}",
   "saveLabel": "保存",
   "useDefaultRelay": "恢复默认中继",

@@ -139,6 +139,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relayUpdated => 'Relay updated';
 
   @override
+  String get relaySwitchTitle => 'Switch relay';
+
+  @override
   String relayCurrentHelper(String url) {
     return 'Current: $url';
   }

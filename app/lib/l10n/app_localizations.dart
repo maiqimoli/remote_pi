@@ -356,6 +356,12 @@ abstract class AppLocalizations {
   /// **'Relay updated'**
   String get relayUpdated;
 
+  /// No description provided for @relaySwitchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch relay'**
+  String get relaySwitchTitle;
+
   /// No description provided for @relayCurrentHelper.
   ///
   /// In en, this message translates to:
