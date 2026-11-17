@@ -279,11 +279,11 @@ describe("handleModelSet", () => {
 // ── list_models ────────────────────────────────────────────────────────────
 
 describe("handleListModels", () => {
-  test("returns wire-shaped catalog with current echo when ctx.getModel is set", () => {
+  test("returns wire-shaped catalog with current echo when ctx.getModel is set", async () => {
     const reg = fakeRegistry([sampleModel]);
     const ctx: ActionCtx = { getModel: () => sampleModel };
     const sender = makeSender();
-    handleListModels(ctx, reg, sender, { type: "list_models", id: "r5" });
+    await handleListModels(ctx, reg, sender, { type: "list_models", id: "r5" });
     const reply = sender.sent[0];
     expect(reply.type).toBe("models_list");
     if (reply.type !== "models_list") throw new Error("type guard");
@@ -301,17 +301,17 @@ describe("handleListModels", () => {
     expect(reply.current).toEqual(reply.models[0]);
   });
 
-  test("omits `current` when ctx.getModel is undefined", () => {
+  test("omits `current` when ctx.getModel is undefined", async () => {
     const reg = fakeRegistry([sampleModel]);
     const sender = makeSender();
-    handleListModels(null, reg, sender, { type: "list_models", id: "r5" });
+    await handleListModels(null, reg, sender, { type: "list_models", id: "r5" });
     const reply = sender.sent[0];
     expect(reply.type).toBe("models_list");
     if (reply.type !== "models_list") throw new Error("type guard");
     expect(reply.current).toBeUndefined();
   });
 
-  test("prefers ctx.modelRegistry over the fallback registry", () => {
+  test("prefers ctx.modelRegistry over the fallback registry", async () => {
     const fallback = fakeRegistry([sampleModel]);
     const liveModel: SdkModelLike = {
       id: "gpt-oss-20b",
@@ -323,7 +323,7 @@ describe("handleListModels", () => {
     const live = fakeRegistry([liveModel]);
     const ctx: ActionCtx = { modelRegistry: live };
     const sender = makeSender();
-    handleListModels(ctx, fallback, sender, { type: "list_models", id: "r5" });
+    await handleListModels(ctx, fallback, sender, { type: "list_models", id: "r5" });
     const reply = sender.sent[0];
     expect(reply.type).toBe("models_list");
     if (reply.type !== "models_list") throw new Error("type guard");
@@ -339,19 +339,18 @@ describe("handleListModels", () => {
     ]);
   });
 
-  test("registry refresh failure surfaces as error envelope", () => {
+  test("registry refresh failure degrades to snapshot reply", async () => {
     const reg: ActionModelRegistry = {
       refresh: () => { throw new Error("models.json malformed"); },
       getAvailable: () => [],
       find: () => undefined,
     };
     const sender = makeSender();
-    handleListModels(null, reg, sender, { type: "list_models", id: "r5" });
+    await handleListModels(null, reg, sender, { type: "list_models", id: "r5" });
     expect(sender.sent[0]).toMatchObject({
-      type: "error",
+      type: "models_list",
       in_reply_to: "r5",
-      code: "internal_error",
-      message: expect.stringContaining("models.json malformed"),
+      models: [],
     });
   });
 });

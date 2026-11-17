@@ -20,6 +20,11 @@ import {
 } from "./siblings.js";
 import { verifyEnvelope } from "./verify.js";
 
+/** [patch 20261112-1] Grace window before honoring a SelfRevoke echo: a paired
+ *  raw owner record younger than this is assumed mid-publish (async app
+ *  membership publish), so revocation waits instead of racing the re-pair. */
+const PAIR_GRACE_MS = 120_000;
+
 export interface SelfRevokeStorageSnapshotRecord {
   readonly rawOwnerPubkey: unknown;
   /** Storage-issued opaque provenance for this canonical Owner slot. */

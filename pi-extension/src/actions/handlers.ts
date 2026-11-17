@@ -108,14 +108,31 @@ export interface ActionModelRegistry {
   refresh(): void;
   getAvailable(): Model<any>[];
   find(provider: string, modelId: string): Model<any> | undefined;
+  /**
+   * Live host registry exposes this — the same auth-visibility gate as
+   * setModel. Optional: the stub/fake registries don't carry it.
+   */
+  hasConfiguredAuth?(model: Model<any>): boolean;
 }
 
 /** Project a SDK `Model<Api>` onto the wire schema. Shared by list_models
  *  and the `current` echo, so both stay in lockstep. */
+const ANSI_ESCAPE_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
+const CONTROL_CHARS_RE = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+
+/** Strip terminal decorations (ANSI SGR etc.) that some gateways bake into
+ *  model names — e.g. Trae2API-Hub ships ESC[32mFree ESC[39m, which renders
+ *  as tofu boxes in Flutter. Falls back to the id when nothing readable
+ *  remains. */
+function cleanWireName(name: string, id: string): string {
+  const cleaned = name.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim();
+  return cleaned || id;
+}
+
 export function wireFromModel(model: Model<any>): WireModel {
   return {
     id: model.id,
-    name: model.name,
+    name: cleanWireName(model.name, model.id),
     provider: model.provider,
     reasoning: model.reasoning,
     context_window: model.contextWindow,
@@ -273,16 +290,49 @@ export function handleListModels(
   reg: ActionModelRegistry,
   sender: ActionReplySender,
   msg: ListModelsMsg,
-): void {
+): Promise<void> {
   // refresh() can throw if `models.json` is malformed — wrap in try so the
   // app gets an explicit error reply instead of a silent drop.
-  try {
+  return (async () => {
+    try {
     // Prefer Pi's LIVE session registry when available so the app sees models
     // registered dynamically by extensions via `pi.registerProvider(...)`.
     // Fall back to remote-pi's own disk-backed registry when no ctx exists.
     const liveReg = ctx?.modelRegistry ?? reg;
-    liveReg.refresh();
-    const models = liveReg.getAvailable().map(wireFromModel);
+    // Plan/31: the host registry's refresh() is ASYNC — it recomposes the
+    // catalog and runs the availability pass (checkAuth per provider) before
+    // snapshot.available is rebuilt. Fire-and-forget meant every list read
+    // the PRE-refresh snapshot: device-side edits only showed up on the
+    // SECOND refresh. Await it, with a timeout so a hung availability pass
+    // can never wedge the reply (worst case = old stale-snapshot behavior).
+    try {
+      const refreshed: unknown = liveReg.refresh();
+      if (refreshed && typeof (refreshed as PromiseLike<unknown>).then === "function") {
+        await Promise.race([
+          Promise.resolve(refreshed as PromiseLike<unknown>),
+          new Promise((resolve) => setTimeout(resolve, 8_000)),
+        ]);
+      }
+    } catch {
+      // A failed refresh must not mask the (possibly still useful) snapshot.
+    }
+    const raw = liveReg.getAvailable() as Model<any>[] | PromiseLike<Model<any>[]>;
+    const modelsRaw = Array.isArray(raw) ? raw : await raw;
+    // Plan/31: belt-and-braces auth visibility — hide providers Pi itself
+    // cannot use right now (same hasConfiguredAuth gate as setModel).
+    // Inline-key providers (models.json apiKey field) pass, exactly like TUI.
+    // Fail-open: if the predicate throws, keep the provider visible.
+    const hasAuth = (liveReg as ActionModelRegistry).hasConfiguredAuth;
+    const models = (typeof hasAuth === "function"
+      ? modelsRaw.filter((m) => {
+          try {
+            return hasAuth.call(liveReg, m) !== false;
+          } catch {
+            return true;
+          }
+        })
+      : modelsRaw
+    ).map(wireFromModel);
     const current = ctx?.getModel?.();
     sender.send({
       type: "models_list",
@@ -290,12 +340,13 @@ export function handleListModels(
       models,
       current: current ? wireFromModel(current) : undefined,
     });
-  } catch (e) {
-    sender.send({
-      type: "error",
-      in_reply_to: msg.id,
-      code: "internal_error",
-      message: e instanceof Error ? e.message : String(e),
-    });
-  }
+    } catch (e) {
+      sender.send({
+        type: "error",
+        in_reply_to: msg.id,
+        code: "internal_error",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  })();
 }
