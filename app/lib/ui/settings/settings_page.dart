@@ -126,6 +126,7 @@ class _RelaySectionState extends State<_RelaySection> {
     super.initState();
     final vm = context.read<SettingsViewModel>();
     _ctrl = TextEditingController(text: vm.relayUrlOverride);
+    _ensureHistory(vm);
   }
 
   @override
@@ -154,6 +155,66 @@ class _RelaySectionState extends State<_RelaySection> {
         ),
       );
     }
+  }
+
+  Future<void> _ensureHistory(SettingsViewModel vm) async {
+    const seeds = <String>[
+      'http://192.168.31.11:3000',
+      'http://relay.clawedu.xin:3000',
+      'https://relay-rp1.jacobmoura.work',
+    ];
+    await vm.ensureRelayHistory(seeds, _ctrl.text);
+    if (mounted) setState(() {});
+  }
+
+  String _relayLabel(String url) {
+    if (url.contains('192.168.31.11')) return '家 LAN';
+    if (url.contains('relay.clawedu.xin')) return '域名 v6';
+    if (url.contains('relay-rp1.jacobmoura')) return '官方';
+    final uri = Uri.tryParse(url);
+    return (uri != null && uri.host.isNotEmpty) ? uri.host : url;
+  }
+
+  Widget _buildRelayChips(SettingsViewModel vm, AppColors colors) {
+    final list = vm.relayHistory;
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final url in list)
+          GestureDetector(
+            onTap: () {
+              _ctrl.text = url;
+              _save();
+            },
+            onLongPress: () async {
+              await vm.removeRelayHistory(url);
+              if (mounted) setState(() {});
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: url == _ctrl.text
+                    ? colors.accent.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                border: Border.all(
+                  color: url == _ctrl.text ? colors.accent : colors.border,
+                ),
+                borderRadius: const BorderRadius.all(Radius.circular(6)),
+              ),
+              child: Text(
+                _relayLabel(url),
+                style: TextStyle(
+                  fontFamily: kMonoFamily,
+                  fontSize: 12,
+                  color: url == _ctrl.text ? colors.accent : colors.text,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -249,6 +310,8 @@ class _RelaySectionState extends State<_RelaySection> {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              _buildRelayChips(vm, colors),
             ],
           ),
         ),

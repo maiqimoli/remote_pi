@@ -64,6 +64,20 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   /// default endpoint [kDefaultRelayUrl].
   String get relayUrlOverride => _prefs.relayUrl ?? kDefaultRelayUrl;
 
+  /// Remembered relay endpoints (chips in the relay section).
+  List<String> get relayHistory => _prefs.relayHistory;
+
+  /// Make sure the seed endpoints and the current relay are in the
+  /// history so the chips offer LAN / domain / official out of the box.
+  Future<void> ensureRelayHistory(List<String> seeds, String current) async {
+    for (final u in <String>[current, ...seeds]) {
+      await _prefs.addRelayHistory(u);
+    }
+  }
+
+  Future<void> removeRelayHistory(String url) =>
+      _prefs.removeRelayHistory(url);
+
   Future<String?> saveRelayUrl(String? value) async {
     // Returns machine codes consumed by `localizedRelayError` in the UI.
     if (value == null || value.trim().isEmpty) {

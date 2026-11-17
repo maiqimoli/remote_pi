@@ -15,6 +15,7 @@ class Preferences extends ChangeNotifier {
   bool _hideToolCalls = false;
   String? _selectedPeerEpk;
   String? _relayUrl;
+  List<String> _relayHistory = <String>[];
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
@@ -28,6 +29,7 @@ class Preferences extends ChangeNotifier {
   static const _kHideToolCallsKey = 'prefs.hide_tool_calls';
   static const _kSelectedPeerEpkKey = 'prefs.selected_peer_epk';
   static const _kRelayUrlKey = 'prefs.relay_url';
+  static const _kRelayHistoryKey = 'prefs.relay_history';
   static const _kOnboardingCompletedKey = 'prefs.onboarding_completed';
   static const _kThemeModeKey = 'prefs.theme_mode';
   static const _kFontScaleKey = 'prefs.font_scale';
@@ -74,6 +76,9 @@ class Preferences extends ChangeNotifier {
   /// during onboarding step 2 (custom relay).
   String? get relayUrl => _relayUrl;
 
+  /// Remembered relay endpoints shown as selection chips in Settings.
+  List<String> get relayHistory => List.unmodifiable(_relayHistory);
+
   /// `true` after the user completed the 3-step onboarding flow at least
   /// once. Drives `/boot` redirect: false → `/onboarding`, true → `/home`.
   bool get onboardingCompleted => _onboardingCompleted;
@@ -115,6 +120,19 @@ class Preferences extends ChangeNotifier {
     final relayCleaned = (relay != null && relay.isNotEmpty) ? relay : null;
     if (relayCleaned != _relayUrl) {
       _relayUrl = relayCleaned;
+      changed = true;
+    }
+
+    final historyRaw = await _store.read(key: _kRelayHistoryKey);
+    final historyList = (historyRaw != null && historyRaw.isNotEmpty)
+        ? historyRaw
+              .split('\n')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : <String>[];
+    if (historyList.join('\n') != _relayHistory.join('\n')) {
+      _relayHistory = historyList;
       changed = true;
     }
 
@@ -194,6 +212,32 @@ class Preferences extends ChangeNotifier {
     } else {
       await _store.write(key: _kRelayUrlKey, value: cleaned);
     }
+    notifyListeners();
+  }
+
+  /// Append [url] to the relay history (dedup, capped at 8 entries).
+  Future<void> addRelayHistory(String url) async {
+    final u = url.trim();
+    if (u.isEmpty || _relayHistory.contains(u)) return;
+    _relayHistory.add(u);
+    while (_relayHistory.length > 8) {
+      _relayHistory.removeAt(0);
+    }
+    await _store.write(
+      key: _kRelayHistoryKey,
+      value: _relayHistory.join('\n'),
+    );
+    notifyListeners();
+  }
+
+  /// Remove [url] from the relay history (chip entry only; the active
+  /// connection is unaffected).
+  Future<void> removeRelayHistory(String url) async {
+    if (!_relayHistory.remove(url)) return;
+    await _store.write(
+      key: _kRelayHistoryKey,
+      value: _relayHistory.join('\n'),
+    );
     notifyListeners();
   }
 
