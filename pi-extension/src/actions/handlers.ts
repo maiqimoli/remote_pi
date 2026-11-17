@@ -124,6 +124,13 @@ const CONTROL_CHARS_RE = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
  *  model names — e.g. Trae2API-Hub ships ESC[32mFree ESC[39m, which renders
  *  as tofu boxes in Flutter. Falls back to the id when nothing readable
  *  remains. */
+const TAG_ONLY_NAME_RE = /^(free|reasoning|\$?\d+(\.\d+)?%?)$/i;
+
+function wireDisplayName(model: { id: string; name?: string }): string {
+  const cleaned = cleanWireName(model.name ?? "", "");
+  return cleaned && !TAG_ONLY_NAME_RE.test(cleaned) ? cleaned : String(model.id);
+}
+
 function cleanWireName(name: string, id: string): string {
   const cleaned = name.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim();
   return cleaned || id;
@@ -132,7 +139,7 @@ function cleanWireName(name: string, id: string): string {
 export function wireFromModel(model: Model<any>): WireModel {
   return {
     id: model.id,
-    name: cleanWireName(model.name, model.id),
+    name: wireDisplayName(model),
     provider: model.provider,
     reasoning: model.reasoning,
     context_window: model.contextWindow,
