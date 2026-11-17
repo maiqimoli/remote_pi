@@ -222,9 +222,9 @@ class HomePage extends StatelessWidget {
       statusLabel = l10n.statusOffline;
       statusColor = colors.warning;
     }
-    final channelLabel = connected ? vm.relayLabel : null;
+    final channelLabel = vm.relayLabel;  // shown even offline; tap opens the sheet
     return GestureDetector(
-      onTap: channelLabel == null ? null : () => _showRelaySheet(context, vm),
+      onTap: () => _showRelaySheet(context, vm),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -260,7 +260,7 @@ class HomePage extends StatelessWidget {
               fontSize: 13,
             ),
           ),
-          if (channelLabel != null) ...[
+          ...[
             const SizedBox(width: 6),
             Text(
               '·',
@@ -275,7 +275,7 @@ class HomePage extends StatelessWidget {
               '$channelLabel ▾',
               style: TextStyle(
                 fontFamily: kMonoFamily,
-                color: colors.accent,
+                color: connected ? colors.accent : colors.muted,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
