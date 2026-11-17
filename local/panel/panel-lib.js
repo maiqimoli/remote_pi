@@ -60,12 +60,15 @@ function supervisorRequest(opObj, timeoutMs) {
 
 function scanSessionFile(fp, st) {
   return new Promise(resolve => {
-    const agg = { file: fp, project: path.basename(path.dirname(fp)), cwd: null, title: '', msgs: 0, models: {}, daily: {}, inTok: 0, outTok: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, totalTok: 0, cost: 0, firstTs: null, lastTs: null };
+    const agg = { file: fp, project: path.basename(path.dirname(fp)), cwd: null, title: '', msgs: 0, models: {}, daily: {}, inTok: 0, outTok: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, totalTok: 0, cost: 0, firstTs: null, lastTs: null, startTs: null, sub: false, parent: null };
     const rl = readline.createInterface({ input: fs.createReadStream(fp, { encoding: 'utf8' }), crlfDelay: Infinity });
     rl.on('line', line => {
       if (!line || line[0] !== '{') return;
       let e; try { e = JSON.parse(line); } catch (err) { return; }
       if (!agg.cwd && e.cwd && typeof e.cwd === 'string') agg.cwd = e.cwd;
+      if (e.type === 'session' && e.timestamp && !agg.startTs) agg.startTs = e.timestamp;
+      if (!agg.parent && e.parentSession && typeof e.parentSession === 'string') { agg.sub = true; agg.parent = path.basename(e.parentSession, '.jsonl'); agg.project = path.basename(path.dirname(e.parentSession)); }
+      if (agg.startTs && e.timestamp && e.timestamp < agg.startTs) return;
       const m = e.message || {};
       const usage = m.usage || e.usage;
       if (usage && typeof usage === 'object') {
@@ -142,6 +145,22 @@ async function collect(days) {
       let st; try { st = fs.statSync(fp); } catch (e) { continue; }
       if (st.mtimeMs < cutoff) continue;
       try { sessions.push(await scanSessionFile(fp, st)); } catch (e) {}
+    }
+    let stems = [];
+    try { stems = fs.readdirSync(projDir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch (e) {}
+    for (const stem of stems) {
+      let fks = [];
+      try { fks = fs.readdirSync(path.join(projDir, stem, 'forks'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch (e) { continue; }
+      for (const fu of fks) {
+        let cfs = [];
+        try { cfs = fs.readdirSync(path.join(projDir, stem, 'forks', fu)).filter(f => SESSION_FILE_RE.test(f)); } catch (e) { continue; }
+        for (const f of cfs) {
+          const fp = path.join(projDir, stem, 'forks', fu, f);
+          let st; try { st = fs.statSync(fp); } catch (e) { continue; }
+          if (st.mtimeMs < cutoff) continue;
+          try { sessions.push(await scanSessionFile(fp, st)); } catch (e) {}
+        }
+      }
     }
   }
   sessions.sort((a, b) => (b.lastTs || b.mtime) - (a.lastTs || a.mtime));
