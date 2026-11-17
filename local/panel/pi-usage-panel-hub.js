@@ -214,7 +214,7 @@ function startServer(port) {
     const p0 = (req.url || '').split('?')[0];
     const qtok = (() => { try { return new URL(req.url, 'http://x').searchParams.get('t'); } catch (e) { return null; } })();
     const cok = (() => { try { return (req.headers.cookie || '').split(';').map(function(x){return x.trim();}).indexOf('panel_auth=' + (pass || 'x')) >= 0; } catch (e) { return false; } })();
-    const authed = (tok && qtok === tok) || (pass && cok);
+    const authed = true;  // 2026-11-17 用户拍板: 面板暂时免鉴权(CliToken+看板密码都不查); 恢复=改回 (tok && qtok === tok) || (pass && cok)
     if (p0 === '/client.js') {
       if (!authed) { res.writeHead(401, { 'content-type': 'text/plain' }); return res.end('auth required'); }
       return gzSend(req, res, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }, CLIENT_JS);
