@@ -56,31 +56,53 @@ function fetchRelay() {
   if (Date.now() - relayCache.at < 60000 && relayCache.data) return Promise.resolve(relayCache.data);
   const relayKey = path.join(os.homedir(), '.ssh', 'id_ed25519_relay');
   return new Promise(resolve => {
-    const out = { host: 'relay(192.168.31.11)', generatedAt: new Date().toISOString(), estab: [], listener: [], conns: 0, docker: null, health: null, error: null };
+    const out = { host: 'relay(192.168.31.11)', generatedAt: new Date().toISOString(), estab: [], listener: [], conns: 0, docker: null, health: null, stats: null, error: null };
+    let statsDone = false, sshDone = false, healthDone = false;
+    const finish = () => { if (statsDone && sshDone && healthDone) { relayCache.data = out; resolve(out); } };
+    let tok = '';
+    try { tok = fs.readFileSync(path.join(os.homedir(), '.pi', 'remote-pi', 'patches', '.relay-stats-token'), 'utf8').trim(); } catch (e) {}
+    if (tok) {
+      execFile('curl', ['-sm', '4', 'http://192.168.31.11:3000/stats?t=' + tok], { timeout: 6000 }, (e0, so0) => {
+        try {
+          const st = JSON.parse(String(so0 || ''));
+          if (st && st.status === 'ok') {
+            out.stats = { version: st.version, uptimeSecs: st.uptime_secs, peers: st.peers, rooms: st.rooms };
+            out.conns = st.conns;
+            out.estab = (st.peers_detail || []).map(p => ({ peer: p.peer, n: p.conns }));
+          }
+        } catch (e) {}
+        statsDone = true; finish();
+      });
+    } else { statsDone = true; }
     const cmd = 'netstat -tn 2>/dev/null | grep -F ":3000 " | grep ESTABLISHED | grep -v 172.17.; echo ---; netstat -tlnp 2>/dev/null | grep -F ":3000 " | head -4; echo ---; docker ps 2>/dev/null | grep -F remote-pi-relay';
     execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'StrictHostKeyChecking=accept-new', '-i', relayKey, 'root@192.168.31.11', cmd], { timeout: 15000, maxBuffer: 2e6 }, (err, stdout) => {
-      if (err) { out.error = 'ssh: ' + String(err.message || err).slice(0, 120); relayCache.data = out; return resolve(out); }
-      const parts = stdout.split('---');
-      const seen = {};
-      (parts[0] || '').trim().split('\n').forEach(l => {
-        if (!l.trim()) return;
-        const t = l.trim().split(/\s+/);
-        const local = t[3] || '', foreign = t[4] || '';
-        if (!local.endsWith(':3000')) return;
-        const pi2 = foreign.lastIndexOf(':');
-        const addr = pi2 > 0 ? foreign.slice(0, pi2) : foreign;
-        if (!seen[addr]) { seen[addr] = { peer: addr, n: 0, ports: {} }; out.estab.push(seen[addr]); }
-        seen[addr].n++; seen[addr].ports[foreign.slice(pi2 + 1)] = 1;
-      });
-      out.estab.sort((a, b) => b.n - a.n);
-      out.conns = out.estab.reduce((s, p) => s + p.n, 0);
-      out.listener = (parts[1] || '').trim() ? (parts[1] || '').trim().split('\n') : [];
-      const dl = (parts[2] || '').trim();
-      if (dl) { const mh = /\((healthy|unhealthy)\)/.exec(dl); const mu = /Up [0-9]+ (weeks?|days?|hours?|minutes?)/.exec(dl); out.docker = { health: mh ? mh[1] : null, up: mu ? mu[0] : null }; }
-      execFile('curl', ['-sm', '3', '-o', '/dev/null', '-w', '%{http_code} %{time_total}', 'http://192.168.31.11:3000/health'], { timeout: 5000 }, (e2, so) => {
-        if (!e2 && so) { const hp = String(so).trim().split(' '); out.health = { code: hp[0], ms: Math.round(parseFloat(hp[1]) * 1000) }; }
-        relayCache.data = out; resolve(out);
-      });
+      if (err && !out.stats) { out.error = 'ssh: ' + String(err.message || err).slice(0, 120); }
+      if (!err) {
+        const parts = String(stdout || '').split('---');
+        out.listener = (parts[1] || '').trim() ? (parts[1] || '').trim().split('\n') : [];
+        const dl = (parts[2] || '').trim();
+        if (dl) { const mh = /\((healthy|unhealthy)\)/.exec(dl); const mu = /Up [0-9]+ (weeks?|days?|hours?|minutes?)/.exec(dl); out.docker = { health: mh ? mh[1] : null, up: mu ? mu[0] : null }; }
+        if (!out.stats) {
+          const seen = {};
+          (parts[0] || '').trim().split('\n').forEach(l => {
+            if (!l.trim()) return;
+            const t = l.trim().split(/\s+/);
+            const local = t[3] || '', foreign = t[4] || '';
+            if (!local.endsWith(':3000')) return;
+            const pi2 = foreign.lastIndexOf(':');
+            const addr = pi2 > 0 ? foreign.slice(0, pi2) : foreign;
+            if (!seen[addr]) { seen[addr] = { peer: addr, n: 0, ports: {} }; out.estab.push(seen[addr]); }
+            seen[addr].n++; seen[addr].ports[foreign.slice(pi2 + 1)] = 1;
+          });
+          out.estab.sort((a, b) => b.n - a.n);
+          out.conns = out.estab.reduce((s, p) => s + p.n, 0);
+        }
+      }
+      sshDone = true; finish();
+    });
+    execFile('curl', ['-sm', '3', '-o', '/dev/null', '-w', '%{http_code} %{time_total}', 'http://192.168.31.11:3000/health'], { timeout: 5000 }, (e2, so) => {
+      if (!e2 && so) { const hp = String(so).trim().split(' '); out.health = { code: hp[0], ms: Math.round(parseFloat(hp[1]) * 1000) }; }
+      healthDone = true; finish();
     });
   });
 }
