@@ -48,6 +48,7 @@ sealed class ControlInbound {
               ? ThinkingLevel.fromWire(rawThinking)
               : null,
           working: rawWorking,
+          instance: j['instance'] as String?,
         );
       }(),
       'room_ended' => RoomEnded(
@@ -293,6 +294,9 @@ class RoomAnnounced extends ControlInbound {
   /// frame omitted it (legacy relay); the ConnectionManager then keeps
   /// any previously-known value instead of forcing `false`.
   final bool? working;
+
+  /// Instance disambiguator (daemon pid) — naming feature R2.
+  final String? instance;
   const RoomAnnounced({
     required this.peer,
     required this.roomId,
@@ -302,6 +306,7 @@ class RoomAnnounced extends ControlInbound {
     this.model,
     this.thinking,
     this.working,
+    this.instance,
   });
 }
 

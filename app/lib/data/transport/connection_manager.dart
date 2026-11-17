@@ -656,6 +656,7 @@ class ConnectionManager extends Service {
         :final model,
         :final thinking,
         :final working,
+        :final instance,
       ):
         final key = toStandardB64(peer);
         final list = _roomsByPeer[key] ?? <RoomInfo>[];
@@ -687,6 +688,7 @@ class ConnectionManager extends Service {
           model: _cleanModel(model),
           thinking: thinking ?? preservedThinking,
           working: working ?? preservedWorking,
+          instance: instance,
         );
         final liveAlready = _liveRoomIds[key]?.contains(roomId) ?? false;
         final identicalEntry = existingIdx >= 0 && list[existingIdx] == next;
@@ -785,6 +787,7 @@ class ConnectionManager extends Service {
             // `rooms_of` reads the current registry meta, so its
             // `working` reflects the latest turn_start/turn_end.
             working: r.working,
+            instance: r.instance,
           );
         }
         final newList = byId.values.toList();
