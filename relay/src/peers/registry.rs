@@ -370,6 +370,48 @@ impl PeerRegistry {
     /// Returns `true` iff at least one recipient successfully accepted it.
     /// Used by `pi_envelope` cross-PC forwarding (plan 25) where the relay
     /// has Pi-B's pubkey but not its room_id.
+    /// Total live WebSocket connections across all (peer_id, room_id) keys.
+    pub fn online_count(&self) -> usize {
+        self.senders.lock().unwrap().values().map(Vec::len).sum()
+    }
+
+    /// Distinct peer_ids with at least one live connection.
+    pub fn online_peers(&self) -> usize {
+        self.senders
+            .lock()
+            .unwrap()
+            .keys()
+            .map(|k| k.0.clone())
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    }
+
+    /// Per-peer live connection counts, descending, capped at cap.
+    pub fn peer_detail(&self, cap: usize) -> Vec<(String, usize)> {
+        let lock = self.senders.lock().unwrap();
+        let mut m: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for (k, v) in lock.iter() {
+            if !v.is_empty() {
+                *m.entry(k.0.as_str()).or_insert(0) += v.len();
+            }
+        }
+        let mut out: Vec<(String, usize)> =
+            m.into_iter().map(|(p, c)| (p.to_string(), c)).collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1));
+        out.truncate(cap);
+        out
+    }
+
+    /// (peer_id, room_id) keys with at least one live connection.
+    pub fn active_rooms(&self) -> usize {
+        self.senders
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|v| !v.is_empty())
+            .count()
+    }
+
     pub fn forward_to_peer(&self, peer_id: &str, msg: Message) -> bool {
         let lock = self.senders.lock().unwrap();
         let mut delivered = false;

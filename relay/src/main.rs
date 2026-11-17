@@ -53,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let state = relay::AppState {
+        started_at: std::time::Instant::now(),
         registry,
         presence,
         rooms,

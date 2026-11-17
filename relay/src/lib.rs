@@ -40,6 +40,8 @@ pub struct AppState {
     /// In-process counters for emit/suppress accounting (firehose dedup).
     /// A background task drains and logs them every 10 s.
     pub metrics: Arc<FirehoseMetrics>,
+    /// Process start time for /stats uptime reporting.
+    pub started_at: std::time::Instant,
 }
 
 // Allows mesh handlers to keep using `State<Arc<MeshStore>>` instead of
@@ -57,7 +59,8 @@ impl FromRef<AppState> for Arc<MeshStore> {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(handlers::peer::ws_handler))
-        .route("/health", get(|| async { "OK" }))
+        .route("/health", get(handlers::stats::health_json))
+        .route("/stats", get(handlers::stats::get_stats))
         .route(
             "/mesh/:owner_pk_hash",
             get(mesh::handler::get_mesh).post(mesh::handler::post_mesh),
