@@ -100,3 +100,4 @@ openspec
 
 # local archive bundles (git backups kept out of repo)
 archive/
+relay/vendor/
