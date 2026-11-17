@@ -260,9 +260,16 @@ class _TitleBlock extends StatelessWidget {
         Builder(builder: (_) {
           final model = room?.model;
           final hasModel = model != null && model.isNotEmpty;
+          final inst = room?.instance;
+          final label = hasModel
+              ? _truncateModel(model) +
+                  ((inst != null && inst.isNotEmpty)
+                      ? ' · P$inst'
+                      : '')
+              : null;
           return Text(
             hasModel
-                ? _truncateModel(model)
+                ? label!
                 : AppLocalizations.of(context)!.lastPaired(
                     _relativeTime(AppLocalizations.of(context)!, peer.pairedAt),
                   ),

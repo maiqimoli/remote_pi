@@ -194,6 +194,11 @@ class RoomInfo {
   /// (idle / not reported yet).
   final bool working;
 
+  /// Instance discriminator (pi process pid) announced by newer
+  /// extensions; shown on the tile to disambiguate same-name rooms.
+  /// Null = legacy peer or offline persisted room.
+  final String? instance;
+
   const RoomInfo({
     required this.roomId,
     required this.startedAt,
@@ -202,6 +207,7 @@ class RoomInfo {
     this.model,
     this.thinking,
     this.working = false,
+    this.instance,
   });
 
   factory RoomInfo.fromJson(Map<String, dynamic> j) {
@@ -216,6 +222,7 @@ class RoomInfo {
           ? ThinkingLevel.fromWire(rawThinking)
           : null,
       working: (j['working'] as bool?) ?? false,
+      instance: j['instance'] as String?,
     );
   }
 
@@ -227,6 +234,7 @@ class RoomInfo {
     'model': model,
     if (thinking != null) 'thinking': thinking!.wire,
     'working': working,
+    if (instance != null) 'instance': instance,
   };
 
   RoomInfo copyWith({
@@ -236,6 +244,7 @@ class RoomInfo {
     Object? model = _kRoomInfoUnset,
     Object? thinking = _kRoomInfoUnset,
     bool? working,
+    String? instance,
   }) => RoomInfo(
     roomId: roomId,
     name: name ?? this.name,
@@ -246,6 +255,7 @@ class RoomInfo {
         ? this.thinking
         : thinking as ThinkingLevel?,
     working: working ?? this.working,
+    instance: instance ?? this.instance,
   );
 
   @override
