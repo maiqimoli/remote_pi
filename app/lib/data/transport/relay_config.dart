@@ -37,8 +37,7 @@ const String kRelayUrlInvalidGeneric = 'relay_invalid_generic';
 /// Falls back to [kDefaultRelayUrl] when no user override is set.
 /// Always returns an `http(s)://` URL — caller is responsible for
 /// applying [toWsRelayUrl] when opening a WebSocket.
-String resolveRelayUrl(Preferences prefs) =>
-    prefs.relayUrl ?? kDefaultRelayUrl;
+String resolveRelayUrl(Preferences prefs) => prefs.relayUrl ?? kDefaultRelayUrl;
 
 /// Translates the canonical HTTP-form relay URL into the WebSocket
 /// form expected by the underlying transport. `https://` → `wss://`,
@@ -90,4 +89,13 @@ String? relayUrlValidationMessage(String url) {
   }
   if (isValidRelayUrl(url)) return null;
   return kRelayUrlInvalidGeneric;
+}
+
+/// Friendly default alias for known relay endpoints (Settings chips).
+String defaultRelayLabel(String url) {
+  if (url.contains('192.168.31.11')) return 'LAN';
+  if (url.contains('relay.clawedu.xin')) return 'NET';
+  if (url.contains('relay-rp1.jacobmoura')) return '官方';
+  final uri = Uri.tryParse(url);
+  return (uri != null && uri.host.isNotEmpty) ? uri.host : url;
 }

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:app/data/transport/relay_config.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -15,7 +18,7 @@ class Preferences extends ChangeNotifier {
   bool _hideToolCalls = false;
   String? _selectedPeerEpk;
   String? _relayUrl;
-  List<String> _relayHistory = <String>[];
+  List<RelayEntry> _relayHistory = <RelayEntry>[];
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
@@ -77,7 +80,30 @@ class Preferences extends ChangeNotifier {
   String? get relayUrl => _relayUrl;
 
   /// Remembered relay endpoints shown as selection chips in Settings.
-  List<String> get relayHistory => List.unmodifiable(_relayHistory);
+  List<RelayEntry> get relayHistory => List.unmodifiable(_relayHistory);
+
+  /// Decode persisted history: JSON entries or legacy newline URLs.
+  List<RelayEntry> _decodeRelayHistory(String? raw) {
+    if (raw == null || raw.isEmpty) return <RelayEntry>[];
+    final t = raw.trim();
+    if (t.startsWith('[')) {
+      try {
+        final arr = jsonDecode(t) as List<dynamic>;
+        return arr
+            .map((e) => RelayEntry.fromJson(e as Map<String, dynamic>))
+            .where((e) => e.url.isNotEmpty)
+            .toList();
+      } catch (_) {
+        return <RelayEntry>[];
+      }
+    }
+    return t
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .map((u) => RelayEntry(url: u, label: defaultRelayLabel(u)))
+        .toList();
+  }
 
   /// `true` after the user completed the 3-step onboarding flow at least
   /// once. Drives `/boot` redirect: false → `/onboarding`, true → `/home`.
@@ -124,14 +150,8 @@ class Preferences extends ChangeNotifier {
     }
 
     final historyRaw = await _store.read(key: _kRelayHistoryKey);
-    final historyList = (historyRaw != null && historyRaw.isNotEmpty)
-        ? historyRaw
-              .split('\n')
-              .map((e) => e.trim())
-              .where((e) => e.isNotEmpty)
-              .toList()
-        : <String>[];
-    if (historyList.join('\n') != _relayHistory.join('\n')) {
+    final historyList = _decodeRelayHistory(historyRaw);
+    if (jsonEncode(historyList) != jsonEncode(_relayHistory)) {
       _relayHistory = historyList;
       changed = true;
     }
@@ -215,17 +235,28 @@ class Preferences extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Append [url] to the relay history (dedup, capped at 8 entries).
-  Future<void> addRelayHistory(String url) async {
+  /// Append/update [url] in the relay history (dedup, capped at 8).
+  /// A non-empty [label] sets/updates the entry alias; a new entry
+  /// without a label falls back to [defaultRelayLabel].
+  Future<void> addRelayHistory(String url, {String? label}) async {
     final u = url.trim();
-    if (u.isEmpty || _relayHistory.contains(u)) return;
-    _relayHistory.add(u);
-    while (_relayHistory.length > 8) {
-      _relayHistory.removeAt(0);
+    if (u.isEmpty) return;
+    final l = (label != null && label.trim().isNotEmpty) ? label.trim() : null;
+    final i = _relayHistory.indexWhere((e) => e.url == u);
+    if (i >= 0) {
+      if (l == null || l == _relayHistory[i].label) return;
+      _relayHistory[i] = RelayEntry(url: u, label: l);
+    } else {
+      _relayHistory.add(
+        RelayEntry(url: u, label: l ?? defaultRelayLabel(u)),
+      );
+      while (_relayHistory.length > 8) {
+        _relayHistory.removeAt(0);
+      }
     }
     await _store.write(
       key: _kRelayHistoryKey,
-      value: _relayHistory.join('\n'),
+      value: jsonEncode(_relayHistory.map((e) => e.toJson()).toList()),
     );
     notifyListeners();
   }
@@ -233,10 +264,11 @@ class Preferences extends ChangeNotifier {
   /// Remove [url] from the relay history (chip entry only; the active
   /// connection is unaffected).
   Future<void> removeRelayHistory(String url) async {
-    if (!_relayHistory.remove(url)) return;
+    if (!_relayHistory.any((e) => e.url == url)) return;
+    _relayHistory.removeWhere((e) => e.url == url);
     await _store.write(
       key: _kRelayHistoryKey,
-      value: _relayHistory.join('\n'),
+      value: jsonEncode(_relayHistory.map((e) => e.toJson()).toList()),
     );
     notifyListeners();
   }
@@ -303,4 +335,18 @@ class Preferences extends ChangeNotifier {
         return ThemeMode.system;
     }
   }
+}
+
+/// One remembered relay endpoint with its user-facing alias.
+class RelayEntry {
+  final String url;
+  final String label;
+  const RelayEntry({required this.url, required this.label});
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'u': url, 'l': label};
+
+  factory RelayEntry.fromJson(Map<String, dynamic> j) => RelayEntry(
+        url: (j['u'] as String?) ?? '',
+        label: (j['l'] as String?) ?? '',
+      );
 }

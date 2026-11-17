@@ -119,6 +119,7 @@ class _RelaySection extends StatefulWidget {
 
 class _RelaySectionState extends State<_RelaySection> {
   late final TextEditingController _ctrl;
+  late final TextEditingController _labelCtrl;
   String? _error;
 
   @override
@@ -126,12 +127,14 @@ class _RelaySectionState extends State<_RelaySection> {
     super.initState();
     final vm = context.read<SettingsViewModel>();
     _ctrl = TextEditingController(text: vm.relayUrlOverride);
+    _labelCtrl = TextEditingController(text: _labelOf(vm, vm.relayUrlOverride));
     _ensureHistory(vm);
   }
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _labelCtrl.dispose();
     super.dispose();
   }
 
@@ -145,6 +148,7 @@ class _RelaySectionState extends State<_RelaySection> {
     if (!mounted) return;
     setState(() => _error = err);
     if (err == null) {
+      await vm.addRelayHistory(_ctrl.text, label: _labelCtrl.text.trim());
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -165,56 +169,61 @@ class _RelaySectionState extends State<_RelaySection> {
     ];
     await vm.ensureRelayHistory(seeds, _ctrl.text);
     if (mounted) setState(() {});
+    final cur = _labelOf(vm, vm.relayUrlOverride);
+    if (_labelCtrl.text.trim().isEmpty && cur.isNotEmpty) {
+      _labelCtrl.text = cur;
+    }
+    if (mounted) setState(() {});
   }
 
-  String _relayLabel(String url) {
-    if (url.contains('192.168.31.11')) return '家 LAN';
-    if (url.contains('relay.clawedu.xin')) return '域名 v6';
-    if (url.contains('relay-rp1.jacobmoura')) return '官方';
-    final uri = Uri.tryParse(url);
-    return (uri != null && uri.host.isNotEmpty) ? uri.host : url;
+  String _labelOf(SettingsViewModel vm, String url) {
+    for (final e in vm.relayHistory) {
+      if (e.url == url) return e.label;
+    }
+    return defaultRelayLabel(url);
   }
 
-  Widget _buildRelayChips(SettingsViewModel vm, AppColors colors) {
+  List<Widget> _chipEntries(SettingsViewModel vm, AppColors colors) {
     final list = vm.relayHistory;
-    if (list.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final url in list)
-          GestureDetector(
-            onTap: () {
-              _ctrl.text = url;
-              _save();
-            },
-            onLongPress: () async {
-              await vm.removeRelayHistory(url);
-              if (mounted) setState(() {});
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: url == _ctrl.text
-                    ? colors.accent.withValues(alpha: 0.14)
-                    : Colors.transparent,
-                border: Border.all(
-                  color: url == _ctrl.text ? colors.accent : colors.border,
-                ),
-                borderRadius: const BorderRadius.all(Radius.circular(6)),
+    if (list.isEmpty) return const <Widget>[];
+    return [
+      for (final e in list)
+        GestureDetector(
+          onTap: () {
+            _ctrl.text = e.url;
+            _labelCtrl.text = e.label;
+            _save();
+          },
+          onLongPress: () async {
+            await vm.removeRelayHistory(e.url);
+            if (mounted) setState(() {});
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: e.url == _ctrl.text
+                  ? colors.accent.withValues(alpha: 0.14)
+                  : Colors.transparent,
+              border: Border.all(
+                color: e.url == _ctrl.text ? colors.accent : colors.border,
               ),
-              child: Text(
-                _relayLabel(url),
-                style: TextStyle(
-                  fontFamily: kMonoFamily,
-                  fontSize: 12,
-                  color: url == _ctrl.text ? colors.accent : colors.text,
-                ),
+              borderRadius: const BorderRadius.all(Radius.circular(6)),
+            ),
+            child: Text(
+              e.label,
+              style: TextStyle(
+                fontFamily: kMonoFamily,
+                fontSize: 12,
+                color: e.url == _ctrl.text ? colors.accent : colors.text,
               ),
             ),
           ),
-      ],
-    );
+        ),
+    ];
+  }
+
+  Widget _buildRelayChips(SettingsViewModel vm, AppColors colors) {
+    return Wrap(spacing: 8, runSpacing: 8, children: _chipEntries(vm, colors));
   }
 
   @override
@@ -231,46 +240,87 @@ class _RelaySectionState extends State<_RelaySection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
-                controller: _ctrl,
-                style: context.typo.mono.copyWith(
-                  fontSize: 13,
-                  color: colors.text,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'https://my-relay.example.com',
-                  hintStyle: context.typo.mono.copyWith(
-                    color: colors.muted,
-                    fontSize: 12,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 8,
+                    child: TextField(
+                      controller: _ctrl,
+                      style: context.typo.mono.copyWith(
+                        fontSize: 13,
+                        color: colors.text,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'https://my-relay.example.com',
+                        hintStyle: context.typo.mono.copyWith(
+                          color: colors.muted,
+                          fontSize: 12,
+                        ),
+                        helperText: l10n.relayCurrentHelper(
+                          vm.effectiveRelayUrl,
+                        ),
+                        helperStyle: context.typo.mono.copyWith(
+                          fontSize: 10,
+                          color: colors.muted,
+                        ),
+                        errorText: localizedRelayError(l10n, _error),
+                        errorStyle: context.typo.mono.copyWith(
+                          fontSize: 10,
+                          color: colors.error,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: colors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: colors.accent),
+                        ),
+                      ),
+                    ),
                   ),
-                  helperText: l10n.relayCurrentHelper(vm.effectiveRelayUrl),
-                  helperStyle: context.typo.mono.copyWith(
-                    fontSize: 10,
-                    color: colors.muted,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _labelCtrl,
+                      style: context.typo.mono.copyWith(
+                        fontSize: 12,
+                        color: colors.text,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: '备注',
+                        hintStyle: context.typo.mono.copyWith(
+                          color: colors.muted,
+                          fontSize: 11,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: colors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderSide: BorderSide(color: colors.accent),
+                        ),
+                      ),
+                    ),
                   ),
-                  errorText: localizedRelayError(l10n, _error),
-                  errorStyle: context.typo.mono.copyWith(
-                    fontSize: 10,
-                    color: colors.error,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 10,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: colors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: colors.accent),
-                  ),
-                ),
+                ],
               ),
               const SizedBox(height: 10),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton(
                       onPressed: _save,
@@ -307,11 +357,15 @@ class _RelaySectionState extends State<_RelaySection> {
                         ),
                       ),
                     ),
+                    if (vm.relayHistory.length <= 3)
+                      ..._chipEntries(vm, colors),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              _buildRelayChips(vm, colors),
+              if (vm.relayHistory.length > 3) ...[
+                const SizedBox(height: 12),
+                _buildRelayChips(vm, colors),
+              ],
             ],
           ),
         ),
@@ -433,8 +487,9 @@ class _DisplaySection extends StatelessWidget {
                     const ButtonSegment(value: 'zh', label: Text('中文')),
                   ],
                   selected: {prefs.localeOverride ?? 'system'},
-                  onSelectionChanged: (s) =>
-                      prefs.setLocaleOverride(s.first == 'system' ? null : s.first),
+                  onSelectionChanged: (s) => prefs.setLocaleOverride(
+                    s.first == 'system' ? null : s.first,
+                  ),
                 ),
               ),
             ],
