@@ -2800,7 +2800,7 @@ async function _cmdRootInner(
   // Lock identity is (cwd, name). Several agents may run in the SAME folder; the
   // requested name just has to be made unique. Derive the name the same way
   // `_cmdJoin` does so the lock and the mesh registration agree on identity.
-  const requestedName = loadLocalConfig(cwd).agent_name || defaultAgentName(cwd);
+  const requestedName = process.env["REMOTE_PI_AGENT_NAME"] || loadLocalConfig(cwd).agent_name || defaultAgentName(cwd);
 
   // Per-(cwd,name) lock. Interactive agents may coexist by auto-suffixing
   // (`name#2`, `name#3`, …), but supervised daemons must be singletons for their
@@ -3030,7 +3030,8 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
     _currentThinking = _pi?.getThinkingLevel() as ThinkingLevel | undefined;
   } catch { /* defensive — never block /remote-pi start on this */ }
 
-  const roomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel } = { name: sessionName, cwd };
+  const roomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; instance?: string } =
+    { name: sessionName, cwd, instance: String(process.pid) };
   const modelName = _currentModelName();
   if (modelName) roomMeta.model = modelName;
   if (_currentThinking) roomMeta.thinking = _currentThinking;
@@ -4262,7 +4263,7 @@ async function _cmdJoin(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<void
   const local = loadLocalConfig(cwd);
   const sessionName = LOCAL_SESSION_NAME;
   // What the user configured for this agent…
-  const requestedName = local.agent_name || defaultAgentName(cwd);
+  const requestedName = process.env["REMOTE_PI_AGENT_NAME"] || local.agent_name || defaultAgentName(cwd);
   // …and what we actually register: the name the cwd-lock reserved, which is
   // `requestedName` or a `#N` variant when same-named agents share this folder.
   // Falls back to requestedName when join runs without a prior `_cmdRoot` lock

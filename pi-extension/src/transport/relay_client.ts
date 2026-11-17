@@ -33,6 +33,10 @@ export interface RoomMeta {
   /** Friendly model name (e.g. "claude-sonnet-4.5"). Optional — pi-ext sends
    *  when `ExtensionContext.model` is available; relay/app tolerate absence. */
   model?: string;
+  /** Process identifier (pid) of the announcing pi instance. Lets the app
+   *  disambiguate same-name rooms (subagents, parallel terminals).
+   *  Optional - older relays strip it, older apps ignore it. */
+  instance?: string;
 }
 
 /** Control frame sent to relay (not routed to app peer). */

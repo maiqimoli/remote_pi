@@ -14,6 +14,10 @@ pub struct RoomMeta {
     /// Active Claude model for this room (plano 18). None = not reported yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Instance discriminator (pi process pid) announced by newer extensions;
+    /// the app shows it to disambiguate same-name rooms. None = legacy peer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
     /// Active thinking level for this room (plano 28). Opaque string from the
     /// Pi's perspective (e.g. `"high"`, `"medium"`, `"none"`) — the relay
     /// never interprets it. None = not reported yet.
