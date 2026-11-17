@@ -2,6 +2,7 @@ import 'package:app/config/dependencies.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/routing/adaptive.dart';
@@ -128,7 +129,7 @@ class _BootState extends ChangeNotifier {
         await prefs.setSelectedPeerEpk(selected);
       }
       // ignore: unawaited_futures
-      conn.boot(preferredEpk: selected);
+      bootWithRelayFallback(conn, prefs, preferredEpk: selected);
     }
   }
 

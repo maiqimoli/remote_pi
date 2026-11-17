@@ -94,6 +94,7 @@ String? relayUrlValidationMessage(String url) {
 /// Friendly default alias for known relay endpoints (Settings chips).
 String defaultRelayLabel(String url) {
   if (url.contains('192.168.31.11')) return 'LAN';
+  if (url.contains('2408:8215:5014:de70')) return 'NETv6';
   if (url.contains('relay.clawedu.xin')) return 'NET';
   if (url.contains('relay-rp1.jacobmoura')) return '官方';
   final uri = Uri.tryParse(url);

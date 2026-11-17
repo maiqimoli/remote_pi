@@ -141,6 +141,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relaySwitchTitle => '切换中继';
 
   @override
+  String get autoRelayFallbackLabel => '中继自动回退';
+
+  @override
+  String get autoRelayFallbackSubtitle => '当前中继连不上时，自动尝试其他已保存的中继条目';
+
+  @override
   String relayCurrentHelper(String url) {
     return '当前：$url';
   }

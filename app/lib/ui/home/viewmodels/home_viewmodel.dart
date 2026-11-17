@@ -4,6 +4,7 @@ import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
+import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -77,6 +78,7 @@ class HomeViewModel extends ViewModel<HomeState> {
   Future<void> ensureRelaySeeds() async {
     const seeds = <String>[
       'http://192.168.31.11:3000',
+      'http://[2408:8215:5014:de70::11]:3000',
       'http://relay.clawedu.xin:3000',
       'https://relay-rp1.jacobmoura.work',
     ];
@@ -91,7 +93,7 @@ class HomeViewModel extends ViewModel<HomeState> {
     await _prefs.setRelayUrl(url);
     await _prefs.addRelayHistory(url);
     await _conn.disconnect();
-    _conn.boot(preferredEpk: _prefs.selectedPeerEpk);
+    bootWithRelayFallback(_conn, _prefs, preferredEpk: _prefs.selectedPeerEpk);
   }
 
   /// `true` when `(epk, roomId)`'s agent is currently mid-turn. Drives

@@ -362,6 +362,18 @@ abstract class AppLocalizations {
   /// **'Switch relay'**
   String get relaySwitchTitle;
 
+  /// No description provided for @autoRelayFallbackLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto relay fallback'**
+  String get autoRelayFallbackLabel;
+
+  /// No description provided for @autoRelayFallbackSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When the current relay can\'t connect, automatically try the other saved relays'**
+  String get autoRelayFallbackSubtitle;
+
   /// No description provided for @relayCurrentHelper.
   ///
   /// In en, this message translates to:

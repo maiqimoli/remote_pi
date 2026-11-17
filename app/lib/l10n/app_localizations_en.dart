@@ -142,6 +142,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relaySwitchTitle => 'Switch relay';
 
   @override
+  String get autoRelayFallbackLabel => 'Auto relay fallback';
+
+  @override
+  String get autoRelayFallbackSubtitle =>
+      'When the current relay can\'t connect, automatically try the other saved relays';
+
+  @override
   String relayCurrentHelper(String url) {
     return 'Current: $url';
   }

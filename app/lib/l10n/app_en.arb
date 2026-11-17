@@ -44,6 +44,8 @@
   "addNewPairing": "Add new pairing",
   "relayUpdated": "Relay updated",
   "relaySwitchTitle": "Switch relay",
+  "autoRelayFallbackLabel": "Auto relay fallback",
+  "autoRelayFallbackSubtitle": "When the current relay can't connect, automatically try the other saved relays",
   "relayCurrentHelper": "Current: {url}",
   "@relayCurrentHelper": {
     "placeholders": {

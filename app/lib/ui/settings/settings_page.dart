@@ -229,6 +229,7 @@ class _RelaySectionState extends State<_RelaySection> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<SettingsViewModel>();
+    final prefs = context.watch<Preferences>();
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     return Column(
@@ -366,6 +367,24 @@ class _RelaySectionState extends State<_RelaySection> {
                 const SizedBox(height: 12),
                 _buildRelayChips(vm, colors),
               ],
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                activeThumbColor: colors.accent,
+                title: Text(
+                  l10n.autoRelayFallbackLabel,
+                  style: context.typo.sansBody.copyWith(color: colors.text),
+                ),
+                subtitle: Text(
+                  l10n.autoRelayFallbackSubtitle,
+                  style: context.typo.sansBody.copyWith(
+                    color: colors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+                value: prefs.autoRelayFallback,
+                onChanged: (v) => prefs.setAutoRelayFallback(v),
+              ),
             ],
           ),
         ),

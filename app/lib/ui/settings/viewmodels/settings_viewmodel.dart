@@ -2,6 +2,7 @@ import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
+import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/viewmodel/viewmodel.dart';
 import 'package:app/ui/settings/states/settings_state.dart';
@@ -93,7 +94,7 @@ class SettingsViewModel extends ViewModel<SettingsState> {
     await _prefs.setRelayUrl(trimmed);
 
     await _conn.disconnect();
-    _conn.boot(preferredEpk: _prefs.selectedPeerEpk);
+    bootWithRelayFallback(_conn, _prefs, preferredEpk: _prefs.selectedPeerEpk);
     return null;
   }
 

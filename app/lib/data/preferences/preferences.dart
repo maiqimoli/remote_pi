@@ -19,6 +19,10 @@ class Preferences extends ChangeNotifier {
   String? _selectedPeerEpk;
   String? _relayUrl;
   List<RelayEntry> _relayHistory = <RelayEntry>[];
+
+  /// Auto relay fallback (walk history entries on connect failure).
+  /// Default ON — see relay_fallback.dart.
+  bool _autoRelayFallback = true;
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
@@ -33,6 +37,7 @@ class Preferences extends ChangeNotifier {
   static const _kSelectedPeerEpkKey = 'prefs.selected_peer_epk';
   static const _kRelayUrlKey = 'prefs.relay_url';
   static const _kRelayHistoryKey = 'prefs.relay_history';
+  static const _kAutoRelayFallbackKey = 'prefs.auto_relay_fallback';
   static const _kOnboardingCompletedKey = 'prefs.onboarding_completed';
   static const _kThemeModeKey = 'prefs.theme_mode';
   static const _kFontScaleKey = 'prefs.font_scale';
@@ -81,6 +86,10 @@ class Preferences extends ChangeNotifier {
 
   /// Remembered relay endpoints shown as selection chips in Settings.
   List<RelayEntry> get relayHistory => List.unmodifiable(_relayHistory);
+
+  /// When the current relay fails to connect, automatically try the
+  /// other remembered entries (relay_fallback.dart). Default true.
+  bool get autoRelayFallback => _autoRelayFallback;
 
   /// Decode persisted history: JSON entries or legacy newline URLs.
   List<RelayEntry> _decodeRelayHistory(String? raw) {
@@ -153,6 +162,12 @@ class Preferences extends ChangeNotifier {
     final historyList = _decodeRelayHistory(historyRaw);
     if (jsonEncode(historyList) != jsonEncode(_relayHistory)) {
       _relayHistory = historyList;
+      changed = true;
+    }
+    final afRaw = await _store.read(key: _kAutoRelayFallbackKey);
+    final afBool = afRaw != 'false'; // absent = enabled
+    if (afBool != _autoRelayFallback) {
+      _autoRelayFallback = afBool;
       changed = true;
     }
 
@@ -232,6 +247,14 @@ class Preferences extends ChangeNotifier {
     } else {
       await _store.write(key: _kRelayUrlKey, value: cleaned);
     }
+    notifyListeners();
+  }
+
+  /// Toggle the auto relay fallback behaviour (relay_fallback.dart).
+  Future<void> setAutoRelayFallback(bool value) async {
+    if (_autoRelayFallback == value) return;
+    _autoRelayFallback = value;
+    await _store.write(key: _kAutoRelayFallbackKey, value: value ? 'true' : 'false');
     notifyListeners();
   }
 
