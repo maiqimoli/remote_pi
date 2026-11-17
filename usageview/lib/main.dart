@@ -11,7 +11,14 @@ import 'package:flutter/services.dart';
 const kCandidates = <String>[
   'http://192.168.31.201:18789/',
   'http://youjia.clawedu.xin:18789/',
+  'http://[2408:8215:5014:de70::c8]:18789/',  // v6 literal fallback
 ];
+
+String hubLabel(String u) {
+  if (u == kCandidates[0]) return 'LAN';
+  if (u == kCandidates[1]) return 'NET';
+  return 'NETv6';
+}
 const kAuthUser = 'moli';
 // 编译期注入: flutter build apk --release --dart-define=HUB_TOKEN=xxxx
 const kAuthPass = String.fromEnvironment('HUB_TOKEN');
@@ -150,7 +157,7 @@ class _HubPageState extends State<HubPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: Row(children: [
-            Expanded(child: Text('Token看板 · ' + (_activeUrl == kCandidates[0] ? 'LAN' : 'NET'), overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text('Token看板 · ' + hubLabel(_activeUrl ?? kCandidates[0]), overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 8),
             Text(_clock, style: const TextStyle(fontSize: 13, color: Colors.white54)),
           ]),
@@ -176,13 +183,11 @@ class _HubPageState extends State<HubPage> with WidgetsBindingObserver {
               },
             ),
             IconButton(
-              tooltip: '切换 LAN/NET 地址',
+              tooltip: '切换 LAN/NET/NETv6 地址',
               icon: const Icon(Icons.swap_horiz),
               onPressed: () async {
-                // 手动切换 LAN/域名
-                final other = _activeUrl == kCandidates[0]
-                    ? kCandidates[1]
-                    : kCandidates[0];
+                final i = kCandidates.indexOf(_activeUrl ?? kCandidates[0]);
+                final other = kCandidates[(i < 0 ? 0 : i + 1) % kCandidates.length];
                 if (_c != null) {
                   setState(() {
                     _activeUrl = other;
