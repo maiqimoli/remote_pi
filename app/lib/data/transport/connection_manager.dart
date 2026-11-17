@@ -134,6 +134,10 @@ class ConnectionManager extends Service {
   // _scheduleRetry. Belt-and-suspenders against any code path that
   // accidentally drops the retry chain.
   Timer? _watchdogTimer;
+
+  /// Desync guard - periodic authoritative snapshot re-check (45s while
+  /// online). Heals missed room_ended/room_announced pushes.
+  Timer? _reconcileTimer;
   CancelToken? _connectCancel;
   StreamSubscription<ServerMessage>? _channelSub;
   StreamSubscription<ControlInbound>? _controlSub;
@@ -337,6 +341,22 @@ class ConnectionManager extends Service {
     link.sendControl(presenceCheckFrame(list));
   }
 
+  /// Desync guard - every 45s while online, re-ask the relay for the
+  /// authoritative rooms+presence snapshots. Pushes flow through the
+  /// normal RoomsSnapshot / presence handlers, so a missed
+  /// `room_ended` / `room_announced` (socket blip, relay restart)
+  /// heals within one cycle instead of showing ghost online tiles.
+  void _startRoomsReconcile() {
+    _reconcileTimer?.cancel();
+    _reconcileTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      final link = _controlLink;
+      if (link == null) return;
+      if (_subscribedEpks.isEmpty) return;
+      link.sendControl(presenceCheckFrame(_subscribedEpks));
+      link.sendControl(roomsCheckFrame(_subscribedEpks));
+    });
+  }
+
   /// Current online channel cast to its control side, when supported.
   IControlLink? get _controlLink {
     final s = _status;
@@ -495,6 +515,8 @@ class ConnectionManager extends Service {
     _presenceEmitTimer = null;
     _roomsEmitTimer?.cancel();
     _roomsEmitTimer = null;
+    _reconcileTimer?.cancel();
+    _reconcileTimer = null;
     _channelSub?.cancel();
     _channelSub = null;
     _controlSub?.cancel();
@@ -1269,6 +1291,12 @@ class ConnectionManager extends Service {
     if (!_statusController.isClosed) _statusController.add(s);
     if (wasOnline != nowOnline && !_roomsController.isClosed) {
       _roomsController.add(_roomsSnapshot());
+    }
+    if (nowOnline && !wasOnline) {
+      _startRoomsReconcile();
+    } else if (!nowOnline && wasOnline) {
+      _reconcileTimer?.cancel();
+      _reconcileTimer = null;
     }
   }
 
