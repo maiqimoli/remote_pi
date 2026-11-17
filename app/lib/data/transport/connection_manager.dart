@@ -662,7 +662,7 @@ class ConnectionManager extends Service {
           name: preservedName ?? name,
           cwd: cwd,
           startedAt: startedAt,
-          model: model,
+          model: _cleanModel(model),
           thinking: thinking ?? preservedThinking,
           working: working ?? preservedWorking,
         );
@@ -675,7 +675,8 @@ class ConnectionManager extends Service {
         }
         list.removeWhere((r) => r.roomId == roomId);
         list.add(next);
-        _roomsByPeer[key] = list;
+        final reconciledAnn = _reconcileRooms(list, _liveRoomIds[key] ?? const <String>{});
+        _roomsByPeer[key] = reconciledAnn;
         (_liveRoomIds[key] ??= <String>{}).add(roomId);
         roomsDirty = true;
         // Persist the new view so cold restart shows the same tiles.
@@ -756,7 +757,7 @@ class ConnectionManager extends Service {
             name: preservedName,
             cwd: r.cwd,
             startedAt: r.startedAt,
-            model: preservedModel,
+            model: _cleanModel(preservedModel),
             thinking: preservedThinking,
             // Plan/32 — the snapshot is authoritative for live state:
             // `rooms_of` reads the current registry meta, so its
@@ -770,13 +771,14 @@ class ConnectionManager extends Service {
           newLive,
           _liveRoomIds[key] ?? const <String>{},
         );
-        final listChanged = !_roomListEquals(newList, existing);
+        final reconciled = _reconcileRooms(newList, newLive);
+        final listChanged = !_roomListEquals(reconciled, existing);
         if (!liveChanged && !listChanged) {
           // Relay re-emitted a snapshot identical to what we already
           // have. Skip — no listeners need to know.
           break;
         }
-        _roomsByPeer[key] = newList;
+        _roomsByPeer[key] = reconciled;
         _liveRoomIds[key] = newLive;
         roomsDirty = true;
         // ignore: unawaited_futures
@@ -839,6 +841,77 @@ class ConnectionManager extends Service {
       if (!b.contains(x)) return false;
     }
     return true;
+  }
+
+  static final RegExp _ansiModelRe = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
+
+  /// Strip ANSI SGR sequences that leaked into wire model names (legacy
+  /// gateways colored the name field; the extension cleans it since
+  /// 95d367ad, but persisted caches may still hold colored strings).
+  String? _cleanModel(String? m) {
+    if (m == null) return null;
+    final cleaned = m.replaceAll(_ansiModelRe, '').trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// Collapse stale room debris. Tiles are keyed by (cwd, name)-hash room
+  /// ids, so when an agent's name or casing changed between eras the old
+  /// room ids linger forever next to the live room of the same project.
+  ///
+  /// Tier 1 - same cwd (casefold): keep every live room, else keep only
+  ///   the newest offline tile.
+  /// Tier 2 - same casefolded name (across cwds): keep live rooms; if
+  ///   none is live keep the newest. A real project re-announces its
+  ///   tile the next time its pi starts, so collapsing stale debris is
+  ///   safe.
+  /// Rooms with null/empty name or cwd are never collapsed via that key.
+  List<RoomInfo> _reconcileRooms(List<RoomInfo> list, Set<String> live) {
+    if (list.length < 2) return list;
+    String keyOf(String? s) => (s ?? '').trim().toLowerCase();
+    final dropped = <String>{};
+    final cwdGroups = <String, List<RoomInfo>>{};
+    for (final r in list) {
+      final k = keyOf(r.cwd);
+      if (k.isEmpty) continue;
+      (cwdGroups[k] ??= []).add(r);
+    }
+    for (final group in cwdGroups.values) {
+      if (group.length < 2) continue;
+      final hasLive = group.any((r) => live.contains(r.roomId));
+      if (hasLive) {
+        for (final r in group) {
+          if (!live.contains(r.roomId)) dropped.add(r.roomId);
+        }
+      } else {
+        final sorted = [...group]..sort(
+          (a, b) => b.startedAt.compareTo(a.startedAt),
+        );
+        for (final r in sorted.skip(1)) dropped.add(r.roomId);
+      }
+    }
+    final nameGroups = <String, List<RoomInfo>>{};
+    for (final r in list) {
+      if (dropped.contains(r.roomId)) continue;
+      final k = keyOf(r.name);
+      if (k.isEmpty) continue;
+      (nameGroups[k] ??= []).add(r);
+    }
+    for (final group in nameGroups.values) {
+      if (group.length < 2) continue;
+      final hasLive = group.any((r) => live.contains(r.roomId));
+      if (hasLive) {
+        for (final r in group) {
+          if (!live.contains(r.roomId)) dropped.add(r.roomId);
+        }
+      } else {
+        final sorted = [...group]..sort(
+          (a, b) => b.startedAt.compareTo(a.startedAt),
+        );
+        for (final r in sorted.skip(1)) dropped.add(r.roomId);
+      }
+    }
+    if (dropped.isEmpty) return list;
+    return list.where((r) => !dropped.contains(r.roomId)).toList();
   }
 
   /// `List<RoomInfo>` order-insensitive equality keyed by `roomId`.
