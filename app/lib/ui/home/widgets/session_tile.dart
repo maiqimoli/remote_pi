@@ -5,6 +5,12 @@ import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
+  /// Subagent marker: rooms registered by fabric-derived agents (fabricagent-*)
+  /// get a visible robot badge so transient workers are identifiable at a glance.
+  String _badge(String name) =>
+      name.startsWith('fabricagent') ? '\u{1F916} $name' : name;
+
+
 /// A row in the Home list.
 ///
 /// Renders an inline presence dot (plano 12) driven by
@@ -98,7 +104,7 @@ class SessionTile extends StatelessWidget {
   String _avatarName() {
     final r = room;
     if (r != null) {
-      if (r.name != null && r.name!.isNotEmpty) return r.name!;
+      if (r.name != null && r.name!.isNotEmpty) return _badge(r.name!);
       final cwd = r.cwd;
       if (cwd != null && cwd.isNotEmpty) {
         final segs = cwd.split('/').where((s) => s.isNotEmpty).toList();
@@ -225,7 +231,7 @@ class _TitleBlock extends StatelessWidget {
     final String title;
     if (r != null) {
       if (r.name != null && r.name!.isNotEmpty) {
-        title = r.name!;
+        title = _badge(r.name!);
       } else if (r.cwd != null && r.cwd!.isNotEmpty) {
         final segs = r.cwd!.split('/').where((s) => s.isNotEmpty).toList();
         title = segs.isNotEmpty ? segs.last : r.cwd!;
