@@ -3,6 +3,9 @@
 .*
 # but DO track CI workflows (the `.*` rule above would otherwise ignore .github/)
 !.github/
+!.gitignore
+!.metadata
+
 
 # orchestration: results são efêmeros (logs de execução de cada task);
 # INSTRUCTIONS.md e contracts/ ficam versionados (contrato compartilhado).
@@ -94,3 +97,6 @@ graphify-out
 marketing/
 
 openspec
+
+# local archive bundles (git backups kept out of repo)
+archive/
