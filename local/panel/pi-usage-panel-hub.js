@@ -313,7 +313,7 @@ function startServer(port) {
       return res.end(html);
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    const isApp = !!(tok && qtok === tok && !cok);
+    const isApp = isAppReq;  // App 标识=BasicAuth 头(原 token 判定会因 token 空误判网页形态); 电脑端永带 bar
     res.end((isApp ? PAGE.replace(/<div id='bar'>[\s\S]*?<\/div>/, "").replace('__CLIENT_T__', tok || '') : PAGE.replace('__CLIENT_T__', '')).replace('__CLIENT_V__', CLIENT_V));
   });
   // hub 模式:本机(youjia)不跑 pi,不扫本地会话
