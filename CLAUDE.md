@@ -1,3 +1,5 @@
+<!-- GENERATED FILE — DO NOT EDIT. Source of truth: AGENTS.md. Regenerate with `node scripts/sync-agents.mjs`. -->
+
 # Remote Pi — Orquestrador
 
 Você está na **raiz** do monorepo Remote Pi. Esta pasta é exclusivamente para **planejamento**.
