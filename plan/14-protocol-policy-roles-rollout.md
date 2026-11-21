@@ -108,6 +108,16 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 
 三个新提交：`a28927f2`（policy v2）、`8e32cfa3`（lan_addr 探测层）、本文件。
 
+## 第三轮收尾：确认体验补强（2026-11-22：192d01c2 + 051a0db0）
+
+**确认挂起补发（192d01c2）**：`PolicyConfirmer.pendingFrames()` 存 title/message，`session_sync` 处理时与 pi-ask bridge 的 `pendingRequests()` 并列回放挂起的 `extension_ui_request{method:confirm}`。修复缺口：confirm 弹出时手机不在线则永远看不见，120s 后静默拒绝——现在晚开 app 也能补答（窗口内）。
+
+**confirm_timeout_ms 可配（051a0db0）**：policy.json 增 `"confirm_timeout_ms": 300000`（正整数，parseConfig 拒绝非法值=fail-open 回默认）；`MeshPolicy.confirmTimeoutMs()` 默认 `DEFAULT_CONFIRM_TIMEOUT_MS=120_000`；agent_send 传入 PolicyConfirmer。外出场景可调大窗口。
+
+**部署（2026-11-22 07:24）**：build → 两份安装副本同步（policy/session·tools/transport·relay_client/mcp·mesh_server/mesh·verify/dist·index.js + node_modules/@remote-pi/protocol 全量重装）→ 两份 index.js 重跑 patch-remote-pi-drain.sh（均 PATCHED_OK）→ smoke 验证（deny broadcast ✓ / timeout 120000 ✓ / confirmation.js import ✓）→ 重启。备份 /tmp/rp-dist-backup-20261122-072134.tar.gz。
+
+**重启方法实测**：守护进程由 systemd --user 管理（父 pid 902）但 kill 后不自动 respawn（unit 非 Restart=always）。重启 = `kill <pid>` + `cd /opt/Devhub/Extensions/pi-packages/node_modules/remote-pi && nohup node dist/bin/supervisord.js >> ~/.pi/remote/supervisord.log 2>&1 &`，验证 `~/.pi/remote/supervisor.sock` 时间戳与日志 "[pi-supervisord] up"。
+
 ## 过程踩坑（复用价值）
 
 1. zod `frame()` 帮助函数参数必须 `<T extends string>`，否则 `z.literal` 推宽、`Extract<…>` 塌成 `never`
