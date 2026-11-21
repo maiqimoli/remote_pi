@@ -1,0 +1,76 @@
+# Plan/14 — 协议单源 + Policy + 签名角色包 落地记录（2026-11-22）
+
+> 起因：分析 [w01fb0ss/PiBot](https://github.com/w01fb0ss/PiBot)（基于 pi 内核的桌面多 Bot 应用）后，按「不要桌面、借鉴架构」落地四项改造。全部提交在本仓库 main 分支。
+
+## 提交清单
+
+| 提交 | 项 | 内容 |
+|---|---|---|
+| `1cc9c1e6` | P0 | `@remote-pi/protocol` 单一事实源（zod），codec 白名单由 schema 派生，修掉 6 个 frame 漏白名单 bug |
+| `a965a0cd` | P3 | 根 `AGENTS.md` 单源，`scripts/sync-agents.mjs` 生成 CLAUDE.md（`--check` 供 CI） |
+| `6d2d5975` | P1 | `src/policy/{policy,audit}.ts`：外发单点 policy + 脱敏审计 `policy-audit.jsonl` |
+| `f0d7965d` | P1.5 | presence/rooms 帧家族入 schema；`tools/protocol-contract-check.mjs` 契约门禁；`mesh/verify.ts` 换 schema 校验 |
+| （本机，未入库） | P2 | `scripts/rolepack.mjs`（已入库 `da63ef83`）；`pi-config-sync` 整包签名 + merge.mjs 验签门禁 |
+
+测试基线：**41 文件 834 通过 / 3 跳过**；契约校验 **31 文件 37 行全过**。
+
+## 1. 协议 schema 的正确用法
+
+**关键事实**：relay 是加密管道（`OuterEnvelope{peer,room,ct}`，内层永不解码）。它唯一解析的协议结构是 mesh-membership 三件套（`relay/src/mesh/verify.rs`）。25+17 个 message frame 的消费方是 Dart 侧（cockpit 和 app 都是 Flutter）。
+
+- 改协议的唯一入口：`pi-extension/packages/protocol/src/index.ts`（zod）→ `pnpm --filter @remote-pi/protocol gen:schema` → JSON Schema diff 进 PR
+- 三个 frame 家族：`ClientMessage`（17）/ `ServerMessage`（25）/ `RelayControlMessage`（13，presence/rooms）
+- 契约门禁（CI 可直接挂）：`node tools/protocol-contract-check.mjs`
+- Rust relay codegen：**未落地**——relay 用 vendor 目录（`relay/vendor` 替换 crates-io），typify 不在 vendor 里。落地步骤：`cargo vendor typify && 按提示改 .cargo/config.toml`，然后 dev-dependencies 加 `typify = "0.4"`，建 `relay/tests/protocol_schema.rs` 用 `typify::import_json_schema!` 编译 schema 并 round-trip（现成测试代码在本 plan 的 git 历史 `f0d7965d~1`）
+- Dart 侧：无成熟 schema→dart 生成器，用 fixture 对拍（31 个 `.orchestration/contracts/fixtures/*.jsonl`），dart CLI 不在本机，模板见下
+
+```dart
+// cockpit/tool/fixture_check.dart 骨架：每条 fixture 喂给 app 的消息模型
+// 解析失败或字段丢失 → exit 1；CI 里和 node tools/protocol-contract-check.mjs 并排跑
+```
+
+## 2. policy 单点（已生效）
+
+- 配置：`~/.pi/remote/sessions/local/policy.json`（或 `REMOTE_PI_POLICY_PATH`）。**进程启动时读一次，改配置要重启 daemon。**
+- 规则：首条命中生效；字段缺省或 `"*"` = 任意；缺失/损坏 = 全放行（fail-open）
+- 已上线的 v1：deny `broadcast`，其余 allow（观察一周再收紧）
+- 审计：`~/.pi/remote/sessions/local/policy-audit.jsonl`，每条含 `{ts, kind, actor, to, decision, reason, body_summary}`；token/password/secret/credential/api_key/authorization/cookie 递归抹除
+- 已验证真实生效：落地当天 audit 里已有 `actor:orq to:backend` 的生产条目
+
+```json
+{
+  "default": "allow",
+  "rules": [{ "to": "broadcast", "decision": "deny" }]
+}
+```
+
+## 3. 签名角色包 / pi-config-sync 迁移（已生效）
+
+- 工具：`scripts/rolepack.mjs`（零依赖）：`keygen / sign / verify / fingerprint / selftest`
+- kali 签发密钥：`~/.remote-pi/role-key.pem`（私钥不出本机）；受信公钥：`~/.remote-pi/trusted/role-key.pub.pem`
+- `pi-config-sync` 已整包签名（`role.json` v2 + `manifest.json` 33 文件全量 SHA-256 + `signature.json`），fingerprint `069939ebcf333890`
+- `merge.mjs` 开头强制验签（内联实现，包拷去无 Remote-pi checkout 的机器也能用）：重算全部文件哈希 + Ed25519 校验，不过即退出；无受信公钥时回退内嵌公钥并打警告（证完整性、不证来源）；`--allow-unsigned` 逃生口
+- 实战验证：签名后改 README 再验签，被正确拒绝；重签后 `merge.mjs --dry-run` 输出 `signature verified ok (role clilde-config-sync v2)`
+- **改包内任何文件（含 merge.mjs）后必须在 kali 重签**：`node ~/sbox/CLiLde/Remote-pi/scripts/rolepack.mjs sign ~/sbox/CLiLde/pi-config-sync --key ~/.remote-pi/role-key.pem`
+- 其他机器接收：`scp kali:~/.remote-pi/role-key.pub.pem ~/.remote-pi/trusted/role-key.pub.pem` 一次性
+- 签名保完整性不加密：auth-30/providers-30 含密钥，传输通道照旧
+
+## 4. mesh/verify.ts 换 schema（已生效）
+
+结构校验交给 `MeshHeaderWireSchema`；本文件只留签名数学、`owner_pk` 32 字节检查、camelCase 投影。错误消息带 issue path（`mesh: members[1].remote_epk invalid (...)`），消费方与测试断言不变。注意：`nickname` 在 schema 里是 `.nullish()`——手工校验器原行为是「null 当作缺省」。
+
+## 过程踩坑（复用价值）
+
+1. zod `frame()` 帮助函数参数必须 `<T extends string>`，否则 `z.literal` 推宽、`Extract<…>` 塌成 `never`
+2. vitest `describe` 体重会在测试执行前跑 `rmSync(tmpdir)`——temp 目录生命周期挂 hook
+3. 测试不得依赖宿主策略文件：tools.test.ts 已把 `REMOTE_PI_POLICY_PATH` 钉到不存在路径（broadcast 现在被真实 policy 拒绝，曾经红过一次）
+4. JSON Schema 校验器：`integer` 是 `number` 的子集，必须显式处理；`required` 别漏
+5. 签名后改包内文件 → 验签必拒（这是特性）。重签再交付
+
+## 后续待办
+
+- [ ] relay vendor typify → `tests/protocol_schema.rs`（代码在 f0d7965d~1 历史）
+- [ ] cockpit/app 加 fixture 对拍 dart 测试（dart CLI 本机没有，装 Flutter SDK 后可跑）
+- [ ] policy v2：按 audit 一周数据收紧到白名单模式
+- [ ] `pi-config-sync/payload` 目录名含敏感文件明文，考虑改名为 `signed-package/`
+- [ ] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
