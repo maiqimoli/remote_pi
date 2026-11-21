@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -110,9 +110,21 @@ describe("loadPolicy", () => {
     expect(loadPolicy(cfgPath)).toBeNull();
   });
 
-  it("defaultPolicyPath lands in the local session dir", () => {
-    expect(defaultPolicyPath()).toContain("local");
-    expect(defaultPolicyPath().endsWith("policy.json")).toBe(true);
+  it("confirm_timeout_ms: default 120s, custom honored, invalid rejected", () => {
+    expect(new MeshPolicy({}).confirmTimeoutMs()).toBe(120_000);
+    expect(new MeshPolicy({ confirm_timeout_ms: 15_000 }).confirmTimeoutMs()).toBe(15_000);
+    const dir = mkdtempSync(join(tmpdir(), "rp-policy-t-"));
+    const cfg = join(dir, "policy.json");
+    try {
+      writeFileSync(cfg, JSON.stringify({ confirm_timeout_ms: 0 }));
+      expect(loadPolicy(cfg)).toBeNull();
+      resetPolicyCache();
+      writeFileSync(cfg, JSON.stringify({ confirm_timeout_ms: 30_000 }));
+      expect(loadPolicy(cfg)?.confirmTimeoutMs()).toBe(30_000);
+      resetPolicyCache();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
 });

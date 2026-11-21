@@ -50,6 +50,9 @@ export interface PolicyRule {
 
 export interface PolicyConfig {
   default?: PolicyDecision;
+  /** How long a `confirm` verdict waits for the owner before defaulting to
+   *  deny. Seconds-precision integer, default 120000 ms. */
+  confirm_timeout_ms?: number;
   rules?: PolicyRule[];
 }
 
@@ -96,6 +99,12 @@ function parseConfig(raw: string): PolicyConfig {
       throw new Error("policy: data_sources must be a string array");
     }
   }
+  if (
+    cfg.confirm_timeout_ms !== undefined &&
+    (!Number.isInteger(cfg.confirm_timeout_ms) || cfg.confirm_timeout_ms <= 0)
+  ) {
+    throw new Error("policy: confirm_timeout_ms must be a positive integer");
+  }
   return cfg;
 }
 
@@ -103,13 +112,22 @@ function fieldMatches(pattern: string | undefined, value: string): boolean {
   return pattern === undefined || pattern === "*" || pattern === value;
 }
 
+export const DEFAULT_CONFIRM_TIMEOUT_MS = 120_000;
+
 export class MeshPolicy {
   private readonly rules: PolicyRule[];
   private readonly fallback: PolicyDecision;
+  private readonly confirmTimeout: number;
 
   constructor(config: PolicyConfig) {
     this.rules = [...(config.rules ?? [])];
     this.fallback = config.default ?? "allow";
+    this.confirmTimeout = config.confirm_timeout_ms ?? DEFAULT_CONFIRM_TIMEOUT_MS;
+  }
+
+  /** Park duration for confirm verdicts. */
+  confirmTimeoutMs(): number {
+    return this.confirmTimeout;
   }
 
   /** First matching rule wins; otherwise the configured default. */

@@ -147,6 +147,7 @@ export function registerAgentTools(
         const granted = await policyConfirmer().request({
           title: "Confirm mesh send",
           message: `${peer.name()} -> ${to}\n${redactBody(body)}`,
+          timeoutMs: policy?.confirmTimeoutMs(),
         });
         if (!granted) {
           void appendPolicyAudit(policyAudit, {
