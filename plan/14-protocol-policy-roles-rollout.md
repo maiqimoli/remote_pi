@@ -59,6 +59,37 @@
 
 结构校验交给 `MeshHeaderWireSchema`；本文件只留签名数学、`owner_pk` 32 字节检查、camelCase 投影。错误消息带 issue path（`mesh: members[1].remote_epk invalid (...)`），消费方与测试断言不变。注意：`nickname` 在 schema 里是 `.nullish()`——手工校验器原行为是「null 当作缺省」。
 
+## 5. 部署（2026-11-22 已完成）
+
+本机有两份安装副本，都要同步补丁（policy 门禁在**每个 agent 进程内**，不是 broker——改了工作树不等于生效）：
+
+| 副本 | 用途 |
+|---|---|
+| `~/.pi/agent/npm/node_modules/remote-pi` | pi/claude 会话加载的扩展 + MCP（本会话的 agent_send 就来自这里） |
+| `/opt/Devhub/Extensions/pi-packages/node_modules/remote-pi` | supervisord 服务 ExecStart 指向这里 |
+
+已做的同步（两个副本同样处理）：
+
+```bash
+# 1) dist 补丁文件（不动 index.js —— 那里有 drain 热修 patch-remote-pi-drain.sh）
+cp pi-extension/dist/policy/*       <install>/dist/policy/          # 新目录
+cp pi-extension/dist/protocol/*     <install>/dist/protocol/        # types.js 已是 re-export shim
+cp pi-extension/dist/mesh/verify.*  <install>/dist/mesh/
+cp pi-extension/dist/session/tools.* <install>/dist/session/
+cp pi-extension/dist/mcp/mesh_server.* <install>/dist/mcp/
+# 2) 协议包本体（shim 的 import 目标）
+cp -r pi-extension/packages/protocol <install>/node_modules/@remote-pi/protocol
+# 3) 验证
+node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/policy/policy.js');console.log(loadPolicy().check('broadcast','x'))"
+# 4) systemctl --user restart remote-pi-supervisord.service
+```
+
+验证结果：两副本 `check('broadcast')` 均返回 deny；`verify.js` 在裸 node 下可导入（@remote-pi/protocol 解析正常）；服务已重启。
+
+**注意**：已在跑的会话（含本会话）内存里还是旧模块，**新开的 pi/claude 会话才吃到 policy 门禁**。要强制全部生效就重启对应会话。
+
+同步前 diff 确认过安装版与工作树的差异全部来自本次提交（无未知热修会被覆盖）；index.js 未触碰，drain 补丁完好。
+
 ## 过程踩坑（复用价值）
 
 1. zod `frame()` 帮助函数参数必须 `<T extends string>`，否则 `z.literal` 推宽、`Extract<…>` 塌成 `never`
@@ -69,8 +100,10 @@
 
 ## 后续待办
 
+- [x] 两副本 dist 同步 + 公钥分发（mibook/windows190 哈希校验 MATCH，2026-11-22）
 - [ ] relay vendor typify → `tests/protocol_schema.rs`（代码在 f0d7965d~1 历史）
 - [ ] cockpit/app 加 fixture 对拍 dart 测试（dart CLI 本机没有，装 Flutter SDK 后可跑）
 - [ ] policy v2：按 audit 一周数据收紧到白名单模式
+- [ ] 下次发版把 policy 门禁并入 remote-pi 正式包，替代手工 dist 同步
 - [ ] `pi-config-sync/payload` 目录名含敏感文件明文，考虑改名为 `signed-package/`
 - [ ] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
