@@ -4766,6 +4766,11 @@ function _handleSessionSync(
   for (const req of _extensionUiBridge?.pendingRequests() ?? []) {
     sender.send(req);
   }
+  // Parked policy confirmations replay too (plan/14): an owner opening the
+  // app after the confirm fired still gets to answer before the timeout.
+  for (const req of policyConfirmer().pendingFrames()) {
+    sender.send(req);
+  }
 }
 
 /**

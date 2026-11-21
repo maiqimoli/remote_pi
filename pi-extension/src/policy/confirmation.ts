@@ -17,6 +17,8 @@ export interface ConfirmRequest {
 }
 
 interface PendingConfirm {
+  title: string;
+  message: string;
   resolve: (ok: boolean) => void;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -59,7 +61,7 @@ export class PolicyConfirmer {
         this.pending.delete(id);
         resolve(false);
       }, timeoutMs);
-      this.pending.set(id, { resolve, timer });
+      this.pending.set(id, { title: req.title, message: req.message, resolve, timer });
       const frame = {
         type: "extension_ui_request" as const,
         id,
@@ -82,6 +84,36 @@ export class PolicyConfirmer {
         resolve(false);
       }
     });
+  }
+
+  /** Frames for confirms still parked, for session_sync replay: an owner
+   *  that connects AFTER the confirm fired never saw the dialog, and without
+   *  a replay it would silently time out to deny. Same hole the pi-ask
+   *  bridge closes with pendingRequests(). */
+  pendingFrames(): Array<{
+    type: "extension_ui_request";
+    id: string;
+    method: "confirm";
+    title: string;
+    message: string;
+  }> {
+    const out: Array<{
+      type: "extension_ui_request";
+      id: string;
+      method: "confirm";
+      title: string;
+      message: string;
+    }> = [];
+    for (const [id, entry] of this.pending) {
+      out.push({
+        type: "extension_ui_request",
+        id,
+        method: "confirm",
+        title: entry.title,
+        message: entry.message,
+      });
+    }
+    return out;
   }
 
   /** Feed an inbound extension_ui_response. Returns true when consumed. */

@@ -48,6 +48,19 @@ describe("PolicyConfirmer", () => {
     expect(c.handleResponse({ type: "extension_ui_response", id: "x" })).toBe(false);
   });
 
+  it("pendingFrames replays parked confirms for session_sync (plan/14)", async () => {
+    const c = new PolicyConfirmer();
+    c.setBroadcast(() => {});
+    void c.request({ title: "Send to pc:repo@claude", message: "body", timeoutMs: 5000 });
+    const frames = c.pendingFrames();
+    expect(frames).toHaveLength(1);
+    expect(frames[0].method).toBe("confirm");
+    expect(frames[0].title).toBe("Send to pc:repo@claude");
+    // answering the replayed frame resolves the original promise
+    expect(c.handleResponse(makeResponse(frames[0].id, true))).toBe(true);
+    expect(c.pendingFrames()).toHaveLength(0);
+  });
+
   it("dispose resolves parked confirms false", async () => {
     const c = new PolicyConfirmer();
     c.setBroadcast(() => {});
