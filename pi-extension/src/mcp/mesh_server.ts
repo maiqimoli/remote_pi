@@ -22,6 +22,8 @@ import { loadLocalConfig, defaultAgentName, localConfigExists } from "../session
 import { formatMeshAckResult } from "./mesh_result.js";
 import { sessionSockPath, sessionAuditPath, LOCAL_SESSION_NAME } from "../session/global_config.js";
 import { resolveRelayUrl } from "../config.js";
+import { ALLOW_ALL, loadPolicy, policyAuditPath } from "../policy/policy.js";
+import { appendPolicyAudit } from "../policy/audit.js";
 import { acquireCwdLock, type AcquiredLock } from "../session/cwd_lock.js";
 import { realpathSync } from "node:fs";
 
@@ -50,6 +52,7 @@ const AGENT_NAME = _nameOverride ?? _cfg.agent_name ?? defaultAgentName(_cwd);
 // Platform-aware (plan/40): POSIX → broker.sock file; Windows → named pipe.
 const BROKER_SOCK = sessionSockPath(LOCAL_SESSION_NAME);
 const AUDIT_PATH = sessionAuditPath(LOCAL_SESSION_NAME);
+const POLICY_AUDIT_PATH = policyAuditPath();
 
 // ── Incoming message buffer ───────────────────────────────────────────────────
 
@@ -161,8 +164,30 @@ mcp.registerTool("agent_send", {
   if (to === mesh.address() || to === mesh.name()) {
     return { content: [{ type: "text" as const, text: "Cannot send to yourself" }], isError: true };
   }
-  try {
-    if (to === "broadcast") {
+      // Policy gate + audit — same decision point as the pi tool surface.
+      const policy = loadPolicy();
+      const verdict = policy ? policy.check(to, mesh.name()) : ALLOW_ALL;
+      if (verdict.decision === "deny") {
+        void appendPolicyAudit(POLICY_AUDIT_PATH, {
+          kind: "denied",
+          actor: mesh.name(),
+          to,
+          verdict,
+          re: re ?? null,
+          body,
+        });
+        return { content: [{ type: "text" as const, text: `Refused by mesh policy: ${verdict.reason}` }], isError: true };
+      }
+      void appendPolicyAudit(POLICY_AUDIT_PATH, {
+        kind: "mesh_send",
+        actor: mesh.name(),
+        to,
+        verdict,
+        re: re ?? null,
+        body,
+      });
+      try {
+        if (to === "broadcast") {
       await mesh.send(to, body, re ?? null);
       return { content: [{ type: "text" as const, text: "Broadcast sent" }] };
     }

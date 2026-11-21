@@ -1,5 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { ALLOW_ALL, loadPolicy, policyAuditPath } from "../policy/policy.js";
+import { appendPolicyAudit } from "../policy/audit.js";
 import type { TransportErrorReason } from "./envelope.js";
 import type { AckResult, SessionPeer } from "./peer.js";
 
@@ -110,6 +112,36 @@ export function registerAgentTools(
           details,
         };
       }
+
+      // ── Policy gate + audit (single decision point for outbound mesh sends).
+      // Unconfigured policy = ALLOW_ALL, so default behavior is unchanged.
+      const policy = loadPolicy();
+      const verdict = policy ? policy.check(to, peer.name()) : ALLOW_ALL;
+      const policyAudit = policyAuditPath();
+      if (verdict.decision === "deny") {
+        void appendPolicyAudit(policyAudit, {
+          kind: "denied",
+          actor: peer.name(),
+          to,
+          verdict,
+          re: re ?? null,
+          body,
+        });
+        const msg = `Refused by mesh policy: ${verdict.reason}`;
+        const details: SendDetails = { status: "refused", ok: false, error: msg };
+        return {
+          content: [{ type: "text", text: msg }],
+          details,
+        };
+      }
+      void appendPolicyAudit(policyAudit, {
+        kind: "mesh_send",
+        actor: peer.name(),
+        to,
+        verdict,
+        re: re ?? null,
+        body,
+      });
 
       const isUnicast = to !== "broadcast";
 
@@ -241,6 +273,31 @@ export function registerAgentTools(
           details: { error: msg },
         };
       }
+      // Policy gate + audit — mirrors agent_send above (same deny semantics).
+      const policy = loadPolicy();
+      const verdict = policy ? policy.check(to, peer.name()) : ALLOW_ALL;
+      const policyAudit = policyAuditPath();
+      if (verdict.decision === "deny") {
+        void appendPolicyAudit(policyAudit, {
+          kind: "denied",
+          actor: peer.name(),
+          to,
+          verdict,
+          body,
+        });
+        const msg = `Refused by mesh policy: ${verdict.reason}`;
+        return {
+          content: [{ type: "text", text: msg }],
+          details: { error: msg },
+        };
+      }
+      void appendPolicyAudit(policyAudit, {
+        kind: "mesh_request",
+        actor: peer.name(),
+        to,
+        verdict,
+        body,
+      });
       const timeout = typeof timeout_ms === "number" && timeout_ms > 0
         ? timeout_ms
         : LEGACY_REQUEST_TIMEOUT_MS;
