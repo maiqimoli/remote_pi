@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ALLOW_ALL, loadPolicy, policyAuditPath } from "../policy/policy.js";
-import { appendPolicyAudit } from "../policy/audit.js";
+import { appendPolicyAudit, redactBody } from "../policy/audit.js";
+import { policyConfirmer } from "../policy/confirmation.js";
 import type { TransportErrorReason } from "./envelope.js";
 import type { AckResult, SessionPeer } from "./peer.js";
 
@@ -116,7 +117,7 @@ export function registerAgentTools(
       // ── Policy gate + audit (single decision point for outbound mesh sends).
       // Unconfigured policy = ALLOW_ALL, so default behavior is unchanged.
       const policy = loadPolicy();
-      const verdict = policy ? policy.check(to, peer.name()) : ALLOW_ALL;
+      let verdict = policy ? policy.check(to, peer.name(), { body }) : ALLOW_ALL;
       const policyAudit = policyAuditPath();
       if (verdict.decision === "deny") {
         void appendPolicyAudit(policyAudit, {
@@ -133,6 +134,37 @@ export function registerAgentTools(
           content: [{ type: "text", text: msg }],
           details,
         };
+      }
+      if (verdict.decision === "confirm") {
+        void appendPolicyAudit(policyAudit, {
+          kind: "confirm_requested",
+          actor: peer.name(),
+          to,
+          verdict,
+          re: re ?? null,
+          body,
+        });
+        const granted = await policyConfirmer().request({
+          title: "Confirm mesh send",
+          message: `${peer.name()} -> ${to}\n${redactBody(body)}`,
+        });
+        if (!granted) {
+          void appendPolicyAudit(policyAudit, {
+            kind: "denied",
+            actor: peer.name(),
+            to,
+            verdict: { decision: "deny", reason: "confirm not granted (timeout or rejected)" },
+            re: re ?? null,
+            body,
+          });
+          const msg = "Refused by mesh policy: owner did not confirm the send.";
+          const details: SendDetails = { status: "refused", ok: false, error: msg };
+          return {
+            content: [{ type: "text", text: msg }],
+            details,
+          };
+        }
+        verdict = { decision: "allow", reason: "confirmed by owner" };
       }
       void appendPolicyAudit(policyAudit, {
         kind: "mesh_send",
@@ -274,10 +306,12 @@ export function registerAgentTools(
         };
       }
       // Policy gate + audit — mirrors agent_send above (same deny semantics).
+      // confirm here degrades to deny: the deprecated synchronous surface has
+      // no way to park a confirmation UX; use agent_send for confirm-gated sends.
       const policy = loadPolicy();
-      const verdict = policy ? policy.check(to, peer.name()) : ALLOW_ALL;
+      const verdict = policy ? policy.check(to, peer.name(), { body }) : ALLOW_ALL;
       const policyAudit = policyAuditPath();
-      if (verdict.decision === "deny") {
+      if (verdict.decision !== "allow") {
         void appendPolicyAudit(policyAudit, {
           kind: "denied",
           actor: peer.name(),

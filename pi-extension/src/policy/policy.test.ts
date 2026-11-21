@@ -2,7 +2,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createRequire } from "node:module";
 import { MeshPolicy, defaultPolicyPath, loadPolicy, resetPolicyCache, type PolicyConfig } from "./policy.js";
+
+const require_ = createRequire(import.meta.url);
 import { appendPolicyAudit, redactBody } from "./audit.js";
 import { readFileSync } from "node:fs";
 
@@ -35,6 +38,54 @@ describe("MeshPolicy", () => {
     const p = new MeshPolicy({ rules: [{ from: "rogue", decision: "deny" }] });
     expect(p.check("a@b", "rogue").decision).toBe("deny");
     expect(p.check("a@b", "nice").decision).toBe("allow");
+  });
+
+  it("cross_pc=true matches only colonized addresses (plan/14)", () => {
+    const p = new MeshPolicy({ rules: [{ cross_pc: true, decision: "confirm" }] });
+    expect(p.check("192.168.31.11:repo@claude").decision).toBe("confirm");
+    expect(p.check("repo@claude").decision).toBe("allow");
+  });
+
+  it("cross_pc=false matches only local addresses", () => {
+    const p = new MeshPolicy({ rules: [{ cross_pc: false, decision: "deny" }] });
+    expect(p.check("repo@claude").decision).toBe("deny");
+    expect(p.check("pc:repo@claude").decision).toBe("allow");
+  });
+
+  it("data_sources matches bodies carrying images (plan/14)", () => {
+    const p = new MeshPolicy({ rules: [{ data_sources: ["images"], decision: "deny" }] });
+    const body = { text: "look", images: [{ data: "AA==", mime: "image/png" }] };
+    expect(p.check("a@b", "", { body }).decision).toBe("deny");
+    expect(p.check("a@b", "", { body: { text: "plain" } }).decision).toBe("allow");
+    expect(p.check("a@b", "", { body: { images: [] } }).decision).toBe("allow");
+  });
+
+  it("confirm decision surfaces in verdicts (plan/14)", () => {
+    const p = new MeshPolicy({ rules: [{ to: "broadcast", decision: "confirm" }] });
+    expect(p.check("broadcast").decision).toBe("confirm");
+  });
+
+  it("rejects malformed v2 rule fields at the config boundary", () => {
+    // Validation lives in parseConfig (the JSON boundary); MeshPolicy trusts
+    // typed input. Exercise it through loadPolicy like production does.
+    const { mkdtempSync, writeFileSync, rmSync } = require_("node:fs");
+    const { tmpdir } = require_("node:os");
+    const { join } = require_("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "rp-policy-v2-"));
+    const cfg = join(dir, "policy.json");
+    try {
+      writeFileSync(cfg, JSON.stringify({ rules: [{ decision: "maybe" }] }));
+      expect(loadPolicy(cfg)).toBeNull();
+      resetPolicyCache();
+      writeFileSync(cfg, JSON.stringify({ rules: [{ decision: "deny", data_sources: "images" }] }));
+      expect(loadPolicy(cfg)).toBeNull();
+      resetPolicyCache();
+      writeFileSync(cfg, JSON.stringify({ rules: [{ decision: "confirm", data_sources: ["images"] }] }));
+      expect(loadPolicy(cfg)?.check("a@b", "", { body: { images: [{ data: "x", mime: "m" }] } }).decision).toBe("confirm");
+      resetPolicyCache();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

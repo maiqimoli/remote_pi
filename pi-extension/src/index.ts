@@ -75,6 +75,7 @@ import {
   type ExtensionUiBridge,
 } from "./extension_ui_bridge.js";
 import { roomIdFor } from "./rooms.js";
+import { policyConfirmer } from "./policy/confirmation.js";
 import { registerAgentTools } from "./session/tools.js";
 import { formatPeerInventory } from "./session/peer_inventory.js";
 import { MeshNode } from "./session/mesh_node.js";
@@ -2128,6 +2129,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // factory re-run (new pi session) can't leak subscriptions or double-send.
   _extensionUiBridge?.dispose();
   _extensionUiBridge = createExtensionUiBridge(pi, _broadcastToActive);
+  policyConfirmer().setBroadcast((frame) => {
+    void _broadcastToActive(frame as ServerMessage);
+  });
 
   // Plano 19: ensure ~/.pi/remote/{sessions,skills}/ exist and deploy the
   // agent-network skill on first load. resources_discover lets Pi find it.
@@ -2422,6 +2426,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     if (!_extensionUiBridge) {
       _extensionUiBridge = createExtensionUiBridge(pi, _broadcastToActive);
     }
+    policyConfirmer().setBroadcast((frame) => {
+      void _broadcastToActive(frame as ServerMessage);
+    });
     // Rearm a reused-but-disposed instance. The session_shutdown teardown (below)
     // sets _disposed=true assuming the host re-evaluates THIS module fresh for the
     // replacement session, yielding a new instance with _disposed=false. Some hosts
@@ -4488,6 +4495,9 @@ export function _routeClientMessageFrom(
     return;
   }
   if (msg.type === "extension_ui_response") {
+    // Policy confirmations own their ids (policy-confirm-*); everything else
+    // is a pi-ask flow and goes to the bridge.
+    if (policyConfirmer().handleResponse(msg)) return;
     _extensionUiBridge?.respond(msg);
     return;
   }

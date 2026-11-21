@@ -12,35 +12,50 @@
  *
  * Shape:
  *   {
- *     "default": "allow" | "deny",          // optional, default "allow"
+ *     "default": "allow" | "deny" | "confirm",   // optional, default "allow"
  *     "rules": [
  *       { "to": "192.168.31.11@claude", "decision": "deny" },
- *       { "to": "broadcast", "decision": "allow" },
+ *       { "cross_pc": true, "decision": "confirm" },
+ *       { "data_sources": ["images"], "to": "broadcast", "decision": "deny" },
  *       { "to": "*", "decision": "deny" }
  *     ]
  *   }
  *
  * Rule matching: first matching rule wins; a missing or "*" field matches
- * anything; `to` matches the raw target string (peer address, name, or
- * "broadcast") verbatim — the same opaque string the tool received.
+ * anything; `to` matches the raw target string verbatim (peer address, name,
+ * or "broadcast"). `cross_pc` filters by address shape ("<pc>:..." has a
+ * colon). `data_sources` filters by what the body carries — "images" today.
+ *
+ * decision "confirm": the send is parked until the paired app answers an
+ * extension_ui_request {method:"confirm"} (see confirmation.ts). No app
+ * reachable -> deny after timeout (default-deny, audit records why).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_SESSION_NAME, sessionsDir } from "../session/global_config.js";
 
-export type PolicyDecision = "allow" | "deny";
+export type PolicyDecision = "allow" | "deny" | "confirm";
 
 export interface PolicyRule {
   /** Actor name; absent or "*" matches any actor. */
   from?: string;
   /** Raw target string (address, name, or "broadcast"); absent or "*" matches any. */
   to?: string;
+  /** true -> matches only cross-PC addresses (containing ":"); false -> only local. */
+  cross_pc?: boolean;
+  /** Matches when the message body carries any of these sources ("images" today). */
+  data_sources?: string[];
   decision: PolicyDecision;
 }
 
 export interface PolicyConfig {
   default?: PolicyDecision;
   rules?: PolicyRule[];
+}
+
+export interface PolicySendContext {
+  /** Outgoing message body, inspected for data sources (never logged raw). */
+  body?: unknown;
 }
 
 export interface PolicyVerdict {
@@ -51,15 +66,34 @@ export interface PolicyVerdict {
 
 export const ALLOW_ALL: PolicyVerdict = { decision: "allow", reason: "no policy configured" };
 
+/** Sources carried by a body, per the Plan/30 wire shape. Extensible: new
+ *  source detectors go here, rules just name the source string. */
+export function detectBodySources(body: unknown): string[] {
+  const out: string[] = [];
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const images = (body as Record<string, unknown>)["images"];
+    if (Array.isArray(images) && images.length > 0) out.push("images");
+  }
+  return out;
+}
+
 function parseConfig(raw: string): PolicyConfig {
   const cfg = JSON.parse(raw) as PolicyConfig;
   if (cfg !== null && typeof cfg !== "object") throw new Error("policy: not an object");
-  if (cfg.default !== undefined && cfg.default !== "allow" && cfg.default !== "deny") {
-    throw new Error('policy: default must be "allow" or "deny"');
+  if (
+    cfg.default !== undefined &&
+    cfg.default !== "allow" &&
+    cfg.default !== "deny" &&
+    cfg.default !== "confirm"
+  ) {
+    throw new Error('policy: default must be "allow", "deny" or "confirm"');
   }
   for (const r of cfg.rules ?? []) {
-    if (!r || (r.decision !== "allow" && r.decision !== "deny")) {
-      throw new Error("policy: every rule needs decision allow|deny");
+    if (!r || (r.decision !== "allow" && r.decision !== "deny" && r.decision !== "confirm")) {
+      throw new Error("policy: every rule needs decision allow|deny|confirm");
+    }
+    if (r.data_sources !== undefined && !Array.isArray(r.data_sources)) {
+      throw new Error("policy: data_sources must be a string array");
     }
   }
   return cfg;
@@ -79,14 +113,24 @@ export class MeshPolicy {
   }
 
   /** First matching rule wins; otherwise the configured default. */
-  check(to: string, from = ""): PolicyVerdict {
+  check(to: string, from = "", ctx: PolicySendContext = {}): PolicyVerdict {
+    const crossPc = to.includes(":");
+    const sources = detectBodySources(ctx.body);
     for (const rule of this.rules) {
-      if (fieldMatches(rule.to, to) && fieldMatches(rule.from, from)) {
-        return {
-          decision: rule.decision,
-          reason: `matched rule ${rule.from ?? "*"} -> ${rule.to ?? "*"} => ${rule.decision}`,
-        };
+      if (!fieldMatches(rule.to, to)) continue;
+      if (!fieldMatches(rule.from, from)) continue;
+      if (rule.cross_pc !== undefined && rule.cross_pc !== crossPc) continue;
+      if (rule.data_sources !== undefined && !rule.data_sources.some((s) => sources.includes(s))) {
+        continue;
       }
+      return {
+        decision: rule.decision,
+        reason:
+          `matched rule ${rule.from ?? "*"} -> ${rule.to ?? "*"}` +
+          `${rule.cross_pc !== undefined ? ` cross_pc=${rule.cross_pc}` : ""}` +
+          `${rule.data_sources ? ` sources=[${rule.data_sources.join(",")}]` : ""}` +
+          ` => ${rule.decision}`,
+      };
     }
     return { decision: this.fallback, reason: `default (${this.fallback})` };
   }
@@ -112,13 +156,12 @@ export function loadPolicy(envPath?: string): MeshPolicy | null {
   return cached;
 }
 
+/** Test hook — drop the cached policy. */
+export function resetPolicyCache(): void {
+  cached = null;
+}
 
 /** NDJSON audit log next to the broker's routing audit. */
 export function policyAuditPath(): string {
   return join(sessionsDir(), LOCAL_SESSION_NAME, "policy-audit.jsonl");
-}
-
-/** Test hook — drop the cached policy. */
-export function resetPolicyCache(): void {
-  cached = null;
 }

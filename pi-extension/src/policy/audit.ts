@@ -41,7 +41,7 @@ function scrub(value: unknown, depth: number): unknown {
 }
 
 export interface PolicyAuditEntry {
-  kind: "mesh_send" | "mesh_request" | "denied";
+  kind: "mesh_send" | "mesh_request" | "denied" | "confirm_requested";
   actor: string;
   to: string;
   verdict: PolicyVerdict;

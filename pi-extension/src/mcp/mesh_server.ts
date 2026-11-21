@@ -165,9 +165,11 @@ mcp.registerTool("agent_send", {
     return { content: [{ type: "text" as const, text: "Cannot send to yourself" }], isError: true };
   }
       // Policy gate + audit — same decision point as the pi tool surface.
+      // confirm degrades to deny here: the Claude MCP surface has no broadcast
+      // path to the paired app, so a confirmation UX cannot be surfaced.
       const policy = loadPolicy();
-      const verdict = policy ? policy.check(to, mesh.name()) : ALLOW_ALL;
-      if (verdict.decision === "deny") {
+      const verdict = policy ? policy.check(to, mesh.name(), { body }) : ALLOW_ALL;
+      if (verdict.decision !== "allow") {
         void appendPolicyAudit(POLICY_AUDIT_PATH, {
           kind: "denied",
           actor: mesh.name(),
@@ -176,7 +178,10 @@ mcp.registerTool("agent_send", {
           re: re ?? null,
           body,
         });
-        return { content: [{ type: "text" as const, text: `Refused by mesh policy: ${verdict.reason}` }], isError: true };
+        const why = verdict.decision === "confirm"
+          ? "Refused by mesh policy: this send needs owner confirmation — run it from a pi session (agent_send)."
+          : `Refused by mesh policy: ${verdict.reason}`;
+        return { content: [{ type: "text" as const, text: why }], isError: true };
       }
       void appendPolicyAudit(POLICY_AUDIT_PATH, {
         kind: "mesh_send",
