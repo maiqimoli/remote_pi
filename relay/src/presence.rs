@@ -11,6 +11,8 @@ struct Inner {
     subscriptions_by: HashMap<String, HashSet<String>>,
     /// Epoch-ms timestamp of the most recent disconnect for each peer.
     last_offline_ts: HashMap<String, i64>,
+    /// peer_id -> advertised LAN listener address (plan/15 LAN-direct probing).
+    lan_addr: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -18,11 +20,15 @@ pub struct PresenceManager {
     inner: Arc<Mutex<Inner>>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Debug, Clone)]
 pub struct PeerPresence {
     pub peer: String,
     pub online: bool,
     pub since_ts: Option<i64>,
+    /// Advertised LAN listener address (`ip:port`), when the peer shared one
+    /// in its hello (plan/15 LAN-direct probing). Absent = unknown/none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lan_addr: Option<String>,
 }
 
 impl PresenceManager {
@@ -89,8 +95,6 @@ impl PresenceManager {
             .unwrap_or_default()
     }
 
-    /// Builds a presence snapshot for `peers`. `is_online` is called while holding
-    /// the presence lock, keeping the snapshot consistent.
     pub async fn snapshot(
         &self,
         peers: &[String],
@@ -110,24 +114,59 @@ impl PresenceManager {
                     peer: peer.clone(),
                     online,
                     since_ts,
+                    lan_addr: g.lan_addr.get(peer.as_str()).cloned(),
                 }
             })
             .collect()
     }
 
+    /// Records the LAN listener address a peer advertised in its hello.
+    pub async fn set_lan_addr(&self, peer: &str, addr: Option<String>) {
+        let mut g = self.inner.lock().await;
+        match addr {
+            Some(a) => {
+                g.lan_addr.insert(peer.to_string(), a);
+            }
+            None => {
+                g.lan_addr.remove(peer);
+            }
+        }
+    }
+
+    /// Current advertised LAN address, for `peer_online` emission.
+    pub async fn lan_addr_of(&self, peer: &str) -> Option<String> {
+        self.inner.lock().await.lan_addr.get(peer).cloned()
+    }
+
     /// Records when `peer` went offline (stored for `since_ts` in future snapshots).
     pub async fn record_offline(&self, peer: &str, ts: i64) {
-        self.inner
-            .lock()
-            .await
-            .last_offline_ts
-            .insert(peer.to_string(), ts);
+        let mut g = self.inner.lock().await;
+        g.last_offline_ts.insert(peer.to_string(), ts);
+        // A stale LAN address is worse than none: drop it on offline.
+        g.lan_addr.remove(peer);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn lan_addr_lifecycle() {
+        let pm = PresenceManager::new();
+        pm.set_lan_addr("P1", Some("192.168.31.40:44017".into())).await;
+        let snap = pm.snapshot(&["P1".to_string()], |_| true).await;
+        assert_eq!(snap[0].lan_addr.as_deref(), Some("192.168.31.40:44017"));
+        // Offline clears the address — a stale endpoint is worse than none.
+        pm.record_offline("P1", 1716234500000).await;
+        let snap = pm.snapshot(&["P1".to_string()], |_| false).await;
+        assert_eq!(snap[0].lan_addr, None);
+        assert_eq!(snap[0].since_ts, Some(1716234500000));
+        // Clearing explicitly also works.
+        pm.set_lan_addr("P1", Some("10.0.0.2:44017".into())).await;
+        pm.set_lan_addr("P1", None).await;
+        assert_eq!(pm.lan_addr_of("P1").await, None);
+    }
 
     #[tokio::test]
     async fn subscribe_replaces_list() {

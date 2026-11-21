@@ -85,11 +85,16 @@ impl PeerRegistry {
         peer_id: String,
         room_meta: RoomMeta,
         tx: mpsc::UnboundedSender<Message>,
+        lan_addr: Option<String>,
     ) -> u64 {
         let room_id = room_meta.room_id.clone();
         let key = (peer_id.clone(), room_id.clone());
 
         let conn_id = self.next_conn.fetch_add(1, Ordering::Relaxed);
+
+        // Advertise (or clear) the peer's LAN listener before the online
+        // transition fires, so peer_online carries a fresh address.
+        self.presence.set_lan_addr(&peer_id, lan_addr).await;
 
         // Compute both flags **before** the insert so they reflect the prior
         // state of the registry.
@@ -125,7 +130,11 @@ impl PeerRegistry {
         let sub_count = pres_subs.len() as u64;
         if sub_count > 0 {
             if was_offline_before {
-                let msg = serde_json::json!({"type": "peer_online", "peer": peer_id}).to_string();
+                let mut msg = serde_json::json!({"type": "peer_online", "peer": peer_id});
+                if let Some(addr) = self.presence.lan_addr_of(&peer_id).await {
+                    msg["lan_addr"] = addr.into();
+                }
+                let msg = msg.to_string();
                 for sub in pres_subs {
                     self.forward_to_all_rooms_of(&sub, Message::Text(msg.clone()));
                 }
@@ -440,6 +449,7 @@ mod tests {
             name: None,
             cwd: None,
             model: None,
+            instance: None,
             thinking: None,
             working: false,
             started_at: 0,
@@ -465,8 +475,8 @@ mod tests {
         let (tx_main, mut rx_main) = mpsc::unbounded_channel::<Message>();
         let (tx_work, mut rx_work) = mpsc::unbounded_channel::<Message>();
 
-        let conn_main = reg.register(peer.clone(), make_meta("main"), tx_main).await;
-        let conn_work = reg.register(peer.clone(), make_meta("work"), tx_work).await;
+        let conn_main = reg.register(peer.clone(), make_meta("main"), tx_main, None).await;
+        let conn_work = reg.register(peer.clone(), make_meta("work"), tx_work, None).await;
 
         assert_ne!(conn_main, conn_work);
 
@@ -492,8 +502,8 @@ mod tests {
         let (tx1, mut rx1) = mpsc::unbounded_channel::<Message>();
         let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
 
-        let conn1 = reg.register(peer.clone(), make_meta("main"), tx1).await;
-        let conn2 = reg.register(peer.clone(), make_meta("main"), tx2).await;
+        let conn1 = reg.register(peer.clone(), make_meta("main"), tx1, None).await;
+        let conn2 = reg.register(peer.clone(), make_meta("main"), tx2, None).await;
         assert_ne!(conn1, conn2);
 
         // Send "from" conn1 → only conn2 receives.
@@ -518,9 +528,9 @@ mod tests {
         let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
         let (tx3, mut rx3) = mpsc::unbounded_channel::<Message>();
 
-        let _conn1 = reg.register(peer.clone(), make_meta("main"), tx1).await;
-        let conn2 = reg.register(peer.clone(), make_meta("main"), tx2).await;
-        let _conn3 = reg.register(peer.clone(), make_meta("main"), tx3).await;
+        let _conn1 = reg.register(peer.clone(), make_meta("main"), tx1, None).await;
+        let conn2 = reg.register(peer.clone(), make_meta("main"), tx2, None).await;
+        let _conn3 = reg.register(peer.clone(), make_meta("main"), tx3, None).await;
 
         reg.unregister(&peer, "main", conn2).await;
 
@@ -543,8 +553,8 @@ mod tests {
         let (tx1, mut rx1) = mpsc::unbounded_channel::<Message>();
         let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
 
-        let _ = reg.register(peer.clone(), make_meta("main"), tx1).await;
-        let _ = reg.register(peer.clone(), make_meta("main"), tx2).await;
+        let _ = reg.register(peer.clone(), make_meta("main"), tx1, None).await;
+        let _ = reg.register(peer.clone(), make_meta("main"), tx2, None).await;
 
         assert!(reg.forward(&peer, "main", Message::Text("from_pi".into()), EXTERNAL));
         assert_eq!(rx1.try_recv().unwrap().to_text().unwrap(), "from_pi");
@@ -559,7 +569,7 @@ mod tests {
         let peer = "peer_a".to_string();
 
         let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
-        let conn = reg.register(peer.clone(), make_meta("main"), tx).await;
+        let conn = reg.register(peer.clone(), make_meta("main"), tx, None).await;
 
         assert!(!reg.forward(&peer, "main", Message::Text("echo".into()), conn));
         assert!(rx.try_recv().is_err());
@@ -578,9 +588,9 @@ mod tests {
         let (tx_a, _) = mpsc::unbounded_channel::<Message>();
         let (tx_b, mut rx_b) = mpsc::unbounded_channel::<Message>();
 
-        let conn_a = reg.register(peer.clone(), make_meta("main"), tx_a).await;
+        let conn_a = reg.register(peer.clone(), make_meta("main"), tx_a, None).await;
         reg.unregister(&peer, "main", conn_a).await;
-        let conn_b = reg.register(peer.clone(), make_meta("main"), tx_b).await;
+        let conn_b = reg.register(peer.clone(), make_meta("main"), tx_b, None).await;
 
         // Stale unregister of conn_a is a no-op.
         reg.unregister(&peer, "main", conn_a).await;
@@ -608,12 +618,12 @@ mod tests {
 
         // App is online and subscribes to Pi's presence.
         let (tx_app, mut rx_app) = mpsc::unbounded_channel::<Message>();
-        let _ = reg.register(app.clone(), make_meta("main"), tx_app).await;
+        let _ = reg.register(app.clone(), make_meta("main"), tx_app, None).await;
         presence.subscribe(app.clone(), vec![pi.clone()]).await;
 
         // First Pi conn → real offline→online → app receives peer_online.
         let (tx_pi_1, _) = mpsc::unbounded_channel::<Message>();
-        let _ = reg.register(pi.clone(), make_meta("main"), tx_pi_1).await;
+        let _ = reg.register(pi.clone(), make_meta("main"), tx_pi_1, None).await;
         let m1 = rx_app.try_recv().unwrap();
         let v1: serde_json::Value = serde_json::from_str(m1.to_text().unwrap()).unwrap();
         assert_eq!(v1["type"], "peer_online");
@@ -621,7 +631,7 @@ mod tests {
 
         // Second conn from the same Pi (no transition) → no extra peer_online.
         let (tx_pi_2, _) = mpsc::unbounded_channel::<Message>();
-        let _ = reg.register(pi.clone(), make_meta("work"), tx_pi_2).await;
+        let _ = reg.register(pi.clone(), make_meta("work"), tx_pi_2, None).await;
         assert!(
             rx_app.try_recv().is_err(),
             "second register at already-online peer must NOT emit peer_online"
@@ -649,10 +659,10 @@ mod tests {
         // `room_announced` backfill and its channel only carries the
         // `room_meta_updated` pushes the tests assert on.
         let (tx_pi, _rx_pi) = mpsc::unbounded_channel::<Message>();
-        let _ = reg.register(pi.clone(), make_meta("main"), tx_pi).await;
+        let _ = reg.register(pi.clone(), make_meta("main"), tx_pi, None).await;
 
         let (tx_app, rx_app) = mpsc::unbounded_channel::<Message>();
-        let _ = reg.register(app.clone(), make_meta("main"), tx_app).await;
+        let _ = reg.register(app.clone(), make_meta("main"), tx_app, None).await;
         rooms.subscribe(app.clone(), vec![pi.clone()]).await;
 
         (reg, pi, rx_app)

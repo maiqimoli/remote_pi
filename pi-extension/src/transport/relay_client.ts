@@ -23,6 +23,8 @@ interface HelloMsg {
   pubkey: string;
   room_id?: string;
   room_meta?: RoomMeta;
+  /** plan/15 LAN-direct probing: advertised listener address (ip:port). */
+  lan_addr?: string;
 }
 interface ChallengeMsg { type: "challenge"; nonce: string }
 interface AuthMsg { type: "auth"; sig: string }
@@ -49,6 +51,10 @@ export interface RoomMetaUpdateFrame {
 export interface ConnectOptions {
   roomId?: string;
   roomMeta?: RoomMeta;
+  /** plan/15 LAN-direct probing: this peer's LAN listener (ip:port), when a
+   *  direct socket is up. Advertised in the hello so the relay includes it in
+   *  peer_online/presence and same-LAN peers can bypass the relay. */
+  lanAddr?: string;
 }
 
 /** Relay rejected hello because another peer already holds (pubkey, room_id). */
@@ -216,6 +222,7 @@ export class RelayClient extends EventEmitter {
     const hello: HelloMsg = { type: "hello", pubkey: pubkeyB64 };
     if (opts.roomId) hello.room_id = opts.roomId;
     if (opts.roomMeta) hello.room_meta = opts.roomMeta;
+    if (opts.lanAddr) hello.lan_addr = opts.lanAddr;
     this._rawSend(ws, JSON.stringify(hello));
 
     const challengeRaw = await this._nextMsg(ws);

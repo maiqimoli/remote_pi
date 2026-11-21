@@ -81,6 +81,9 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     let peer_short = peer_id[peer_id.len().saturating_sub(8)..].to_string();
 
     // Extract room_id and room_meta from hello (auth handled separately above).
+    // plan/15 LAN-direct probing: captured inside the hello block (which owns
+    // the parsed Value) and used below at register().
+    let mut lan_addr: Option<String> = None;
     let room_meta = {
         let hello: serde_json::Value =
             serde_json::from_str(&hello_text).unwrap_or(serde_json::Value::Null);
@@ -89,6 +92,12 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             .and_then(|v| v.as_str())
             .unwrap_or("main")
             .to_string();
+        // plan/15 LAN-direct probing: optional advertised listener address.
+        // Accepted verbatim; the relay never validates reachability.
+        lan_addr = hello
+            .get("lan_addr")
+            .and_then(|v| v.as_str())
+            .map(String::from);
         let room_meta_val = hello.get("room_meta");
         let name = room_meta_val
             .and_then(|m| m.get("name"))
@@ -141,7 +150,9 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     let metrics = state.metrics.clone();
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
-    let conn_id = registry.register(peer_id.clone(), room_meta, tx).await;
+    let conn_id = registry
+        .register(peer_id.clone(), room_meta, tx, lan_addr)
+        .await;
 
     // Per-conn dedup state for control-frame replies. Suppress identical
     // re-emits of `presence` (single cache slot — there's only one

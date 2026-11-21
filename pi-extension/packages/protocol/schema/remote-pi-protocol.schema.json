@@ -2443,6 +2443,9 @@
             },
             "peer": {
               "type": "string"
+            },
+            "lan_addr": {
+              "type": "string"
             }
           },
           "required": [
@@ -2507,6 +2510,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "lan_addr": {
+                    "type": "string"
                   }
                 },
                 "required": [

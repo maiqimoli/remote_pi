@@ -412,10 +412,13 @@ export const PresenceStateWireSchema = z.object({
   peer: z.string(),
   online: z.boolean(),
   since_ts: z.number().nullable(),
+  /** plan/15 LAN-direct probing: the peer's advertised listener (ip:port),
+   *  when it shared one in its relay hello. Absent = unknown/none. */
+  lan_addr: z.string().optional(),
 });
 
 export const RelayControlMessageVariants = [
-  frame("peer_online", { peer: z.string() }),
+  frame("peer_online", { peer: z.string(), lan_addr: z.string().optional() }),
   frame("peer_offline", { peer: z.string(), since_ts: z.number() }),
   frame("presence", { states: z.array(PresenceStateWireSchema) }),
   frame("presence_check", { peers: z.array(z.string()) }),
