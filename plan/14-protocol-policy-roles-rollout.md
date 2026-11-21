@@ -90,6 +90,24 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 
 同步前 diff 确认过安装版与工作树的差异全部来自本次提交（无未知热修会被覆盖）；index.js 未触碰，drain 补丁完好。
 
+## PiBot 移动端/终端借鉴落地（2026-11-22 第二轮：a28927f2 + 8e32cfa3）
+
+对照 pibot.space/cn 的移动端设计，落地三项（用户明确不要「手机直用模型」离线模式）：
+
+- **③ 执行端逐条确认（完成）**：policy v2 新增 `decision: "confirm"` —— 发送挂起，广播
+  `extension_ui_request {method:"confirm"}` 给已配对 app，复用 plan/57 既有帧，无 pi-ask 耦合；
+  默认拒绝（无 app/拒绝/120s 超时）；agent_request（废弃面）与 Claude MCP 面降级为 deny 并说明原因。
+  `cross_pc: true` 规则字段专打 `<pc>:...` 跨 PC 地址
+- **④ 数据源开关（完成）**：policy v2 `data_sources: ["images"]` 匹配带图消息体；
+  `detectBodySources()` 是后续新数据源的扩展点
+- **② LAN 直连探测（探测层完成，直连传输入 plan/15）**：schema `peer_online`/presence 增 `lan_addr`；
+  relay hello 接受并存储、peer_online/snapshot 广播、离线即清（陈旧端点比没有更糟）；
+  `RelayClient.ConnectOptions.lanAddr` 进 auth hello。**直连 WebSocket 传输本身未做**——设计已定稿：
+  LAN 监听器用 mesh 成员公钥做 challenge 认证、直发与 relay 相同的加密 OuterEnvelope（E2E 加密与传输无关，
+  injectFromRemote 直接复用）、直发失败回退 relay；工作量约 300 行 TS + 测试
+
+三个新提交：`a28927f2`（policy v2）、`8e32cfa3`（lan_addr 探测层）、本文件。
+
 ## 过程踩坑（复用价值）
 
 1. zod `frame()` 帮助函数参数必须 `<T extends string>`，否则 `z.literal` 推宽、`Extract<…>` 塌成 `never`
@@ -105,5 +123,7 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 - [ ] cockpit/app 加 fixture 对拍 dart 测试（dart CLI 本机没有，装 Flutter SDK 后可跑）
 - [ ] policy v2：按 audit 一周数据收紧到白名单模式
 - [ ] 下次发版把 policy 门禁并入 remote-pi 正式包，替代手工 dist 同步
+- [ ] plan/15：LAN 直连 WebSocket 传输（探测层已就位：lan_addr 全链路贯通，见 8e32cfa3）
+- [ ] policy v2 的 confirm 在手机端的确认 UI（帧已就位，app 渲染 confirm 即可用）
 - [ ] `pi-config-sync/payload` 目录名含敏感文件明文，考虑改名为 `signed-package/`
 - [ ] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
