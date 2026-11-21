@@ -1,0 +1,25 @@
+{
+  "name": "@remote-pi/protocol",
+  "version": "0.1.0",
+  "description": "Single source of truth for the remote-pi wire protocol: zod schemas, inferred TS types, and JSON Schema codegen for the Rust relay and Flutter app.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gen:schema": "pnpm build && node scripts/gen-schema.mjs"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.6"
+  }
+}

@@ -10,8 +10,8 @@
     "pi-supervisord": "dist/bin/supervisord.js"
   },
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "pnpm --filter @remote-pi/protocol build && tsc",
+    "typecheck": "pnpm --filter @remote-pi/protocol build && tsc --noEmit",
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
@@ -76,6 +76,7 @@
     "vitest": "^4.1.6"
   },
   "dependencies": {
+    "@remote-pi/protocol": "workspace:*",
     "@earendil-works/pi-coding-agent": "^0.79.10",
     "@earendil-works/pi-tui": "^0.79.10",
     "@modelcontextprotocol/sdk": "^1.29.0",

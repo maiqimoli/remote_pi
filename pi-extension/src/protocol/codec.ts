@@ -1,23 +1,18 @@
+import {
+  CLIENT_MESSAGE_TYPES,
+  SERVER_MESSAGE_TYPES,
+  ClientMessageSchema,
+  ServerMessageSchema,
+} from "@remote-pi/protocol";
 import type { ClientMessage, ServerMessage } from "./types.js";
 
-const SERVER_TYPES = new Set<ServerMessage["type"]>([
-  "pair_ok",
-  "pair_error",
-  "user_input",
-  "queued_message_state",
-  "agent_chunk",
-  "agent_done",
-  "agent_message",
-  "tool_request",
-  "tool_result",
-  "error",
-  "cancelled",
-  "pong",
-  "bye",
-  "session_history",
-  // Plan/57 — interactive extension prompt (ask_user via pi-ask).
-  "extension_ui_request",
-]);
+// Derived from the zod schema (packages/protocol) — never hand-maintained.
+// Previously this whitelist omitted user_message, steer_consumed,
+// compaction, action_ok, action_error and models_list, so a daemon-side
+// decodeServer() would have thrown unsupported_type on perfectly valid
+// frames. The schema is now the single source.
+const SERVER_TYPES = new Set<string>(SERVER_MESSAGE_TYPES);
+const CLIENT_TYPES = new Set<string>(CLIENT_MESSAGE_TYPES);
 
 export class DecodeError extends Error {
   constructor(
@@ -27,6 +22,13 @@ export class DecodeError extends Error {
     super(message);
     this.name = "DecodeError";
   }
+}
+
+function formatIssues(error: { issues: { path: PropertyKey[]; message: string }[] }): string {
+  return error.issues
+    .slice(0, 3)
+    .map((i) => `${i.path.map(String).join(".")}: ${i.message}`)
+    .join("; ");
 }
 
 export function encodeClient(msg: ClientMessage): string {
@@ -48,8 +50,44 @@ export function decodeServer(line: string): ServerMessage {
     throw new DecodeError("invalid_message", "missing 'type'");
   }
   const t = (obj as Record<string, unknown>).type as string;
-  if (!SERVER_TYPES.has(t as ServerMessage["type"])) {
+  if (!SERVER_TYPES.has(t)) {
     throw new DecodeError("unsupported_type", `unknown type: ${t}`);
   }
-  return obj as ServerMessage;
+  const parsed = ServerMessageSchema.safeParse(obj);
+  if (!parsed.success) {
+    throw new DecodeError(
+      "invalid_message",
+      `schema mismatch for '${t}': ${formatIssues(parsed.error)}`,
+    );
+  }
+  return parsed.data as ServerMessage;
+}
+
+/** Mirror of decodeServer for the pi→client direction (daemon/cockpit side). */
+export function decodeClient(line: string): ClientMessage {
+  let obj: unknown;
+  try {
+    obj = JSON.parse(line.trim());
+  } catch (e) {
+    throw new DecodeError("invalid_message", `not JSON: ${(e as Error).message}`);
+  }
+  if (
+    !obj ||
+    typeof obj !== "object" ||
+    typeof (obj as Record<string, unknown>).type !== "string"
+  ) {
+    throw new DecodeError("invalid_message", "missing 'type'");
+  }
+  const t = (obj as Record<string, unknown>).type as string;
+  if (!CLIENT_TYPES.has(t)) {
+    throw new DecodeError("unsupported_type", `unknown type: ${t}`);
+  }
+  const parsed = ClientMessageSchema.safeParse(obj);
+  if (!parsed.success) {
+    throw new DecodeError(
+      "invalid_message",
+      `schema mismatch for '${t}': ${formatIssues(parsed.error)}`,
+    );
+  }
+  return parsed.data as ClientMessage;
 }
