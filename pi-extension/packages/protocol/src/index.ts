@@ -375,7 +375,9 @@ export const MeshMemberWireSchema = z.object({
   remote_epk: z.string(),
   relay_url: z.string(),
   paired_at: z.string(),
-  nickname: z.string().optional(),
+  // null is accepted and treated as absent — matches the hand-rolled
+  // verifier this schema replaced (relays send null for cleared nicknames).
+  nickname: z.string().nullish(),
 });
 
 export const MeshHeaderWireSchema = z.object({
@@ -390,6 +392,59 @@ export const MeshEnvelopeWireSchema = z.object({
   sig: z.string(),
 });
 
+// ── Relay control plane (presence / rooms) ───────────────────────────────
+// Frames exchanged with the relay for presence tracking and room (cwd-scoped
+// session) announcements. These are a third frame family — neither
+// ClientMessage nor ServerMessage — and historically lived only as hand
+// structs in the relay and rooms.ts. Covered by fixtures
+// presence*.jsonl / rooms*.jsonl / room_*.jsonl / peer_*.jsonl.
+
+export const RoomMetaWireSchema = z.record(z.string(), z.unknown());
+
+export const RoomRowWireSchema = z.object({
+  room_id: z.string(),
+  name: z.string().nullish(),
+  cwd: z.string(),
+  started_at: z.number(),
+});
+
+export const PresenceStateWireSchema = z.object({
+  peer: z.string(),
+  online: z.boolean(),
+  since_ts: z.number().nullable(),
+});
+
+export const RelayControlMessageVariants = [
+  frame("peer_online", { peer: z.string() }),
+  frame("peer_offline", { peer: z.string(), since_ts: z.number() }),
+  frame("presence", { states: z.array(PresenceStateWireSchema) }),
+  frame("presence_check", { peers: z.array(z.string()) }),
+  frame("rooms", { peer: z.string(), rooms: z.array(RoomRowWireSchema) }),
+  frame("rooms_check", { peers: z.array(z.string()) }),
+  frame("room_announced", {
+    peer: z.string(),
+    room_id: z.string(),
+    name: z.string().nullish(),
+    cwd: z.string(),
+    started_at: z.number(),
+  }),
+  frame("room_ended", { peer: z.string(), room_id: z.string(), since_ts: z.number() }),
+  frame("room_meta_updated", {
+    peer: z.string(),
+    room_id: z.string(),
+    meta: RoomMetaWireSchema,
+  }),
+  frame("subscribe_presence", { peers: z.array(z.string()) }),
+  frame("unsubscribe_presence", { peers: z.array(z.string()) }),
+  frame("subscribe_rooms", { peers: z.array(z.string()) }),
+  frame("unsubscribe_rooms", { peers: z.array(z.string()) }),
+];
+
+export const RelayControlMessageSchema = z.union(RelayControlMessageVariants);
+
+export type RoomRowWire = z.infer<typeof RoomRowWireSchema>;
+export type PresenceStateWire = z.infer<typeof PresenceStateWireSchema>;
+export type RelayControlMessage = z.infer<typeof RelayControlMessageSchema>;
 // ── Inferred TS types (the protocol's public vocabulary) ─────────────────
 
 export type PairErrorCode = z.infer<typeof PairErrorCodeSchema>;
@@ -439,4 +494,9 @@ export const CLIENT_MESSAGE_TYPES: readonly string[] = extractFrameTypes(
 /** Every ServerMessage discriminator value, derived from the schema. */
 export const SERVER_MESSAGE_TYPES: readonly string[] = extractFrameTypes(
   ServerMessageSchema as unknown as { options: readonly unknown[] },
+);
+
+/** Relay control-plane (presence/rooms) frame types, derived from the schema. */
+export const RELAY_CONTROL_TYPES: readonly string[] = extractFrameTypes(
+  RelayControlMessageSchema as unknown as { options: readonly unknown[] },
 );

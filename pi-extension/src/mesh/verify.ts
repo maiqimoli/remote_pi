@@ -1,3 +1,4 @@
+import { MeshHeaderWireSchema } from "@remote-pi/protocol";
 import { ed25519Verify } from "../pairing/crypto.js";
 import {
   canonicalizeEd25519PublicKey,
@@ -5,16 +6,14 @@ import {
 } from "./encoding.js";
 import type { MeshEnvelope, MeshHeader, MeshMember } from "./types.js";
 
-interface RawMeshMember {
-  readonly remoteEpk: string;
-  readonly relayUrl: string;
-  readonly pairedAt: string;
-  readonly nickname?: string;
-}
-
 /**
  * Verifies the Ed25519 signature on a mesh envelope and decodes the blob
  * into a typed `MeshHeader`.
+ *
+ * Structural validation is delegated to `MeshHeaderWireSchema` from
+ * @remote-pi/protocol — the single wire definition (same rules the relay
+ * and the app implement). This file keeps only what the schema cannot do:
+ * signature math, byte-length checks and the camelCase projection.
  *
  * The verification key is extracted *from the blob* (`owner_pk` field) —
  * the caller MUST then check that `sha256(header.ownerPk)` matches the
@@ -23,7 +22,8 @@ interface RawMeshMember {
  *
  * Throws on:
  *   - JSON parse failure
- *   - Missing or wrong-type required fields
+ *   - Schema violations (missing/wrong-type fields — message carries the
+ *     issue path, e.g. `mesh: members[1].remote_epk invalid (...)`)
  *   - `owner_pk` not 32 bytes
  *   - Signature mismatch
  */
@@ -37,71 +37,34 @@ export async function verifyEnvelope(env: MeshEnvelope): Promise<MeshHeader> {
   if (!parsed || typeof parsed !== "object") {
     throw new Error("mesh: blob is not a JSON object");
   }
-  const o = parsed as Record<string, unknown>;
 
-  if (typeof o["owner_pk"] !== "string") {
-    throw new Error("mesh: owner_pk missing or not a string");
-  }
-  if (typeof o["version"] !== "number" || !Number.isInteger(o["version"])) {
-    throw new Error("mesh: version missing or not an integer");
-  }
-  if (typeof o["issued_at"] !== "number" || !Number.isInteger(o["issued_at"])) {
-    throw new Error("mesh: issued_at missing or not an integer");
-  }
-  if (!Array.isArray(o["members"])) {
-    throw new Error("mesh: members missing or not an array");
+  const wire = MeshHeaderWireSchema.safeParse(parsed);
+  if (!wire.success) {
+    const issue = wire.error.issues[0];
+    const path = issue.path
+      .map((p) => (typeof p === "number" ? `[${p}]` : String(p)))
+      .join("");
+    throw new Error(`mesh: ${path || "blob"} invalid (${issue.message})`);
   }
 
-  const rawMembers: RawMeshMember[] = (o["members"] as unknown[]).map(
-    (raw, index) => {
-      if (!raw || typeof raw !== "object") {
-        throw new Error(`mesh: members[${index}] is not an object`);
-      }
-      const member = raw as Record<string, unknown>;
-      if (typeof member["remote_epk"] !== "string") {
-        throw new Error(`mesh: members[${index}].remote_epk invalid`);
-      }
-      if (typeof member["relay_url"] !== "string") {
-        throw new Error(`mesh: members[${index}].relay_url invalid`);
-      }
-      if (typeof member["paired_at"] !== "string") {
-        throw new Error(`mesh: members[${index}].paired_at invalid`);
-      }
-      const nickname = member["nickname"];
-      if (
-        nickname !== undefined &&
-        nickname !== null &&
-        typeof nickname !== "string"
-      ) {
-        throw new Error(`mesh: members[${index}].nickname invalid`);
-      }
-      return {
-        remoteEpk: member["remote_epk"],
-        relayUrl: member["relay_url"],
-        pairedAt: member["paired_at"],
-        ...(typeof nickname === "string" ? { nickname } : {}),
-      };
-    },
-  );
-
-  const ownerPk = decodeEd25519PublicKey(o["owner_pk"], "owner_pk");
+  const ownerPk = decodeEd25519PublicKey(wire.data.owner_pk, "owner_pk");
   if (!ed25519Verify(ownerPk, env.blob, env.sig)) {
     throw new Error("mesh: signature verification failed");
   }
 
-  const members: MeshMember[] = rawMembers.map((member, index) => ({
+  const members: MeshMember[] = wire.data.members.map((member, index) => ({
     remoteEpk: canonicalizeEd25519PublicKey(
-      member.remoteEpk,
+      member.remote_epk,
       `members[${index}].remote_epk`,
     ),
-    relayUrl: member.relayUrl,
-    pairedAt: member.pairedAt,
-    ...(member.nickname !== undefined ? { nickname: member.nickname } : {}),
+    relayUrl: member.relay_url,
+    pairedAt: member.paired_at,
+    ...(member.nickname != null ? { nickname: member.nickname } : {}),
   }));
 
   return {
-    version: o["version"] as number,
-    issuedAt: o["issued_at"] as number,
+    version: wire.data.version,
+    issuedAt: wire.data.issued_at,
     ownerPk,
     members,
   };

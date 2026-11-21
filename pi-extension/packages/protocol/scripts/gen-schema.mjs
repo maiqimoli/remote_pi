@@ -16,6 +16,7 @@ import {
   MeshEnvelopeWireSchema,
   MeshHeaderWireSchema,
   MeshMemberWireSchema,
+  RelayControlMessageSchema,
 } from "../dist/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,7 @@ for (const [name, schema] of [
   ["MeshMemberWire", MeshMemberWireSchema],
   ["MeshHeaderWire", MeshHeaderWireSchema],
   ["MeshEnvelopeWire", MeshEnvelopeWireSchema],
+  ["RelayControlMessage", RelayControlMessageSchema],
 ]) {
   defs[name] = z.toJSONSchema(schema, { io: "input" });
 }

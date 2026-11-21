@@ -1,7 +1,20 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { registerAgentTools } from "./tools.js";
 import { MeshTransportError, type SessionPeer, type AckResult } from "./peer.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { resetPolicyCache } from "../policy/policy.js";
+
+// Policy gate: tests must not depend on the host policy file. Point the
+// loader at a path that never exists, then drop the cache — the gate is
+// exercised separately in policy.test.ts.
+const REAL_POLICY_ENV = process.env["REMOTE_PI_POLICY_PATH"];
+process.env["REMOTE_PI_POLICY_PATH"] = "/nonexistent/remote-pi-test-policy.json";
+resetPolicyCache();
+afterAll(() => {
+  if (REAL_POLICY_ENV === undefined) delete process.env["REMOTE_PI_POLICY_PATH"];
+  else process.env["REMOTE_PI_POLICY_PATH"] = REAL_POLICY_ENV;
+  resetPolicyCache();
+});
 
 // Captures tools registered via pi.registerTool so we can invoke them directly.
 function makeMockPi() {
