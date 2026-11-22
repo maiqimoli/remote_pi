@@ -136,4 +136,9 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 - [x] plan/15 服务器半边：LanServer + MessageSource + index 接线，见 0c3e1bd2 与 plan/72（客户端半边：app Dart 直连 + PC→PC direct dial 待做）
 - [ ] policy v2 的 confirm 在手机端的确认 UI（帧已就位，app 渲染 confirm 即可用）
 - [ ] `pi-config-sync/payload` 目录名含敏感文件明文，考虑改名为 `signed-package/`
-- [ ] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
+- [x] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
+  — **决定不下沉**（2026-11-23）：(1) zod refine 不会进 `gen:schema` 的 JSON
+  Schema，TS 运行时会比 relay/app 严格，违背「单一 wire 定义」的对齐契约；
+  (2) `decodeEd25519PublicKey` 的报错措辞是刻意模糊的安全设计（错误信息不含
+  被拒值），schema issue 会拍平它；(3) members[].remote_epk 走同款「schema 管
+  结构、encoding 管字节纪律」模式，只下沉 owner_pk 会造成不对称。维持现状。
