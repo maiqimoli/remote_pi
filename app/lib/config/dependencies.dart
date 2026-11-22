@@ -5,6 +5,7 @@ import 'package:app/config/utils/injector.dart';
 import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/data/mesh/mesh_client.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
+import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/repositories/home_read_repository.dart';
@@ -123,6 +124,14 @@ Future<void> setupDependencies() async {
       _injector.get<LocalBoxes>(),
       _injector.get<UnreadStore>(),
     ),
+  );
+
+  // Plan 72-C — background confirm notifications. Subscribes to the
+  // SyncService stream; while backgrounded, confirm requests surface as
+  // shade notifications whose decisions ship the same response the
+  // confirm sheet would send.
+  _injector.addService<BackgroundConfirmBridge>(
+    () => BackgroundConfirmBridge(_injector.get<SyncService>()),
   );
   _injector.addRepository<SessionReadRepository>(
     () => SessionReadRepository(_injector.get<LocalBoxes>()),

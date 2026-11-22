@@ -1,6 +1,7 @@
 import 'package:app/config/dependencies.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
+import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
@@ -26,6 +27,9 @@ void main() async {
   // Eagerly construct the SSOT writer so it's consuming the channel from boot
   // (messages can arrive before the chat screen mounts).
   injector.get<SyncService>();
+  // Plan 72-C — start consuming confirm requests + wire the native
+  // decision callback before the first frame can draw.
+  injector.get<BackgroundConfirmBridge>().listen();
   runApp(const RemotePiApp());
 }
 
@@ -173,16 +177,29 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final meshSync = injector.get<MeshSyncService>();
+    // Plan 72 — background bridges: the keep-alive service holds the
+    // process (and Dart timers) while away; shade notifications take over
+    // from the in-app confirm sheet off-foreground. `inactive` is a
+    // transient state (shade/app-switcher) — timers pause but nothing new
+    // starts.
+    final bgConfirm = injector.get<BackgroundConfirmBridge>();
     switch (state) {
       case AppLifecycleState.resumed:
         meshSync.startPolling();
         // ignore: unawaited_futures
         meshSync.pullOnDemand();
+        bgConfirm.setForeground(true);
+        // ignore: unawaited_futures
+        KeepAliveService.stop();
       case AppLifecycleState.inactive:
+        meshSync.stopPolling();
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
         meshSync.stopPolling();
+        bgConfirm.setForeground(false);
+        // ignore: unawaited_futures
+        KeepAliveService.start();
     }
   }
 

@@ -1,6 +1,9 @@
 package work.jacobmoura.remotepi
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -9,6 +12,10 @@ import io.flutter.plugin.common.MethodChannel
 /// Deep-link support (usageview panel integration).
 /// Launch intents may carry extra `target_cwd`; Flutter pulls it via
 /// MethodChannel `remotepi/intent` (takeTarget) and navigates to that room.
+///
+/// Plan 72 — also hosts the keep-alive (B) and confirm-notification (C)
+/// channels: Dart drives the foreground service through `remotepi/keepalive`
+/// and posts shade confirmations through `remotepi/confirm`.
 class MainActivity : FlutterActivity() {
     companion object { @Volatile private var pending: String? = null }
     private var chan: MethodChannel? = null
@@ -17,6 +24,13 @@ class MainActivity : FlutterActivity() {
         val t = intent?.getStringExtra("target_cwd")
         if (!t.isNullOrEmpty()) pending = t
         super.onCreate(savedInstanceState)
+        // Plan 72-C — shade notifications need the 33+ runtime permission.
+        // Asked once; a denial only means confirmations stay in-app.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9001)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -41,5 +55,46 @@ class MainActivity : FlutterActivity() {
             }
         }
         chan = c
+
+        // Plan 72-B — foreground keep-alive service control.
+        val keep = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/keepalive")
+        keep.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    KeepAliveService.start(this)
+                    result.success(true)
+                }
+                "stop" -> {
+                    KeepAliveService.stop(this)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Plan 72-C — confirm notifications. The receiver calls back through
+        // ConfirmBridge.channel (set below); the receiver itself is
+        // manifest-registered so action taps work whenever the process is
+        // alive, independent of activity lifecycle.
+        val confirm = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/confirm")
+        ConfirmBridge.channel = confirm
+        confirm.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> {
+                    ConfirmBridge.notify(
+                        this,
+                        call.argument<String>("id") ?: "",
+                        call.argument<String>("title"),
+                        call.argument<String>("message"),
+                    )
+                    result.success(true)
+                }
+                "cancel" -> {
+                    ConfirmBridge.cancel(this, call.argument<String>("id") ?: "")
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 }

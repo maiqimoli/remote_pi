@@ -13,6 +13,15 @@
     <!-- Plan 30 — image attachments. CAMERA covers the photo-capture path;
          the gallery uses the Android Photo Picker (no storage permission). -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Plan 72-B — foreground keep-alive service. DATA_SYNC is the typed
+         foreground-service bucket Android 14 requires at startForeground;
+         WAKE_LOCK keeps Dart timers (WS ping/retry) firing while away. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Plan 72-C — confirmation notifications with shade actions (33+
+         runtime permission, requested once at startup). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Remote Pi"
         android:name="${applicationName}"
@@ -39,6 +48,18 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Plan 72-B — foreground keep-alive service (started on pause,
+             stopped on resume). -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+        <!-- Plan 72-C — confirm action receiver. Manifest-registered so
+            shade taps work whenever the process is alive, independent of
+            the activity lifecycle; explicit intents only (exported=false). -->
+        <receiver
+            android:name=".ConfirmActionReceiver"
+            android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
