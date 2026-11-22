@@ -55,5 +55,11 @@ jobs:
       - name: Resolver do crates.io (vendor/ é gitignored)
         run: rm .cargo/config.toml
 
+      - name: Formatação
+        run: cargo fmt --check
+
+      - name: Clippy (warnings são erro)
+        run: cargo clippy --all-targets -- -D warnings
+
       - name: Testes (inclui typify schema gate)
         run: cargo test --locked
