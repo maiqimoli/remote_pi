@@ -69,7 +69,8 @@ import type {
   QueuedMessageItem,
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
-import { PlainPeerChannel } from "./transport/peer_channel.js";
+import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
+import { LanServer } from "./transport/lan_server.js";
 import {
   createExtensionUiBridge,
   type ExtensionUiBridge,
@@ -114,7 +115,7 @@ import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, unlinkSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
-import { hostname, tmpdir } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import {
   kDefaultRelayUrl,
   resolveRelayUrl,
@@ -173,6 +174,14 @@ let _relayUrl: string | null = null;  // URL used by current _relay connection
  */
 const _activePeers = new Map<string, PlainPeerChannel>();
 let _peerShort = "";  // shortid of the most recently attached peer (UX hint only)
+
+// plan/15: LAN-direct listener — a best-effort mini-relay on this machine for
+// same-LAN clients (the paired app, another PC). Serves the exact relay wire
+// protocol so clients need zero changes; envelopes for our pubkey re-enter
+// the normal auto-listener path. Lives while the session is `started`;
+// _goIdle() stops it. `_stopLanListener` detaches its auto-listener.
+let _lanServer: LanServer | null = null;
+let _stopLanListener: (() => void) | null = null;
 
 const REMOTE_PI_RECEIVED_IMAGE_TYPE = "remote-pi:received-image";
 const RECEIVED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -1419,6 +1428,14 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
   _stopAutoListener?.();
   _stopAutoListener = null;
 
+  // plan/15: LAN owners detach like relay owners — stop the direct listener
+  // and drop every LAN client. The bye broadcast above already covered them
+  // (_activePeers includes LAN-attached channels).
+  _stopLanListener?.();
+  _stopLanListener = null;
+  try { _lanServer?.stop(); } catch { /* best-effort */ }
+  _lanServer = null;
+
   if (_queuedItems.length > 0) _resetQueuedItems({ broadcast: true });
 
   // Tear down every per-owner channel and clear the map.
@@ -1550,6 +1567,11 @@ async function _attemptReconnect(
   if (!_isCurrentReconnect(lifecycleGeneration, url)) return;
 
   const edKp = _cachedEd25519;
+  // plan/15: keep the LAN-direct listener alive across relay reconnects and
+  // advertise the direct endpoint in the hello (best-effort; no-op when the
+  // listener is disabled or already up).
+  await _ensureLanServer(edKp, _myRoomId ?? undefined);
+  const lanAddr = _lanServer?.advertisedAddr() ?? undefined;
   // _relayUrl is stored in canonical http(s):// form — convert at the
   // WS boundary, same as _cmdStart.
   const relay = new RelayClient(toWebSocketUrl(url), edKp);
@@ -1561,6 +1583,7 @@ async function _attemptReconnect(
     await relay.connect({
       ...(_myRoomId ? { roomId: _myRoomId } : {}),
       ...(_myRoomMeta ? { roomMeta: _myRoomMeta } : {}),
+      ...(lanAddr ? { lanAddr } : {}),
     });
   } catch {
     // A reconnect candidate stays local until publication; every rejected
@@ -1796,7 +1819,7 @@ export function _onPeerDisconnect(appPeerId?: string): void {
  * device without leaking listeners).
  */
 function _attachOwner(
-  relay: RelayClient,
+  relay: MessageSource,
   appPeerId: string,
   peerName: string,
   firstInner?: ClientMessage,
@@ -1839,6 +1862,79 @@ function _attachOwner(
   return channel;
 }
 
+// ── plan/15: LAN-direct listener (server half) ─────────────────────────────
+
+/** LAN listener port from ~/.pi/remote/config.json: `lan:false` disables,
+ *  `lan_port` overrides; default 47500. */
+function _lanServerPort(): number | null {
+  try {
+    const cfgPath = join(homedir(), ".pi", "remote", "config.json");
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+      lan?: boolean | number;
+      lan_port?: number;
+    };
+    if (cfg.lan === false) return null;
+    if (typeof cfg.lan === "number" && cfg.lan > 0) return cfg.lan;
+    if (typeof cfg.lan_port === "number" && cfg.lan_port > 0) return cfg.lan_port;
+  } catch { /* missing/corrupt config — fall through to the default */ }
+  return 47500;
+}
+
+/** Stops the LAN listener when the relay is gone and no owner is attached —
+ *  used by _cmdStart failure paths so a failed start doesn't leak a listener. */
+function _stopLanServerIfOwnerless(): void {
+  if (_lanServer && _relay === null && _activePeers.size === 0) {
+    _stopLanListener?.();
+    _stopLanListener = null;
+    try { _lanServer.stop(); } catch { /* best-effort */ }
+    _lanServer = null;
+  }
+}
+
+/**
+ * Starts the LAN-direct listener once per session (idempotent — later calls
+ * just refresh the advertised self-room). Best-effort by design: a bind
+ * failure (port taken, no LAN) never blocks the relay path. Tries base port
+ * +10 onward so a busy port degrades gracefully instead of disabling the
+ * feature entirely.
+ */
+async function _ensureLanServer(
+  edKp: { publicKey: Uint8Array; secretKey: Uint8Array },
+  roomId?: string,
+): Promise<void> {
+  const resolvedRoomId = roomId ?? _myRoomId;
+  if (!resolvedRoomId) return;
+  const selfRoom = {
+    pubkey: Buffer.from(edKp.publicKey).toString("base64"),
+    roomId: resolvedRoomId,
+    name: _myRoomMeta?.name ?? null,
+    cwd: _myRoomMeta?.cwd ?? null,
+    startedAt: _sessionStartedAt ?? Date.now(),
+  };
+  if (_lanServer) {
+    _lanServer.setSelfRoom(selfRoom);
+    return;
+  }
+  const basePort = _lanServerPort();
+  if (basePort === null) return;
+  const server = new LanServer();
+  let bound = false;
+  for (let port = basePort; port < basePort + 10 && !bound; port++) {
+    try {
+      await server.start(port);
+      bound = true;
+    } catch { /* port busy — try the next one */ }
+  }
+  if (!bound) return;
+  server.setSelfRoom(selfRoom);
+  _lanServer = server;
+  _stopLanListener = _installAutoListener(server);
+  const addr = server.advertisedAddr();
+  if (addr) {
+    _safeNotify(`[remote-pi] LAN direct listener up at ${addr} (plan/15)`, "info");
+  }
+}
+
 // ── Auto-listener ─────────────────────────────────────────────────────────────
 //
 // Installed while in 'started' state. Decodes the outer envelope as
@@ -1852,13 +1948,18 @@ function _attachOwner(
 //     channel yet → attach + route the inner (reconnect path)
 //   • Anything else (unknown peer + non-pair) → emit `error: unknown_peer`
 
-function _installAutoListener(relay: RelayClient): () => void {
+function _installAutoListener(relay: MessageSource): () => void {
   const listenerGeneration = _relayLifecycleGeneration;
+  // plan/15: LAN listeners use identity authority only — relay reconnects
+  // bump _relayLifecycleGeneration without touching the LanServer, and the
+  // direct listener must survive them.
+  const isLanListener = (): boolean => relay === _lanServer;
   const hasListenerAuthority = (): boolean =>
     !_disposed &&
     _state === "started" &&
-    _relay === relay &&
-    _relayLifecycleGeneration === listenerGeneration;
+    (isLanListener() ||
+      (_relay === relay &&
+       _relayLifecycleGeneration === listenerGeneration));
   const onMsg = async (line: string) => {
     let outer: { peer?: string; ct?: string };
     try { outer = JSON.parse(line) as { peer?: string; ct?: string }; }
@@ -1980,7 +2081,7 @@ const _HARNESS = {
 const _HOSTNAME = hostname();
 
 async function _handlePairRequest(
-  relay: RelayClient,
+  relay: MessageSource,
   appPeerId: string,
   inner: Extract<ClientMessage, { type: "pair_request" }>,
   hasListenerAuthority: () => boolean,
@@ -3052,13 +3153,20 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   // Transport opens WebSocket; convert the canonical http(s):// stored
   // form to ws(s):// at this boundary. The relayUrl variable keeps the
   // http(s):// form for logging + mesh client construction below.
+  // plan/15: start the LAN-direct listener first so the relay hello can
+  // advertise the direct endpoint. Best-effort — a bind failure or a
+  // `lan:false` config leaves the session relay-only.
+  await _ensureLanServer(edKp, roomId);
+  const lanAddr = _lanServer?.advertisedAddr() ?? undefined;
+
   const relay = new RelayClient(toWebSocketUrl(relayUrl), edKp);
   try {
-    await relay.connect({ roomId, roomMeta });
+    await relay.connect({ roomId, roomMeta, ...(lanAddr ? { lanAddr } : {}) });
   } catch (err) {
     // A rejected local candidate is never published and must always be closed,
     // regardless of whether this lifecycle is still authoritative.
     try { relay.close(); } catch { /* best-effort rejected candidate cleanup */ }
+    _stopLanServerIfOwnerless();
     // A stop, shutdown/replacement, relay-off, or newer start may supersede a
     // candidate before its rejection arrives. Keep the outgoing context silent;
     // only the authoritative attempt may report an error.
@@ -3079,6 +3187,7 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   // was pending; never let that stale continuation resurrect the Relay.
   if (!isCurrentCandidate()) {
     try { relay.close(); } catch { /* best-effort stale candidate cleanup */ }
+    _stopLanServerIfOwnerless();
     return;
   }
 

@@ -7,6 +7,17 @@ export interface PeerChannel {
 }
 
 /**
+ * Anything that can deliver relay-shaped lines: the remote RelayClient, or a
+ * plan/15 LanServer (LAN-direct WebSocket listener exposing the same
+ * "message"-line + send() surface).
+ */
+export interface MessageSource {
+  on(event: "message", listener: (line: string) => void): unknown;
+  off(event: "message", listener: (line: string) => void): unknown;
+  send(line: string): void;
+}
+
+/**
  * Outer envelope shape forwarded by the relay.
  * { "peer": "<sender_peer_id>", "room"?: "<room_id>", "ct": "<base64 JSON inner>" }
  *
@@ -39,7 +50,7 @@ export class PlainPeerChannel implements PeerChannel {
   private readonly _unsubscribe: () => void;
 
   constructor(
-    private readonly relay: RelayClient,
+    private readonly relay: MessageSource,
     private readonly remotePeerId: string,
     /**
      * This Pi's room id. Currently NOT injected in the outer envelope
