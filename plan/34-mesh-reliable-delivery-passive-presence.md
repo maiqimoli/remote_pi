@@ -79,5 +79,10 @@ desnecessário (não há gate pra furar) e `re=` reverte a puro campo de correla
   do `mesh_server` repassando envelopes do broker, não do broadcast em si — já
   corrigido em B). Eliminar o broadcast degradaria a contagem live de peers no app
   Pi; avaliar coalescing/backpressure com o stakeholder antes de mexer.
-- `peer.ts` ainda carrega o tipo `busy` (AckStatus) como fallthrough inerte —
-  limpar quando conveniente.
+- RESOLVIDO (2026-11-23, revisão): `busy` NÃO é fallthrough inerte — virou
+  diagnóstico de skew de versão, de propósito. O broker atual nunca produz
+  `busy` (drop removido em A), mas `peer.ts` (`asAckBody`/`AckStatus`) ainda
+  aceita e `tools.ts`/`mesh_result.ts` convertem em mensagem acionável
+  ("leader desatualizado derrubou a mensagem — reinicie o leader"). Remover
+  quebraria a compat com leader antigo: busy viraria timeout sem explicação.
+  Permanece enquanto houver versões mistas no mesh.
