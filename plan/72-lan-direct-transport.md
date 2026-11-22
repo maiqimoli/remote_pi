@@ -1,6 +1,6 @@
 # 72 — LAN 直连传输（plan/15 design，服务器半边已落地）
 
-Date: 2026-11-22 · Status: server half shipped (0c3e1bd2)
+Date: 2026-11-22 · Status: server + PC mesh halves shipped (0c3e1bd2, PC mesh 2026-11-23)
 
 ## 目标
 
@@ -44,16 +44,39 @@ relay 兜底不变：直连失败自动回退 relay 通道，上层 (PlainPeerCh
   presence/rooms 应答、advertisedAddr）。全项目 853 passed | 3 skipped。
 - 部署：两份安装副本 dist 已同步（drain 补丁 PATCHED_OK），daemon 重启 pid 495539。
 
+## 已落地（PC mesh 半边，2026-11-23）
+
+2. **PC→PC direct dial** ✅ — 新增 src/transport/lan_mesh_dial.ts：
+   - LanAddrRegistry：订阅 relay presence（subscribe_presence，60s 重发自愈），
+     解析 peer_online/presence.states 缓存 peer→lan_addr；peer_offline 不清缓存
+     （LAN listener 常比 relay conn 活得久）。
+   - LanMeshDial：一次性直连 WS（连接 3.5s / auth 5s 超时），单 dispatcher +
+     auth 期缓冲（镜像 lan_server 的并发帧坑），error 帧=失败。
+   - LanMeshRouter：trySend(toPc,line) — 活 socket 同步发返 true；否则异步
+     warm（pending 去重 + 失败 60s 冷却）返 false，调用方回退 relay。
+   - pi_forward_client.ts：PiDirectMesh 接口；sendEnvelopeToPi 先 direct.trySend
+     成功即 return，否则 relay.send；acceptLine 公开直连入站；detach 解绑两端。
+   - lan_server.ts：pi_envelope 路由（to_pc=self → pi_envelope_in re-entry；
+     否则向匹配 conn 下发转换帧 = 3+ sibling transit）。
+   - bridge.ts：siblings>0 时组装 registry+router，attach 失败/detach 全收。
+   - mesh_node.ts/index.ts：自机 LanServer 上的 pi_envelope_in 喂给活跃
+     bridge（_feedLanMeshLine，两处 teardown 同步清）。
+3. **OuterEnvelope 同款语义** ✅ — 直连帧复用 pi_envelope/pi_envelope_in
+   （OuterEnvelope 在 session/envelope 层不变，经 PiForwardClient 同一解析路径），
+   无需新加密方案。
+
 ## 未落地（客户端半边，下一步）
 
 1. **app Dart 直连**：app 端扫到 presence.lan_addr（schema peer_online/
    presence.states 已有可选字段，relay 端透传已实现）→ 尝试 ws://lan_addr 直连，
    失败回退 relay。
-2. **PC→PC direct dial**：peer_channel 对目标 peer 探测其 lan_addr，可达则
-   直连，否则走 relay（消息流经 relay 但不落公网的多余一跳）。
-3. challenge 时的直发加密 OuterEnvelope 与 relay 通道同款（无需新加密方案）。
 
 ## 验证记录
 
-- solo tsc + 全项目 tsc 干净；6/6 LanServer 测试 + 853 全量通过。
-- daemon 重启后 supervisor.sock mtime 更新、log "[pi-supervisord] up"。
+- 服务器半边（2026-11-22）：solo tsc + 全项目 tsc 干净；6/6 LanServer 测试 +
+  853 全量通过；daemon 重启后 supervisor.sock mtime 更新、log "[pi-supervisord] up"。
+- PC mesh 半边（2026-11-23）：pnpm typecheck 干净；全项目 860 passed | 3 skipped
+  （44 文件，含新增 lan_mesh_dial.test.ts 7 测试：registry 解析/订阅/detach、
+  冷启动回退+warm 直连 e2e（真实 LanServer+RelayClient 无 mock）、无 lan_addr
+  relay transit、自寻址 re-entry+坏帧忽略、死端口冷却+detach、direct 优先/
+  fallback/acceptLine/detach、无 direct 兼容旧行为）。

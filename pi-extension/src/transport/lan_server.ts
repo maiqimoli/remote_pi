@@ -314,6 +314,25 @@ export class LanServer extends EventEmitter {
 
     // Control plane (presence/rooms), answered from local state.
     switch (frame.type) {
+      case "pi_envelope": {
+        // plan/72 PC→PC direct dial: mirror the relay's pi_forward
+        // semantics. Addressed to us → convert to pi_envelope_in and feed
+        // the local pi via the "message" event (same stream the relay path
+        // uses). Addressed to another connected client → deliver the
+        // converted frame to that conn (LAN transit for 3+ siblings).
+        const toPc = typeof frame.to_pc === "string" ? frame.to_pc : "";
+        const env = frame.envelope;
+        if (!toPc || !env || typeof env !== "object") return;
+        const inbound = { type: "pi_envelope_in", from_pc: conn.pubkey, envelope: env };
+        if (this.self && toPc === this.self.pubkey) {
+          this.emit("message", JSON.stringify(inbound));
+          return;
+        }
+        for (const other of this.conns) {
+          if (other.pubkey === toPc) this._sendTo(other, inbound);
+        }
+        return;
+      }
       case "presence_check": {
         const wanted = Array.isArray(frame.peers) ? (frame.peers as string[]) : [];
         const states = wanted.map((peer) => this._presenceOf(peer));

@@ -31,6 +31,21 @@ interface PiEnvelopeInFrame {
   envelope: Envelope;
 }
 
+/**
+ * plan/72: optional same-LAN delivery path for `pi_envelope` frames. The
+ * bridge wires a LanMeshRouter here; the relay stays the fallback for
+ * every send that misses a live direct socket.
+ */
+export interface PiDirectMesh {
+  /** Deliver `line` (a pi_envelope JSON frame) to `toPc` over LAN. Returns
+   *  false when no live direct socket exists — warm-up dials happen
+   *  asynchronously and the caller must fall back without waiting. */
+  trySend(toPc: string, line: string): boolean;
+  /** Inbound direct lines (pi_envelope_in frames riding LAN sockets). */
+  onLine(listener: (line: string) => void): unknown;
+  offLine(listener: (line: string) => void): unknown;
+}
+
 /** Outbound API + inbound listener for Pi↔Pi envelope forwarding via relay. */
 export interface PiForwardClientEvents {
   /**
@@ -42,37 +57,63 @@ export interface PiForwardClientEvents {
 }
 
 export class PiForwardClient extends EventEmitter {
+  private readonly relay: RelayClient;
+  private readonly direct: PiDirectMesh | null;
   private readonly onRelayMessage: (line: string) => void;
+  private readonly onDirectMessage: ((line: string) => void) | null;
   private detached = false;
 
-  constructor(private readonly relay: RelayClient) {
+  constructor(relay: RelayClient, direct?: PiDirectMesh) {
     super();
+    this.relay = relay;
+    this.direct = direct ?? null;
     this.onRelayMessage = (line) => this._handleLine(line);
     this.relay.on("message", this.onRelayMessage);
+    if (this.direct) {
+      this.onDirectMessage = (line) => this._handleLine(line);
+      this.direct.onLine(this.onDirectMessage);
+    } else {
+      this.onDirectMessage = null;
+    }
   }
 
   /**
    * Pack `env` in a `pi_envelope` frame addressed to `toPc` and send via
-   * the relay WS. Best-effort: if the relay is not connected, the call is
-   * silently dropped. The caller (broker_remote) handles the timeout via
-   * its outstanding-ACK map — a missing ACK from the destination wrapper
-   * surfaces as `status: "timeout"` upstream regardless.
+   * the LAN direct socket when one is live, else the relay WS. Best-effort:
+   * if neither path accepts the frame, the call is silently dropped. The
+   * caller (broker_remote) handles the timeout via its outstanding-ACK
+   * map — a missing ACK from the destination wrapper surfaces as
+   * `status: "timeout"` upstream regardless.
    */
   sendEnvelopeToPi(toPc: string, env: Envelope): void {
     if (this.detached) return;
     const frame: PiEnvelopeFrame = { type: "pi_envelope", to_pc: toPc, envelope: env };
+    const line = JSON.stringify(frame);
+    if (this.direct?.trySend(toPc, line)) return;
     try {
-      this.relay.send(JSON.stringify(frame));
+      this.relay.send(line);
     } catch {
       // relay not connected; broker_remote's pending logic will time out
     }
   }
 
-  /** Stop listening to the relay. Call from `_goIdle` / shutdown. */
+  /**
+   * plan/72: pi_envelope_in frames arriving on our own LanServer (a sibling
+   * dialed us directly) enter through the same parser as relay lines.
+   */
+  acceptLine(line: string): void {
+    if (this.detached) return;
+    this._handleLine(line);
+  }
+
+  /** Stop listening to the relay + LAN transports. Call from `_goIdle` / shutdown. */
   detach(): void {
     if (this.detached) return;
     this.detached = true;
     this.relay.off("message", this.onRelayMessage);
+    if (this.direct && this.onDirectMessage) {
+      this.direct.offLine(this.onDirectMessage);
+    }
   }
 
   private _handleLine(line: string): void {

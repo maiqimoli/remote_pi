@@ -1,6 +1,7 @@
 import type { Broker } from "./broker.js";
 import { BrokerRemote } from "./broker_remote.js";
 import { PiForwardClient } from "../transport/pi_forward_client.js";
+import { LanAddrRegistry, LanMeshRouter } from "../transport/lan_mesh_dial.js";
 import type { RelayClient } from "../transport/relay_client.js";
 import { MeshClient } from "../mesh/client.js";
 import {
@@ -153,7 +154,25 @@ export async function attachCrossPcBridge(
   );
 
   // No Relay listeners exist until all standalone discovery has completed.
-  const piForward = new PiForwardClient(opts.relay);
+
+  // plan/72: same-LAN siblings get a direct mesh path — learn endpoints from
+  // relay presence (lan_addr), dial lazily per send, fall back to the relay
+  // whenever no socket is up. Best-effort: setup never blocks the bridge.
+  let lanRegistry: LanAddrRegistry | null = null;
+  let lanRouter: LanMeshRouter | null = null;
+  if (topology.siblings.length > 0) {
+    lanRegistry = new LanAddrRegistry(opts.relay);
+    lanRegistry.setSiblings(topology.siblings.map((sibling) => sibling.pcPubkey));
+    const registry = lanRegistry;
+    lanRouter = new LanMeshRouter(opts.keypair, (pc) => registry.addrFor(pc));
+  }
+  const piForward = new PiForwardClient(opts.relay, lanRouter ?? undefined);
+  const teardownLan = (): void => {
+    lanRegistry?.detach();
+    lanRegistry = null;
+    lanRouter?.detach();
+    lanRouter = null;
+  };
   let brokerRemote: BrokerRemote;
   try {
     brokerRemote = new BrokerRemote({
@@ -165,6 +184,7 @@ export async function attachCrossPcBridge(
     });
   } catch (error) {
     piForward.detach();
+    teardownLan();
     throw error;
   }
 
@@ -184,6 +204,7 @@ export async function attachCrossPcBridge(
           brokerRemote.detach();
         } finally {
           piForward.detach();
+          teardownLan();
         }
         throw error;
       }
@@ -195,6 +216,7 @@ export async function attachCrossPcBridge(
         brokerRemote.detach();
       } finally {
         piForward.detach();
+        teardownLan();
       }
     },
   };

@@ -182,6 +182,10 @@ let _peerShort = "";  // shortid of the most recently attached peer (UX hint onl
 // _goIdle() stops it. `_stopLanListener` detaches its auto-listener.
 let _lanServer: LanServer | null = null;
 let _stopLanListener: (() => void) | null = null;
+// plan/72: pi_envelope_in lines arriving on our own LanServer (a sibling that
+// dialed us directly) feed the active bridge's mesh transport. Detached in
+// the same places _stopLanListener is.
+let _stopLanMeshFeed: (() => void) | null = null;
 
 const REMOTE_PI_RECEIVED_IMAGE_TYPE = "remote-pi:received-image";
 const RECEIVED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -1433,6 +1437,8 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
   // (_activePeers includes LAN-attached channels).
   _stopLanListener?.();
   _stopLanListener = null;
+  _stopLanMeshFeed?.();
+  _stopLanMeshFeed = null;
   try { _lanServer?.stop(); } catch { /* best-effort */ }
   _lanServer = null;
 
@@ -1886,9 +1892,22 @@ function _stopLanServerIfOwnerless(): void {
   if (_lanServer && _relay === null && _activePeers.size === 0) {
     _stopLanListener?.();
     _stopLanListener = null;
+    _stopLanMeshFeed?.();
+    _stopLanMeshFeed = null;
     try { _lanServer.stop(); } catch { /* best-effort */ }
     _lanServer = null;
   }
+}
+
+// plan/72: pi_envelope_in frames arriving on our own LanServer (a sibling
+// dialed us directly) feed the active bridge's mesh transport — the same
+// event stream the relay auto-listener uses. Everything else (challenge/
+// control traffic, other clients' envelope routing) stays inside LanServer.
+function _feedLanMeshLine(line: string): void {
+  try {
+    const frame = JSON.parse(line) as { type?: string };
+    if (frame?.type === "pi_envelope_in") _meshNode?.feedLanMeshLine(line);
+  } catch { /* non-JSON control line — not mesh traffic */ }
 }
 
 /**
@@ -1929,6 +1948,11 @@ async function _ensureLanServer(
   server.setSelfRoom(selfRoom);
   _lanServer = server;
   _stopLanListener = _installAutoListener(server);
+  // plan/72: surface inbound pi_envelope_in frames to the active bridge.
+  server.on("message", _feedLanMeshLine);
+  _stopLanMeshFeed = () => {
+    server.off("message", _feedLanMeshLine);
+  };
   const addr = server.advertisedAddr();
   if (addr) {
     _safeNotify(`[remote-pi] LAN direct listener up at ${addr} (plan/15)`, "info");

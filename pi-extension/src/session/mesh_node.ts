@@ -286,6 +286,14 @@ export class MeshNode {
     this.brokerRemote?.setTopology(owned);
   }
 
+  /** plan/72: pi_envelope_in frames arriving on our own LanServer (a sibling
+   *  dialed us directly) feed the active bridge's PiForwardClient — the same
+   *  event stream the relay path uses. No-op while no bridge is active. */
+  feedLanMeshLine(line: string): void {
+    if (this.closed) return;
+    this.activeBridge?.piForward.acceptLine(line);
+  }
+
   hasTopology(): boolean {
     return this.latestTopology !== null;
   }
