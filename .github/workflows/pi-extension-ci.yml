@@ -48,3 +48,9 @@ jobs:
 
       - name: Vitest
         run: pnpm test
+
+      # tools/protocol-contract-check.mjs é zero-dep e roda da raiz do repo —
+      # o espelho Rust desse gate vive no relay (tests/protocol_schema.rs).
+      - name: Contrato de fixtures × schema
+        working-directory: .
+        run: node tools/protocol-contract-check.mjs
