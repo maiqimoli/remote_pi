@@ -129,7 +129,7 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 ## 后续待办
 
 - [x] 两副本 dist 同步 + 公钥分发（mibook/windows190 哈希校验 MATCH，2026-11-22）
-- [ ] relay vendor typify → `tests/protocol_schema.rs`（代码在 f0d7965d~1 历史）
+- [x] relay vendor typify → `tests/protocol_schema.rs`（2026-11-23：build-dep 路线落地——build.rs 用 typify 0.10 codegen 整份 schema 进 OUT_DIR，tests/protocol_schema.rs 把 37 行 fixture 全量对拍 ClientMessage/ServerMessage/RelayControlMessage（registry 驱动自 $defs anyOf const，非硬编码清单）；required 字段生成非 Option 证明门禁有牙齿；顺带修复 0d3c419c 遗留的三处测试编译破损（AppState.started_at、RoomMeta.instance、register 第 4 参、/health JSON 断言）——修复前 `cargo test` 全量编译不过
 - [ ] cockpit/app 加 fixture 对拍 dart 测试（dart CLI 本机没有，装 Flutter SDK 后可跑）
 - [ ] policy v2：按 audit 一周数据收紧到白名单模式
 - [ ] 下次发版把 policy 门禁并入 remote-pi 正式包，替代手工 dist 同步
