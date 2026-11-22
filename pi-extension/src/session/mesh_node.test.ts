@@ -162,13 +162,20 @@ vi.mock("./broker_remote.js", () => ({
 }));
 
 const piForwardHarness = vi.hoisted(() => {
+  const instances: MockPiForwardClient[] = [];
   class MockPiForwardClient {
     readonly detach = vi.fn();
     readonly on = vi.fn();
     readonly off = vi.fn();
-    constructor(readonly relay: unknown) {}
+    readonly acceptLine = vi.fn();
+    constructor(
+      readonly relay: unknown,
+      readonly direct?: unknown,
+    ) {
+      instances.push(this);
+    }
   }
-  return { MockPiForwardClient };
+  return { instances, MockPiForwardClient };
 });
 
 vi.mock("../transport/pi_forward_client.js", () => ({
@@ -393,3 +400,79 @@ describe("cross-PC bridge discovery boundary", () => {
     }
   });
 });
+
+
+describe("MeshNode LAN mesh feed (plan/72)", () => {
+  function attachRealBridgeInput() {
+    return {
+      relay: injectedRelay() as never,
+      relayUrl: "https://relay.test",
+      keypair: KEYPAIR,
+    };
+  }
+
+  test("real bridge wires the LAN router and routes feedLanMeshLine to piForward", async () => {
+    piForwardHarness.instances.length = 0;
+    const { node } = testNode("leader");
+    const snapshot = topology();
+    node.setTopology(snapshot);
+    await node.attachBridge(attachRealBridgeInput());
+
+    const fwd = piForwardHarness.instances.at(-1)!;
+    expect(fwd.direct).toBeDefined();
+
+    const relay = piForwardHarness.instances.at(-1)!.relay as InstanceType<
+      typeof relayHarness.MockRelayClient
+    >;
+    expect(relay.sendControl).toHaveBeenCalledWith({
+      type: "subscribe_presence",
+      peers: [snapshot.siblings[0]!.pcPubkey],
+    });
+
+    const line = JSON.stringify({
+      type: "pi_envelope_in",
+      from_pc: "PC-X",
+      envelope: { id: "1", from: "a", to: "b", re: null, body: {} },
+    });
+    node.feedLanMeshLine(line);
+    expect(fwd.acceptLine).toHaveBeenCalledWith(line);
+    node.detachBridge();
+  });
+
+  test("feedLanMeshLine is a pass-through and a no-op without a bridge", async () => {
+    piForwardHarness.instances.length = 0;
+    const { node } = testNode("leader");
+    expect(() => node.feedLanMeshLine("not json")).not.toThrow();
+
+    node.setTopology(topology());
+    await node.attachBridge(attachRealBridgeInput());
+    const fwd = piForwardHarness.instances.at(-1)!;
+
+    node.feedLanMeshLine("{garbage");
+    node.feedLanMeshLine(JSON.stringify({ type: "presence", states: [] }));
+    expect(fwd.acceptLine).toHaveBeenCalledTimes(2);
+    node.detachBridge();
+  });
+
+  test("detachBridge tears down the LAN mesh: piForward detached, feed inert", async () => {
+    piForwardHarness.instances.length = 0;
+    const { node } = testNode("leader");
+    const snapshot = topology();
+    node.setTopology(snapshot);
+    await node.attachBridge(attachRealBridgeInput());
+
+    const fwd = piForwardHarness.instances.at(-1)!;
+    const router = fwd.direct as { trySend(pc: string, line: string): boolean };
+    expect(router.trySend(snapshot.siblings[0]!.pcPubkey, "line")).toBe(false);
+
+    node.feedLanMeshLine("pre");
+    node.detachBridge();
+    expect(fwd.detach).toHaveBeenCalledTimes(1);
+
+    expect(router.trySend(snapshot.siblings[0]!.pcPubkey, "after")).toBe(false);
+    node.feedLanMeshLine("late");
+    expect(fwd.acceptLine).toHaveBeenCalledTimes(1);
+    expect(fwd.acceptLine).not.toHaveBeenCalledWith("late");
+  });
+});
+
