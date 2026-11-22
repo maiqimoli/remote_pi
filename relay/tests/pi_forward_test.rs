@@ -632,7 +632,9 @@ async fn stored_malformed_member_shape_invalidates_whole_owner() {
 
         let registry = test_registry();
         let (tx_b, mut rx_b) = tokio::sync::mpsc::unbounded_channel();
-        let _conn_id = registry.register(b.clone(), test_room_meta(), tx_b, None).await;
+        let _conn_id = registry
+            .register(b.clone(), test_room_meta(), tx_b, None)
+            .await;
         let frame = json!({
             "type": "pi_envelope",
             "to_pc": b,

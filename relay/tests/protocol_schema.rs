@@ -129,7 +129,12 @@ fn schema_registries_cover_the_control_plane() {
     let rcm = registries
         .get("RelayControlMessage")
         .unwrap_or_else(|| panic!("schema lost the RelayControlMessage registry"));
-    for expected in ["subscribe_presence", "peer_online", "rooms", "room_announced"] {
+    for expected in [
+        "subscribe_presence",
+        "peer_online",
+        "rooms",
+        "room_announced",
+    ] {
         assert!(
             rcm.iter().any(|c| c == expected),
             "RelayControlMessage registry is missing {expected:?}"

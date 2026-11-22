@@ -83,7 +83,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     // Extract room_id and room_meta from hello (auth handled separately above).
     // plan/15 LAN-direct probing: captured inside the hello block (which owns
     // the parsed Value) and used below at register().
-    let mut lan_addr: Option<String> = None;
+    let lan_addr: Option<String>;
     let room_meta = {
         let hello: serde_json::Value =
             serde_json::from_str(&hello_text).unwrap_or(serde_json::Value::Null);

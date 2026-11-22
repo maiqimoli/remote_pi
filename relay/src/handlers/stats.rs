@@ -5,9 +5,9 @@
 //! `/stats` is enabled only when `RELAY_STATS_TOKEN` is set — requests must
 //! present it via `Authorization: Bearer <t>` or `?t=<t>`.
 
+use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
-use axum::Json;
 use serde::Serialize;
 
 use crate::AppState;
@@ -35,15 +35,14 @@ pub struct Stats {
 }
 
 fn extract_token(headers: &HeaderMap, query: &Option<String>) -> Option<String> {
-    if let Some(v) = headers.get("authorization") {
-        if let Ok(s) = v.to_str() {
-            if let Some(t) = s.strip_prefix("Bearer ") {
-                let t = t.trim();
-                if !t.is_empty() {
-                    return Some(t.to_string());
-                }
-            }
-        }
+    if let Some(t) = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        return Some(t.to_string());
     }
     let qs = query.as_ref()?;
     qs.split('&').find_map(|kv| {

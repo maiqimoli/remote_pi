@@ -154,7 +154,8 @@ mod tests {
     #[tokio::test]
     async fn lan_addr_lifecycle() {
         let pm = PresenceManager::new();
-        pm.set_lan_addr("P1", Some("192.168.31.40:44017".into())).await;
+        pm.set_lan_addr("P1", Some("192.168.31.40:44017".into()))
+            .await;
         let snap = pm.snapshot(&["P1".to_string()], |_| true).await;
         assert_eq!(snap[0].lan_addr.as_deref(), Some("192.168.31.40:44017"));
         // Offline clears the address — a stale endpoint is worse than none.
