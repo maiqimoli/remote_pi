@@ -1,0 +1,59 @@
+# CI do relay (Rust): suíte completa, incluindo o typify schema gate
+# (tests/protocol_schema.rs — fixtures × unions geradas do JSON schema).
+#
+# O repo força crates-io → relay/vendor (.cargo/config.toml), mas vendor/ é
+# gitignored — no CI removemos a substituição e resolvemos direto do
+# crates.io; --locked prova que o Cargo.lock cobre tudo.
+
+name: relay-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "relay/**"
+      - "pi-extension/packages/protocol/schema/**"
+      - ".github/workflows/relay-ci.yml"
+  pull_request:
+    paths:
+      - "relay/**"
+      - "pi-extension/packages/protocol/schema/**"
+      - ".github/workflows/relay-ci.yml"
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: relay
+
+concurrency:
+  group: relay-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: cargo test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Runners hospedados já trazem rustup; garantimos a stable minimal.
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version && rustc --version
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            relay/target
+          key: cargo-relay-${{ runner.os }}-${{ hashFiles('relay/Cargo.lock') }}
+          restore-keys: cargo-relay-${{ runner.os }}-
+
+      - name: Resolver do crates.io (vendor/ é gitignored)
+        run: rm .cargo/config.toml
+
+      - name: Testes (inclui typify schema gate)
+        run: cargo test --locked
