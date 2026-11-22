@@ -80,3 +80,9 @@ relay 兜底不变：直连失败自动回退 relay 通道，上层 (PlainPeerCh
   冷启动回退+warm 直连 e2e（真实 LanServer+RelayClient 无 mock）、无 lan_addr
   relay transit、自寻址 re-entry+坏帧忽略、死端口冷却+detach、direct 优先/
   fallback/acceptLine/detach、无 direct 兼容旧行为）。
+- 会话级装配（2026-11-23，b267a55c）：mesh_node.test.ts 新增 describe
+  "MeshNode LAN mesh feed" 3 测试——真实 attachCrossPcBridge 组装（LanMeshRouter
+  作为 PiDirectMesh 注入 PiForwardClient + subscribe_presence 订阅 sibling）、
+  feedLanMeshLine pass-through 语义（垃圾行原样到达 acceptLine、无 bridge 时
+  no-op）、detachBridge 回收（router 关闭、feed 失活）。全量 863 passed | 3
+  skipped（44 文件），typecheck 干净。
