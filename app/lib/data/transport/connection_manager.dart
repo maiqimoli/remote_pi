@@ -88,6 +88,13 @@ Duration _backoffFor(int attempt) =>
 typedef ConnectionFactory =
     Future<IChannel> Function(PeerRecord peer, CancelToken cancel);
 
+/// plan/72 — factory for a DIRECT (same-LAN) connection. [wsUrl] is the
+/// full `ws://<lan_addr>:<port>` the peer advertised via presence.lan_addr
+/// (pi-extension LanServer). Implementations must throw on failure — the
+/// caller falls back to the relay [ConnectionFactory].
+typedef DirectConnectionFactory =
+    Future<IChannel> Function(PeerRecord peer, CancelToken cancel, String wsUrl);
+
 class CancelToken {
   bool _cancelled = false;
   bool get isCancelled => _cancelled;
@@ -100,6 +107,7 @@ class CancelToken {
 
 class ConnectionManager extends Service {
   final ConnectionFactory _factory;
+  final DirectConnectionFactory? _lanFactory;
   final PairingStorage _storage;
 
   final _statusController = StreamController<ConnectionStatus>.broadcast();
@@ -164,8 +172,10 @@ class ConnectionManager extends Service {
   ConnectionManager({
     required ConnectionFactory factory,
     required PairingStorage storage,
+    DirectConnectionFactory? lanFactory,
     Duration emitDebounce = const Duration(milliseconds: 50),
   }) : _factory = factory,
+       _lanFactory = lanFactory,
        _storage = storage,
        _emitDebounce = emitDebounce {
     _startWatchdog();
@@ -568,7 +578,7 @@ class ConnectionManager extends Service {
     _emit(const StatusConnecting());
 
     try {
-      final ch = await _factory(peer, token);
+      final ch = await _connectWithLan(peer, token);
       if (token.isCancelled) {
         await ch.close();
         return;
@@ -619,10 +629,10 @@ class ConnectionManager extends Service {
     var presenceDirty = false;
     var roomsDirty = false;
     switch (c) {
-      case PeerOnline(:final peer):
+      case PeerOnline(:final peer, :final lanAddr):
         final key = toStandardB64(peer);
         final prev = _presence[key];
-        const next = PresenceOnline();
+        final next = PresenceOnline(lanAddr: lanAddr);
         if (!_presenceEquals(prev, next)) {
           _presence[key] = next;
           presenceDirty = true;
@@ -640,7 +650,7 @@ class ConnectionManager extends Service {
           final key = toStandardB64(s.peer);
           final prev = _presence[key];
           final next = s.online
-              ? PresenceOnline(sinceTs: s.sinceTs)
+              ? PresenceOnline(sinceTs: s.sinceTs, lanAddr: s.lanAddr)
               : PresenceOffline(sinceTs: s.sinceTs);
           if (!_presenceEquals(prev, next)) {
             _presence[key] = next;
@@ -843,12 +853,44 @@ class ConnectionManager extends Service {
   /// don't define their own `==`, and identity equality misfires
   /// because we construct fresh `PresenceOnline(...)` / `PresenceOffline(...)`
   /// objects on each control frame.
+  /// plan/72 — LAN address advertised by [epk]'s peer, or null.
+  String? _directAddrFor(String epk) {
+    final p = _presence[toStandardB64(epk)];
+    return p is PresenceOnline ? p.lanAddr : null;
+  }
+
+  /// plan/72 — try the LAN-direct socket first when the target peer
+  /// advertised a lan_addr (pi-extension LanServer); on ANY failure
+  /// (unreachable, stale IP, listener off, timeout) fall back to the
+  /// relay factory. The relay path stays the correctness baseline —
+  /// direct is purely a latency/traffic optimization.
+  Future<IChannel> _connectWithLan(PeerRecord peer, CancelToken token) async {
+    final lanFactory = _lanFactory;
+    if (lanFactory != null && !token.isCancelled) {
+      final lanAddr = _directAddrFor(peer.remoteEpk);
+      if (lanAddr != null) {
+        try {
+          return await lanFactory(peer, token, 'ws://$lanAddr').timeout(
+            const Duration(seconds: 4),
+            onTimeout: () => throw TimeoutException(
+              'direct connect to ws://$lanAddr timed out',
+            ),
+          );
+        } catch (_) {
+          // Stale address / host unreachable / listener disabled —
+          // fall through to the relay factory below.
+        }
+      }
+    }
+    return _factory(peer, token);
+  }
+
   bool _presenceEquals(PresenceState? a, PresenceState? b) {
     if (a == null) return b == null;
     if (b == null) return false;
     if (a.runtimeType != b.runtimeType) return false;
     if (a is PresenceOnline && b is PresenceOnline) {
-      return a.sinceTs == b.sinceTs;
+      return a.sinceTs == b.sinceTs && a.lanAddr == b.lanAddr;
     }
     if (a is PresenceOffline && b is PresenceOffline) {
       return a.sinceTs == b.sinceTs;

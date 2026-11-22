@@ -96,6 +96,7 @@ Future<void> setupDependencies() async {
     () => ConnectionManager(
       factory: _productionConnectionFactory,
       storage: _injector.get<PairingStorage>(),
+      lanFactory: _productionDirectConnectionFactory,
     ),
   );
 
@@ -266,6 +267,39 @@ Future<IChannel> _productionConnectionFactory(
     throw _CancelledError();
   }
 
+  return PlainPeerChannel(transport: transport);
+}
+
+/// plan/72 — same-LAN direct connection factory. Mirrors
+/// [_productionConnectionFactory] but targets the direct ws:// URL the
+/// Pi advertised via presence.lan_addr (pi-extension LanServer). Failures
+/// propagate; ConnectionManager falls back to the relay factory.
+Future<IChannel> _productionDirectConnectionFactory(
+  PeerRecord peer,
+  CancelToken cancel,
+  String wsUrl,
+) async {
+  final bridge = injector.get<OwnerIdentityBridge>();
+  final ownerKey = await bridge.requireKeyPair();
+  if (cancel.isCancelled) throw _CancelledError();
+
+  const directConnectTimeout = Duration(seconds: 4);
+  final transport =
+      await WsTransport.connect(
+        relayUrl: wsUrl,
+        peerPubkey: peer.remoteEpk,
+        ed25519Key: ownerKey,
+      ).timeout(
+        directConnectTimeout,
+        onTimeout: () => throw TimeoutException(
+          'Direct connect to $wsUrl timed out after '
+              '${directConnectTimeout.inSeconds}s',
+        ),
+      );
+  if (cancel.isCancelled) {
+    await transport.close();
+    throw _CancelledError();
+  }
   return PlainPeerChannel(transport: transport);
 }
 

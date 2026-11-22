@@ -15,7 +15,10 @@ sealed class ControlInbound {
   /// the `type` is unknown (forward-compat).
   static ControlInbound? tryFromJson(Map<String, dynamic> j) {
     return switch (j['type']) {
-      'peer_online' => PeerOnline(peer: j['peer'] as String),
+      'peer_online' => PeerOnline(
+        peer: j['peer'] as String,
+        lanAddr: j['lan_addr'] as String?,
+      ),
       'peer_offline' => PeerOffline(
         peer: j['peer'] as String,
         sinceTs: (j['since_ts'] as num).toInt(),
@@ -89,7 +92,11 @@ sealed class ControlInbound {
 
 class PeerOnline extends ControlInbound {
   final String peer;
-  const PeerOnline({required this.peer});
+
+  /// plan/72 — LAN address (ip:port) the peer advertised for direct
+  /// connections; null when the peer didn't advertise one.
+  final String? lanAddr;
+  const PeerOnline({required this.peer, this.lanAddr});
 }
 
 class PeerOffline extends ControlInbound {
@@ -107,16 +114,22 @@ class PeerPresence {
   final String peer;
   final bool online;
   final int? sinceTs;
+
+  /// plan/72 — LAN address (ip:port) for direct connections; null when
+  /// the peer didn't advertise one (or went offline — relay clears it).
+  final String? lanAddr;
   const PeerPresence({
     required this.peer,
     required this.online,
     required this.sinceTs,
+    this.lanAddr,
   });
 
   factory PeerPresence.fromJson(Map<String, dynamic> j) => PeerPresence(
     peer: j['peer'] as String,
     online: j['online'] as bool,
     sinceTs: (j['since_ts'] as num?)?.toInt(),
+    lanAddr: j['lan_addr'] as String?,
   );
 }
 
@@ -387,7 +400,11 @@ class PresenceUnknown extends PresenceState {
 
 class PresenceOnline extends PresenceState {
   final int? sinceTs;
-  const PresenceOnline({this.sinceTs});
+
+  /// plan/72 — LAN address (ip:port) for direct connections; null when
+  /// unknown. PresenceUnknown/PresenceOffline never carry one.
+  final String? lanAddr;
+  const PresenceOnline({this.sinceTs, this.lanAddr});
 }
 
 class PresenceOffline extends PresenceState {
