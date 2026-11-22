@@ -133,7 +133,7 @@ node --input-type=module -e "const {loadPolicy}=await import('<install>/dist/pol
 - [ ] cockpit/app 加 fixture 对拍 dart 测试（dart CLI 本机没有，装 Flutter SDK 后可跑）
 - [ ] policy v2：按 audit 一周数据收紧到白名单模式
 - [ ] 下次发版把 policy 门禁并入 remote-pi 正式包，替代手工 dist 同步
-- [ ] plan/15：LAN 直连 WebSocket 传输（探测层已就位：lan_addr 全链路贯通，见 8e32cfa3）
+- [x] plan/15 服务器半边：LanServer + MessageSource + index 接线，见 0c3e1bd2 与 plan/72（客户端半边：app Dart 直连 + PC→PC direct dial 待做）
 - [ ] policy v2 的 confirm 在手机端的确认 UI（帧已就位，app 渲染 confirm 即可用）
 - [ ] `pi-config-sync/payload` 目录名含敏感文件明文，考虑改名为 `signed-package/`
 - [ ] mesh/verify.ts 的 `owner_pk` 32 字节检查也可下沉进 schema（`z.string().refine`）
