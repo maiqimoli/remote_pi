@@ -42,6 +42,7 @@ async fn spawn_relay() -> (String, tempfile::TempDir) {
         mesh,
         mesh_auth,
         metrics,
+        started_at: std::time::Instant::now(),
     };
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -530,7 +531,10 @@ async fn health_endpoint_returns_200_ok() {
     let (base, _dir) = spawn_relay().await;
     let r = reqwest::get(format!("{base}/health")).await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    assert_eq!(r.text().await.unwrap(), "OK");
+    let body: serde_json::Value = serde_json::from_str(&r.text().await.unwrap()).unwrap();
+    assert_eq!(body["status"], "ok");
+    assert!(body["version"].is_string());
+    assert!(body["conns"].is_number());
 }
 
 /// Unified server: `/health`, `/mesh/:hash`, and WS upgrade all coexist on
