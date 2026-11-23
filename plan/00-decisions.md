@@ -77,6 +77,8 @@ Numeração `00-` é proposital: este arquivo carrega antes dos planos numerados
 | **Trabalho paralelo** | Emerge da arquitetura: N Pi processes pareados = N sessões no app. App mostra todas com swipe entre elas |
 | **Switcher por gesto** | Recomendação UX: swipe da borda esquerda alterna entre últimos N pareamentos |
 
+| **Quota no tile (plan/73)** | subtitle = `model · P$pid · 剩X亿/月` (zh) / `model · P$pid · X left/mo` (en)，localeName 切换（未加 arb，flutter gen 本环境不可用）。无 quota → lastPaired 兜底，不显示「未知额度」。来源 env `REMOTE_PI_QUOTA_CMD`/`FILE`/`ZPLAY_TOKEN`（不逆向 zcode JWT），15min 轮询（z play 余额 API 风控）。不采 usage 累计估算退路。 |
+
 ## Approval / segurança operacional
 
 | Decisão | Razão / nota |

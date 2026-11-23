@@ -51,7 +51,7 @@ merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不�
 
 - [x] **定位 PC 端额度数据源**：在 Extension pane 里确认「还剩3.6亿」是哪个命令/接口输出的（z play 的用量 API endpoint、鉴权方式、返回 JSON 形状）。产出：quota adapter 的输入描述写进本 plan。若 provider 无 API，退路 = 用 per-message usage 累计 + plan 总量（配置项）估算，并在 tile 上标「估」。→ 结论见上方「Wave 0 定源记录」：zcode.z.ai billing/balance 真实可用（单账号实测 HTTP 200），退路未启用。
 - [x] schema：`RoomMeta.quota?` + `RoomMetaPatch` 对应字段，gen:schema 重生成；fixture 加 2 条（quota 全量 / quota 缺席）；mjs 门禁 + relay typify 门禁双绿。验证 2026-11-23：contract-check 33 files/39 lines exit 0；pi-extension typecheck 干净；vitest 865 passed|3 skipped（修 extension.test.ts 与 codec.test.ts 的 31→33 计数）。
-- [ ] `00-decisions.md` 若涉及 UX 决策（tile 显示格式）补一条。→ W0 判定：tile 显示格式属 Wave 1 app 实现（`model · 剩X/窗`），届时与 W1 验证一并决策；本文件更新规则禁止静默编辑 00-decisions。
+- [x] `00-decisions.md` 若涉及 UX 决策（tile 显示格式）补一条。→ W1 已补 UI/produto 表：`model · P$pid · 剩X/窗`，无 quota lastPaired 兜底。→ W0 判定：tile 显示格式属 Wave 1 app 实现（`model · 剩X/窗`），届时与 W1 验证一并决策；本文件更新规则禁止静默编辑 00-decisions。
 
 ### Wave 1 — 三端实现
 
