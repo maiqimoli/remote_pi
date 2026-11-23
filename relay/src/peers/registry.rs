@@ -450,7 +450,7 @@ impl PeerRegistry {
 mod tests {
     use super::*;
     use crate::presence::PresenceManager;
-    use crate::rooms::{RoomManager, RoomMeta};
+    use crate::rooms::{QuotaInfo, RoomManager, RoomMeta};
 
     fn make_meta(room_id: &str) -> RoomMeta {
         RoomMeta {
@@ -811,5 +811,64 @@ mod tests {
             v["meta"]["working"], true,
             "absent `working` in a patch must not clear it"
         );
+    }
+
+    /// plan/73 — quota patch wholesale-replaces the snapshot and rides
+    /// the `room_meta_updated` broadcast; a later patch that omits quota
+    /// keeps the last known snapshot in the broadcast.
+    #[tokio::test]
+    async fn quota_patch_broadcasts_and_replaces() {
+        let (reg, pi, mut rx_app) = meta_fixture().await;
+
+        let q1 = QuotaInfo {
+            remaining: Some(360_000_000.0),
+            total: Some(500_000_000.0),
+            unit: Some("tokens".into()),
+            window: Some("month".into()),
+            updated_at: Some(1_764_000_000),
+        };
+        let patch = RoomMetaPatch {
+            quota: Some(q1.clone()),
+            ..Default::default()
+        };
+        assert!(reg.update_room_meta(&pi, "main", patch).await);
+        let v = recv_meta(&mut rx_app);
+        assert_eq!(v["meta"]["quota"]["remaining"], 360_000_000.0);
+        assert_eq!(v["meta"]["quota"]["window"], "month");
+
+        // Wholesale replace (not field-merge) on a second snapshot.
+        let q2 = QuotaInfo {
+            remaining: Some(359_000_000.0),
+            updated_at: Some(1_764_000_100),
+            ..q1
+        };
+        let _ = reg
+            .update_room_meta(
+                &pi,
+                "main",
+                RoomMetaPatch {
+                    quota: Some(q2),
+                    ..Default::default()
+                },
+            )
+            .await;
+        let v = recv_meta(&mut rx_app);
+        assert_eq!(v["meta"]["quota"]["remaining"], 359_000_000.0);
+        assert_eq!(v["meta"]["quota"]["updated_at"], 1_764_000_100);
+
+        // Quota-absent patch still broadcasts the last known snapshot.
+        let _ = reg
+            .update_room_meta(
+                &pi,
+                "main",
+                RoomMetaPatch {
+                    working: Some(true),
+                    ..Default::default()
+                },
+            )
+            .await;
+        let v = recv_meta(&mut rx_app);
+        assert_eq!(v["meta"]["working"], true);
+        assert_eq!(v["meta"]["quota"]["remaining"], 359_000_000.0);
     }
 }
