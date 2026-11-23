@@ -70,6 +70,7 @@ import type {
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
 import { QuotaPublisher, createQuotaSource } from "./quota.js";
+import { QuotaHistory } from "./quota_history.js";
 import type { QuotaWire } from "@remote-pi/protocol";
 import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
 import { LanServer } from "./transport/lan_server.js";
@@ -329,6 +330,7 @@ function _setCurrentModel(name: string): void {
 // ~/.pi/remote/config.json `quota` block or the REMOTE_PI_QUOTA_* env vars.
 // 15 min default poll (z play balance is rate-limited; floor 60s).
 let _quotaPublisher: QuotaPublisher | null = null;
+let _quotaHistory: QuotaHistory | null = null;
 
 function _sendQuota(quota: QuotaWire): void {
   if (!_relay || !_myRoomId) return;
@@ -339,9 +341,15 @@ function _ensureQuotaPublisher(relay: RelayClient): void {
   if (!_quotaPublisher) {
     const { source, pollMs } = createQuotaSource();
     if (!source) return;
+    if (!_quotaHistory) {
+      _quotaHistory = new QuotaHistory(join(homedir(), ".pi", "remote", "quota-history.jsonl"));
+    }
     _quotaPublisher = new QuotaPublisher({
       source,
       send: _sendQuota,
+      onSample: (q) => {
+        void _quotaHistory?.append(q);
+      },
       ...(pollMs ? { pollMs } : {}),
     });
   }

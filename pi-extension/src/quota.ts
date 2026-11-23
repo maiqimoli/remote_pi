@@ -213,6 +213,8 @@ export interface QuotaPublisherOptions {
 	send: (quota: QuotaWire) => void;
 	pollMs?: number;
 	now?: () => number;
+	/** plan/74: every successful fetch (even unchanged) — history hook. */
+	onSample?: (q: QuotaWire) => void;
 }
 
 /** Polls the source, dedupes concurrent fetches, and emits only on change. */
@@ -255,6 +257,7 @@ export class QuotaPublisher {
 		try {
 			const q = await this.opts.source.fetchQuota();
 			if (!q) return false;
+			try { this.opts.onSample?.(q); } catch { /* history must not break publish */ }
 			if (quotaEquals(q, this.lastSent)) return false;
 			const now = Math.floor((this.opts.now?.() ?? Date.now()) / 1000);
 			const next: QuotaWire = { ...q, updated_at: q.updated_at ?? now };

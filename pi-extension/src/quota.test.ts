@@ -234,4 +234,19 @@ describe("plan/73 hardening", () => {
 		expect(pub.pollMs).toBe(60_000);
 		pub.stop();
 	});
+
+	it("onSample fires on every successful fetch, even unchanged (plan/74)", async () => {
+		const samples: number[] = [];
+		const sent: number[] = [];
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => ({ remaining: 5, updated_at: 1 }) },
+			send: (q) => sent.push(q.remaining ?? -1),
+			onSample: (q) => samples.push(q.remaining ?? -1),
+		});
+		await pub.refresh();
+		await pub.refresh();
+		expect(sent).toEqual([5]);
+		expect(samples).toEqual([5, 5]);
+		pub.stop();
+	});
 });
