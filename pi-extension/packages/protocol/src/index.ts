@@ -399,6 +399,18 @@ export const MeshEnvelopeWireSchema = z.object({
 // structs in the relay and rooms.ts. Covered by fixtures
 // presence*.jsonl / rooms*.jsonl / room_*.jsonl / peer_*.jsonl.
 
+/** plan/74 W1: compact quota trend — a coarse down-sample of the local
+ *  history so the app tile can draw a sparkline without asking for the
+ *  whole series. Bounded on purpose: at most 24 buckets, each 0..100 pct
+ *  of `total` (or of the first bucket's baseline when total is unknown).
+ *  Never put a full sample log on the wire. */
+export const QuotaTrendWireSchema = z.object({
+  /** Bucket span in seconds (e.g. 3600 = one hour per bucket). */
+  span: z.number().optional(),
+  /** Percent remaining per bucket, oldest → newest, values 0..100. */
+  pct: z.array(z.number()).max(24),
+});
+
 /** plan/73: provider quota snapshot carried inside room meta. Every field
  *  is optional — senders publish partial balance info and consumers treat
  *  missing fields as unknown. window="plan" = whole-plan bucket (no
@@ -409,6 +421,8 @@ export const QuotaWireSchema = z.object({
   unit: z.enum(["tokens", "prompts"]).optional(),
   window: z.enum(["5h", "day", "month", "plan"]).optional(),
   updated_at: z.number().optional(),
+  /** plan/74 W1 — coarse sparkline buckets (max 24). Absent = no history. */
+  trend: QuotaTrendWireSchema.optional(),
 });
 
 /** Room metadata as carried on the relay control plane: `room_meta_update`
@@ -471,6 +485,7 @@ export type PresenceStateWire = z.infer<typeof PresenceStateWireSchema>;
 export type RelayControlMessage = z.infer<typeof RelayControlMessageSchema>;
 export type RoomMetaWire = z.infer<typeof RoomMetaWireSchema>;
 export type QuotaWire = z.infer<typeof QuotaWireSchema>;
+export type QuotaTrendWire = z.infer<typeof QuotaTrendWireSchema>;
 // ── Inferred TS types (the protocol's public vocabulary) ─────────────────
 
 export type PairErrorCode = z.infer<typeof PairErrorCodeSchema>;

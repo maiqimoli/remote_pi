@@ -47,6 +47,63 @@ function parseLine(line: string): QuotaSample | null {
 	}
 }
 
+/** plan/74 W1 — coarse down-sample for the wire (bounded length).
+ *
+ *  Buckets the samples into at most `buckets` equal time slices and reports
+ *  the average *percent remaining* per slice, oldest → newest. Percent is
+ *  taken against the newest sample's `total` when present, else against the
+ *  highest remaining value seen (so the chart can still show a burn-down
+ *  shape when the provider never reports a total).
+ *
+ *  Returns undefined when there is nothing meaningful to draw (<2 samples,
+ *  or a zero-length time span). Never throws. */
+export function buildTrend(
+	samples: QuotaSample[],
+	buckets = 24,
+): { span?: number; pct: number[] } | undefined {
+	if (buckets < 2) buckets = 2;
+	if (buckets > 24) buckets = 24;
+	const pts = samples.filter(
+		(s) => typeof s.remaining === "number" && Number.isFinite(s.remaining) && s.remaining >= 0,
+	);
+	if (pts.length < 2) return undefined;
+	const first = pts[0]!;
+	const last = pts[pts.length - 1]!;
+	const spanMs = last.ts - first.ts;
+	if (!(spanMs > 0)) return undefined;
+
+	const newestTotal = [...pts].reverse().find((s) => (s.total ?? 0) > 0)?.total;
+	const peak = pts.reduce((m, s) => Math.max(m, s.remaining ?? 0), 0);
+	const baseline = (newestTotal ?? 0) > 0 ? newestTotal! : peak;
+	if (!(baseline > 0)) return undefined;
+
+	const sums = new Array<number>(buckets).fill(0);
+	const counts = new Array<number>(buckets).fill(0);
+	for (const s of pts) {
+		const t = (s.ts - first.ts) / spanMs;
+		let i = Math.floor(t * buckets);
+		if (i < 0) i = 0;
+		if (i >= buckets) i = buckets - 1;
+		sums[i] = sums[i]! + (s.remaining ?? 0);
+		counts[i] = counts[i]! + 1;
+	}
+
+	const pct: number[] = [];
+	let carry = 0;
+	let started = false;
+	for (let i = 0; i < buckets; i++) {
+		if (counts[i]! > 0) {
+			carry = sums[i]! / counts[i]!;
+			started = true;
+		}
+		if (!started) continue;
+		const p = Math.round((carry / baseline) * 1000) / 10;
+		pct.push(Math.max(0, Math.min(100, p)));
+	}
+	if (pct.length < 2) return undefined;
+	return { span: Math.max(1, Math.round(spanMs / buckets / 1000)), pct };
+}
+
 export class QuotaHistory {
 	private chain: Promise<void> = Promise.resolve();
 

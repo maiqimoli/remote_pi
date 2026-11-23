@@ -18,6 +18,20 @@ pub struct QuotaInfo {
     pub window: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
+    /// plan/74 W1: compact sparkline carried alongside the snapshot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trend: Option<QuotaTrend>,
+}
+
+/// plan/74 W1: coarse down-sample of the producer's local quota history.
+/// Bounded by the protocol schema (pct holds at most 24 entries) so the
+/// relay never forwards an unbounded series.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct QuotaTrend {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span: Option<f64>,
+    #[serde(default)]
+    pub pct: Vec<f64>,
 }
 
 /// Metadata about one active Pi room (sub-channel of a peer_id).

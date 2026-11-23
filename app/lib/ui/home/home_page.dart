@@ -475,10 +475,46 @@ class HomePage extends StatelessWidget {
       backgroundColor: context.colors.bg,
       builder: (sheetCtx) {
         final colors = sheetCtx.colors;
+        final quota = it.room.quota;
+        final spark = QuotaSparkline.maybe(quota, height: 56, color: colors.accent);
+        final summary = trendSummary(quota);
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // plan/74 W1 — quota trend. Only rendered when the Pi published
+              // at least two buckets; otherwise the sheet stays as before.
+              if (spark != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            LucideIcons.chartLine,
+                            size: 14,
+                            color: colors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              summary ?? '',
+                              style: TextStyle(
+                                color: colors.muted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      spark,
+                    ],
+                  ),
+                ),
+              if (spark != null) Divider(color: colors.border, height: 1),
               ListTile(
                 leading: Icon(LucideIcons.pencil, color: colors.accent),
                 title: Text(

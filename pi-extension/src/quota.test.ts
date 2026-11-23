@@ -284,4 +284,29 @@ describe("plan/73 hardening", () => {
 		expect(seen[1]?.remaining).toBe(7);
 		pub.stop();
 	});
+
+	it("setTrend rides along on the next frame and can re-send an update (plan/74 W1)", async () => {
+		const seen: QuotaWire[] = [];
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => ({ remaining: 10, total: 100 }) },
+			send: (q) => (seen.push(q), true),
+		});
+		// No snapshot yet -> setTrend only stores it.
+		expect(pub.setTrend({ span: 60, pct: [100, 80] })).toBe(false);
+		expect(seen).toHaveLength(0);
+		await pub.refresh();
+		expect(seen[0]?.trend).toEqual({ span: 60, pct: [100, 80] });
+		// Same trend again -> no-op (idempotent).
+		expect(pub.setTrend({ span: 60, pct: [100, 80] })).toBe(false);
+		expect(seen).toHaveLength(1);
+		// Changed trend -> immediate re-send without waiting for a burn-down.
+		expect(pub.setTrend({ span: 60, pct: [100, 70, 60] })).toBe(true);
+		expect(seen).toHaveLength(2);
+		expect(seen[1]?.trend).toEqual({ span: 60, pct: [100, 70, 60] });
+		expect(seen[1]?.remaining).toBe(10);
+		// Clearing drops the key from the wire frame.
+		expect(pub.setTrend(undefined)).toBe(true);
+		expect(seen[2]?.trend).toBeUndefined();
+		pub.stop();
+	});
 });

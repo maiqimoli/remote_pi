@@ -196,6 +196,39 @@ Map<String, dynamic> roomsCheckFrame(List<String> peers) => {
 // "keep current" (omit) from "set to null" (pass `null` explicitly).
 const Object _kRoomInfoUnset = Object();
 
+/// plan/74 W1 — compact sparkline buckets riding on [QuotaSnapshot].
+/// Percent remaining per bucket, oldest → newest, at most 24 entries.
+class QuotaTrend {
+  final double? span; // bucket span in seconds
+  final List<double> pct; // 0..100, oldest → newest
+  const QuotaTrend({this.span, this.pct = const []});
+
+  factory QuotaTrend.fromJson(Map<String, dynamic> j) => QuotaTrend(
+    span: (j['span'] as num?)?.toDouble(),
+    pct: (j['pct'] as List<dynamic>? ?? const [])
+        .whereType<num>()
+        .map((e) => e.toDouble())
+        .toList(growable: false),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (span != null) 'span': span,
+    if (pct.isNotEmpty) 'pct': pct,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuotaTrend &&
+      other.span == span &&
+      other.pct.length == pct.length &&
+      Iterable<int>.generate(
+        pct.length,
+      ).every((i) => other.pct[i] == pct[i]);
+
+  @override
+  int get hashCode => Object.hash(span, Object.hashAll(pct));
+}
+
 /// plan/73 — provider quota snapshot. All fields optional; the relay
 /// forwards whatever the Pi published. Whole-object replace semantics.
 class QuotaSnapshot {
@@ -204,12 +237,16 @@ class QuotaSnapshot {
   final String? unit; // 'tokens' | 'prompts'
   final String? window; // '5h' | 'day' | 'month' | 'plan'
   final int? updatedAt;
+
+  /// plan/74 W1 — coarse sparkline (null when the Pi has no history yet).
+  final QuotaTrend? trend;
   const QuotaSnapshot({
     this.remaining,
     this.total,
     this.unit,
     this.window,
     this.updatedAt,
+    this.trend,
   });
 
   factory QuotaSnapshot.fromJson(Map<String, dynamic> j) => QuotaSnapshot(
@@ -218,6 +255,9 @@ class QuotaSnapshot {
     unit: j['unit'] as String?,
     window: j['window'] as String?,
     updatedAt: (j['updated_at'] as num?)?.toInt(),
+    trend: j['trend'] is Map<String, dynamic>
+        ? QuotaTrend.fromJson(j['trend'] as Map<String, dynamic>)
+        : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -226,7 +266,26 @@ class QuotaSnapshot {
     if (unit != null) 'unit': unit,
     if (window != null) 'window': window,
     if (updatedAt != null) 'updated_at': updatedAt,
+    if (trend != null) 'trend': trend!.toJson(),
   };
+
+  QuotaSnapshot copyWith({
+    num? remaining,
+    num? total,
+    String? unit,
+    String? window,
+    int? updatedAt,
+    QuotaTrend? trend,
+  }) => QuotaSnapshot(
+    remaining: remaining ?? this.remaining,
+    total: total ?? this.total,
+    unit: unit ?? this.unit,
+    window: window ?? this.window,
+    updatedAt: updatedAt ?? this.updatedAt,
+    trend: trend != null && trend.pct.isNotEmpty
+        ? QuotaTrend(span: trend.span ?? this.trend?.span, pct: trend.pct)
+        : this.trend,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -235,10 +294,12 @@ class QuotaSnapshot {
       other.total == total &&
       other.unit == unit &&
       other.window == window &&
-      other.updatedAt == updatedAt;
+      other.updatedAt == updatedAt &&
+      other.trend == trend;
 
   @override
-  int get hashCode => Object.hash(remaining, total, unit, window, updatedAt);
+  int get hashCode =>
+      Object.hash(remaining, total, unit, window, updatedAt, trend);
 }
 
 /// Snapshot of a single Pi room (one cwd / session).

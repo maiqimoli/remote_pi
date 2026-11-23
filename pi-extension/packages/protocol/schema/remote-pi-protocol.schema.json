@@ -2752,6 +2752,24 @@
                         },
                         "updated_at": {
                           "type": "number"
+                        },
+                        "trend": {
+                          "type": "object",
+                          "properties": {
+                            "span": {
+                              "type": "number"
+                            },
+                            "pct": {
+                              "maxItems": 24,
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "pct"
+                          ]
                         }
                       }
                     },

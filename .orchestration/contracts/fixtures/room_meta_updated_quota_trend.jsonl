@@ -1,0 +1,1 @@
+{"type":"room_meta_updated","peer":"RU9rXbR2dEVwM1AyZTM=","room_id":"aB12CD34eF56","meta":{"model":"glm-5.3-flash","quota":{"remaining":350000000,"total":500000000,"unit":"tokens","window":"month","updated_at":1764003600,"trend":{"span":3600,"pct":[100,98.5,96.2,92,88.4,84.1,79.6,72.3,70]}}}}

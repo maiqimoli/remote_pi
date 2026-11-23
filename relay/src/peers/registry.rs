@@ -833,6 +833,7 @@ mod tests {
             unit: Some("tokens".into()),
             window: Some("month".into()),
             updated_at: Some(1_764_000_000),
+            trend: None,
         };
         let patch = RoomMetaPatch {
             quota: Some(Some(q1.clone())),
@@ -892,6 +893,7 @@ mod tests {
             unit: Some("tokens".into()),
             window: Some("month".into()),
             updated_at: Some(1),
+            trend: None,
         };
         let _ = reg
             .update_room_meta(

@@ -31,8 +31,8 @@ const SERVER_TYPE_FILES = new Set([
 describe("fixtures", () => {
   const files = readdirSync(fixtureDir).filter((f) => f.endsWith(".jsonl"));
 
-  test("34 fixture files present", () => {
-    expect(files).toHaveLength(34);
+  test("35 fixture files present", () => {
+    expect(files).toHaveLength(35);
   });
 
   for (const file of files) {

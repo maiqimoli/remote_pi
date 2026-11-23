@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { QuotaWire } from "@remote-pi/protocol";
+import type { QuotaTrendWire, QuotaWire } from "@remote-pi/protocol";
 
 /** plan/73: PC-side quota visibility. Sources are pluggable; nothing here
  *  decrypts zcode credentials — token injection is explicit. */
@@ -225,6 +225,8 @@ export class QuotaPublisher {
 	private lastSent: QuotaWire | null = null;
 	private inFlight = false;
 	private stopped = false;
+	/** plan/74 W1 — compact sparkline buckets attached to every outgoing frame. */
+	private trend?: QuotaTrendWire;
 	readonly pollMs: number;
 
 	constructor(private readonly opts: QuotaPublisherOptions) {
@@ -261,6 +263,21 @@ export class QuotaPublisher {
 		return this.opts.send(q);
 	}
 
+	/** plan/74 W1 — attach (or clear) the compact trend that rides along with
+	 *  every outgoing quota frame. When the buckets actually changed and a
+	 *  snapshot was already published, re-send so the app's sparkline updates
+	 *  immediately instead of waiting for the next burn-down. */
+	setTrend(trend: QuotaTrendWire | undefined): boolean {
+		if (JSON.stringify(trend ?? null) === JSON.stringify(this.trend ?? null)) {
+			return false;
+		}
+		this.trend = trend;
+		if (!this.lastSent) return false;
+		const { trend: _drop, ...rest } = this.lastSent;
+		this.lastSent = trend ? { ...rest, trend } : rest;
+		return this.opts.send(this.lastSent);
+	}
+
 	/** Returns true when a changed quota was sent. */
 	async refresh(): Promise<boolean> {
 		if (this.inFlight || this.stopped) return false;
@@ -271,7 +288,11 @@ export class QuotaPublisher {
 			try { this.opts.onSample?.(q); } catch { /* history must not break publish */ }
 			if (quotaEquals(q, this.lastSent)) return false;
 			const now = Math.floor((this.opts.now?.() ?? Date.now()) / 1000);
-			const next: QuotaWire = { ...q, updated_at: q.updated_at ?? now };
+			const next: QuotaWire = {
+				...q,
+				updated_at: q.updated_at ?? now,
+				...(this.trend ? { trend: this.trend } : {}),
+			};
 			// plan/73 W2 fix: a swallowed send (room not up / relay down) must
 			// not mark the sample as published — otherwise the next refresh
 			// sees an unchanged quota and never retries.

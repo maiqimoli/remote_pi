@@ -70,7 +70,7 @@ import type {
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
 import { QuotaPublisher, createQuotaSource } from "./quota.js";
-import { QuotaHistory } from "./quota_history.js";
+import { QuotaHistory, buildTrend } from "./quota_history.js";
 import type { QuotaWire } from "@remote-pi/protocol";
 import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
 import { LanServer } from "./transport/lan_server.js";
@@ -339,6 +339,15 @@ function _sendQuota(quota: QuotaWire): boolean {
   return true;
 }
 
+/** plan/74 W1 — rebuild the compact sparkline from the local history and
+ *  hand it to the publisher (which rides it on the next quota frame). Cheap:
+ *  the history file is capped at 256 KiB and read() only parses the tail. */
+async function _refreshQuotaTrend(): Promise<void> {
+  if (!_quotaHistory || !_quotaPublisher) return;
+  const samples = await _quotaHistory.read(240);
+  _quotaPublisher.setTrend(buildTrend(samples));
+}
+
 function _ensureQuotaPublisher(relay: RelayClient): void {
   if (!_quotaPublisher) {
     const { source, pollMs } = createQuotaSource();
@@ -350,10 +359,13 @@ function _ensureQuotaPublisher(relay: RelayClient): void {
       source,
       send: _sendQuota,
       onSample: (q) => {
-        void _quotaHistory?.append(q);
+        void _quotaHistory?.append(q).then(() => _refreshQuotaTrend());
       },
       ...(pollMs ? { pollMs } : {}),
     });
+    // Seed the trend from whatever history exists before the first publish,
+    // so a fresh pi process still ships a sparkline on its very first frame.
+    void _refreshQuotaTrend();
   }
   _quotaPublisher.start();
 }
