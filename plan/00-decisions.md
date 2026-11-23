@@ -117,6 +117,13 @@ Para ser honesto desde o início:
 
 ## Processo / meta
 
+**Prioridade da próxima iteração (2026-11-23):** melhorar o próprio Remote-pi
+em **estabilidade, interação e tempestividade**, conforme pedido do usuário.
+Cockpit tem uso baixo e não é pré-requisito destas melhorias. A próxima frente
+é a conexão/ACK/feedback de agentes (`plan/80-mesh-stability-interaction-latency.md`);
+o trabalho de CI do plan/79 fica pendente, não cancelado. Não muda pairing,
+auth, protocolo de criptografia ou a fronteira planning-only da raiz.
+
 | Princípio | Aplicação |
 |---|---|
 | **Não criar subagent antes de existir conteúdo** | Reviewers locais foram negados pra agora — só stubs nos subprojetos |
