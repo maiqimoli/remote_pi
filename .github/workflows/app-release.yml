@@ -28,7 +28,9 @@ concurrency:
 
 env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-  FLUTTER_VERSION: "3.44.4"
+  # Precisa satisfazer o piso `flutter:` do app/pubspec.lock (>=3.47.0); com
+  # 3.44.4 o `pub get` do release falhava na resolução.
+  FLUTTER_VERSION: "3.50.0"
 
 jobs:
   android:

@@ -1,0 +1,89 @@
+# CI do app (Flutter): geração de l10n em sincronia, analyze e suíte completa.
+#
+# Por que existe: até 2026-11 o app não tinha CI nenhum — só o job de release
+# (tags `app-v*`), que nunca rodou (não há tags). Foi assim que um
+# `FLUTTER_VERSION` abaixo do piso do `pubspec.lock` passou despercebido.
+#
+# Piso de SDK: `pubspec.lock` termina com `sdks: flutter: ">=X.Y.Z"`. O job
+# confere que a versão fixada aqui satisfaz esse piso antes de qualquer build —
+# sem isso o `pub get` só falha lá na frente com mensagem de resolução.
+
+name: app-ci
+
+on:
+  push:
+    branches: [main, clawedu]
+    paths:
+      - "app/**"
+      - ".github/workflows/app-ci.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - ".github/workflows/app-ci.yml"
+  workflow_dispatch:
+
+env:
+  # Precisa satisfazer o piso `flutter:` do app/pubspec.lock (>=3.47.0 hoje).
+  FLUTTER_VERSION: "3.50.0"
+  # O pubspec.lock foi resolvido contra este mirror; fixar aqui evita que o CI
+  # trate os pacotes como fonte diferente e re-resolva tudo.
+  PUB_HOSTED_URL: "https://pub.flutter-io.cn"
+
+defaults:
+  run:
+    working-directory: app
+
+concurrency:
+  group: app-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: gen-l10n + analyze + flutter test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Piso de SDK (pubspec.lock × FLUTTER_VERSION)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          tail = open('pubspec.lock').read().split('sdks:', 1)[-1]
+          m = re.search(r'flutter:\s*"[^0-9]*([0-9][0-9.]*)"', tail)
+          if not m:
+              sys.exit('não achei o piso flutter: no pubspec.lock')
+          floor = tuple(int(x) for x in m.group(1).split('.'))
+          cur = tuple(int(x) for x in os.environ['FLUTTER_VERSION'].split('.'))
+          print(f'floor={floor} ci={cur}')
+          if cur < floor:
+              sys.exit(f'FLUTTER_VERSION {cur} < piso do pubspec.lock {floor}')
+          PY
+
+      - name: Instalar deps
+        run: flutter pub get
+
+      # Os arquivos gerados (`app_localizations*.dart`) estão versionados; se
+      # alguém edita um `.arb` e esquece de rodar `flutter gen-l10n`, o código
+      # compila mas mostra strings velhas. Regenerar e exigir diff vazio pega
+      # isso antes do review.
+      - name: l10n em sincronia (arb → app_localizations*)
+        run: |
+          flutter gen-l10n
+          if ! git diff --exit-code -- lib/l10n; then
+            echo "::error::lib/l10n está desatualizado — rode 'flutter gen-l10n' e commite"
+            exit 1
+          fi
+
+      # O repo tem ~80 `info` (material.dart deprecado, doc comments); infos não
+      # derrubam o job, mas error e warning derrubam.
+      - name: Analyze (error/warning são fatais)
+        run: flutter analyze --no-fatal-infos
+
+      - name: Testes
+        run: flutter test
