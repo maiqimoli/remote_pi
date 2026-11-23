@@ -69,6 +69,8 @@ import type {
   QueuedMessageItem,
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
+import { QuotaPublisher, createEnvQuotaSource } from "./quota.js";
+import type { QuotaWire } from "@remote-pi/protocol";
 import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
 import { LanServer } from "./transport/lan_server.js";
 import {
@@ -321,6 +323,25 @@ function _setCurrentModel(name: string): void {
   if (_relay && _myRoomId) {
     _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { model: name } });
   }
+}
+
+// plan/73 quota visibility. Disabled unless REMOTE_PI_QUOTA_CMD,
+// REMOTE_PI_QUOTA_FILE or REMOTE_PI_ZCODE_TOKEN is set. 15 min poll
+// (z play balance endpoint is rate-limited; do not tighten without a hub).
+let _quotaPublisher: QuotaPublisher | null = null;
+
+function _sendQuota(quota: QuotaWire): void {
+  if (!_relay || !_myRoomId) return;
+  _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { quota } });
+}
+
+function _ensureQuotaPublisher(relay: RelayClient): void {
+  if (!_quotaPublisher) {
+    const source = createEnvQuotaSource();
+    if (!source) return;
+    _quotaPublisher = new QuotaPublisher({ source, send: _sendQuota });
+  }
+  _quotaPublisher.start();
 }
 
 /**
@@ -1439,6 +1460,7 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
   _stopLanListener = null;
   _stopLanMeshFeed?.();
   _stopLanMeshFeed = null;
+  _quotaPublisher?.stop();
   try { _lanServer?.stop(); } catch { /* best-effort */ }
   _lanServer = null;
 
@@ -1607,6 +1629,7 @@ async function _attemptReconnect(
 
   _relay = relay;
   _reconnectAttempt = 0;
+  _ensureQuotaPublisher(relay);
 
   relay.on("close", () => _onRelayClose(relay));
   _stopAutoListener = _installAutoListener(relay);
@@ -2463,6 +2486,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     _flushPendingReceivedImagePreviews();
     _lastConsumedSteerText = null;
     _maybeDrainQueuedItem();
+    void _quotaPublisher?.refresh();
 
     // agent_end listeners finish before pi-agent-core clears its active run.
     // Defer mesh delivery to the next event-loop turn so triggerTurn cannot
@@ -3216,6 +3240,7 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   }
 
   _relay = relay;
+  _ensureQuotaPublisher(relay);
   _relayUrl = relayUrl;
   _peerShort = myShort;
   _myRoomId = roomId;

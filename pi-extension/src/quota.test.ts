@@ -1,0 +1,150 @@
+import { describe, expect, it, vi, afterEach } from "vitest";
+import {
+	QuotaPublisher,
+	createCommandSource,
+	createEnvQuotaSource,
+	createFileSource,
+	createZplayHttpSource,
+	parseQuota,
+	quotaEquals,
+} from "./quota.js";
+import type { QuotaWire } from "@remote-pi/protocol";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("parseQuota", () => {
+	it("accepts a flat QuotaWire", () => {
+		expect(parseQuota({ remaining: 1, total: 2, unit: "tokens", window: "month" })).toEqual({
+			remaining: 1,
+			total: 2,
+			unit: "tokens",
+			window: "month",
+		});
+	});
+
+	it("accepts a {quota} wrapper", () => {
+		expect(parseQuota({ quota: { remaining: 5 } })).toEqual({ remaining: 5 });
+	});
+
+	it("reads zcode balances[] remaining_units", () => {
+		const env = {
+			code: 0,
+			msg: "",
+			data: { server_time: 1, plans: [], balances: [{ remaining_units: 360, total_units: 500 }] },
+		};
+		expect(parseQuota(env)).toEqual({ remaining: 360, total: 500 });
+	});
+
+	it("returns null for junk / empty balances", () => {
+		expect(parseQuota(null)).toBeNull();
+		expect(parseQuota("x")).toBeNull();
+		expect(parseQuota({ code: 0, data: { balances: [] } })).toBeNull();
+		expect(parseQuota({})).toBeNull();
+		expect(parseQuota({ remaining: "many" })).toBeNull();
+	});
+});
+
+describe("quotaEquals", () => {
+	it("ignores updated_at", () => {
+		expect(quotaEquals({ remaining: 1 }, { remaining: 1, updated_at: 9 })).toBe(true);
+	});
+	it("detects remaining change", () => {
+		expect(quotaEquals({ remaining: 1 }, { remaining: 2 })).toBe(false);
+	});
+	it("null vs value", () => {
+		expect(quotaEquals(null, { remaining: 1 })).toBe(false);
+		expect(quotaEquals(null, null)).toBe(true);
+	});
+});
+
+describe("sources", () => {
+  it("file source reads JSON", async () => {
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "quota-"));
+    const file = join(dir, "q.json");
+    await writeFile(file, JSON.stringify({ remaining: 7, unit: "tokens", window: "month" }));
+    await expect(createFileSource(file).fetchQuota()).resolves.toEqual({
+      remaining: 7,
+      unit: "tokens",
+      window: "month",
+    });
+    await expect(createFileSource(join(dir, "missing.json")).fetchQuota()).resolves.toBeNull();
+  });
+
+  it("command source parses stdout JSON", async () => {
+    await expect(createCommandSource("echo").fetchQuota()).resolves.toBeNull();
+    const ok = createCommandSource(
+      'node -e "process.stdout.write(JSON.stringify({remaining_units:12}))"',
+    );
+    await expect(ok.fetchQuota()).resolves.toEqual({ remaining: 12 });
+    await expect(createCommandSource("false").fetchQuota()).resolves.toBeNull();
+  });
+});
+
+describe("QuotaPublisher", () => {
+	it("emits on change, skips repeats, fills updated_at", async () => {
+		const seen: QuotaWire[] = [];
+		let n = 0;
+		const pub = new QuotaPublisher({
+			source: {
+				fetchQuota: async () => (n++ === 0 ? { remaining: 10, total: 20 } : { remaining: 10, total: 20 }),
+			},
+			send: (q) => seen.push(q),
+			now: () => 1_765_000_000_000,
+		});
+		await expect(pub.refresh()).resolves.toBe(true);
+		await expect(pub.refresh()).resolves.toBe(false);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]!.updated_at).toBe(1_765_000_000);
+		pub.stop();
+		await expect(pub.refresh()).resolves.toBe(false);
+	});
+
+	it("start/stop is re-entrant and change still emits after restart", async () => {
+		let n = 0;
+		const seen: QuotaWire[] = [];
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => ({ remaining: ++n }) },
+			send: (q) => seen.push(q),
+			pollMs: 10_000,
+		});
+		pub.start();
+		pub.start();
+		await vi.waitFor(() => expect(seen).toHaveLength(1));
+		pub.stop();
+		pub.start(); // restart after stop
+		await vi.waitFor(() => expect(seen).toHaveLength(2));
+		pub.stop();
+	});
+
+	it("env source: cmd wins, token enables http, none disables", () => {
+		expect(createEnvQuotaSource({} as NodeJS.ProcessEnv)).toBeNull();
+		expect(
+			createEnvQuotaSource({ REMOTE_PI_QUOTA_CMD: "true", REMOTE_PI_ZCODE_TOKEN: "t" } as NodeJS.ProcessEnv),
+		).not.toBeNull();
+		const http = createEnvQuotaSource({ REMOTE_PI_ZCODE_TOKEN: "t" } as NodeJS.ProcessEnv);
+		expect(http).not.toBeNull();
+	});
+
+	it("zplay http parses envelope", async () => {
+		const fetchImpl = vi.fn(async () =>
+			new Response(
+				JSON.stringify({ code: 0, data: { balances: [{ remaining_units: 3, total_units: 4 }] } }),
+				{ status: 200 },
+			),
+		) as unknown as typeof fetch;
+		const src = createZplayHttpSource({ token: "t", fetchImpl });
+		const q = await src.fetchQuota();
+		expect(q).toEqual({ remaining: 3, total: 4 });
+	});
+
+	it("zplay http null on non-2xx", async () => {
+		const fetchImpl = vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
+		const src = createZplayHttpSource({ token: "t", fetchImpl });
+		await expect(src.fetchQuota()).resolves.toBeNull();
+	});
+});
