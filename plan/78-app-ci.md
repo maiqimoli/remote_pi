@@ -5,8 +5,9 @@
 ## Why
 
 Até agora o `app/` não tinha CI nenhum. Só existia `.github/workflows/app-release.yml`
-— e ele nunca rodou, porque dispara em tags `app-v*` e o repo **não tem nenhuma tag**
-(`git tag --list 'app-v*'` → vazio).
+— seu trigger automático depende de tags `app-v*`, ausentes no checkout local
+(`git tag --list 'app-v*'` → vazio). Também existe `workflow_dispatch`;
+portanto, ausência de tags locais não prova ausência de execuções no GitHub.
 
 Consequência concreta encontrada ao escrever este plano:
 
@@ -16,9 +17,9 @@ app/pubspec.lock (sdks:):            flutter: ">=3.47.0"
 ```
 
 O job de release estava pinado **abaixo do piso do próprio lockfile**. `flutter pub
-get` falharia na resolução, mas ninguém nunca viu porque o workflow nunca foi
-executado. Um build local com Flutter 3.50.0 funcionava, então o repo *parecia*
-saudável.
+get` falharia na resolução com essa combinação. O histórico de execução remoto
+não foi usado como evidência dessa falha. Um build local com Flutter 3.50.0
+funcionava, então essa divergência de SDK passava despercebida localmente.
 
 Além disso o `app/` tem um artefato gerado versionado (`lib/l10n/app_localizations*.dart`,
 saído de `lib/l10n/*.arb`). Editar um `.arb` e esquecer `flutter gen-l10n` compila
@@ -40,8 +41,9 @@ Workflow novo `.github/workflows/app-ci.yml`, disparado por `push` em
 Quatro gates, na ordem em que falham mais barato:
 
 1. **Piso de SDK** — lê `sdks:` do `app/pubspec.lock`, compara com
-   `env.FLUTTER_VERSION` e falha antes de baixar qualquer coisa. É o gate que
-   teria pego o bug do `app-release.yml`.
+   `env.FLUTTER_VERSION` e falha antes de `flutter pub get`, mas depois do
+   download/setup do SDK pelo `subosito/flutter-action`. Teria pego a
+   incompatibilidade de versão observada no `app-release.yml`.
 2. **`flutter gen-l10n` + diff vazio em `lib/l10n`** — regenera e exige
    `git diff --exit-code`. Quem editar `.arb` sem regenerar quebra aqui.
 3. **`flutter analyze --no-fatal-infos`** — error e warning são fatais, `info`
@@ -76,21 +78,26 @@ sem isso o CI trataria os pacotes como fonte diferente e tentaria re-resolver.
 
 ## Notes / gotchas
 
-- **A única verificação real é rodar o `run:` extraído.** Escrever um workflow
-  e não executá-lo é exatamente como o `app-release.yml` ficou quebrado por
-  meses. `yaml.safe_load` + `bash <arquivo>` reproduz o step sem GitHub.
+- **Rodar o `run:` extraído valida o comando, não o workflow inteiro.**
+  `yaml.safe_load` + `bash <arquivo>` reproduz o step localmente, mas não
+  valida publicação, triggers, actions, permissões nem o runner hospedado.
+  Esses pontos exigem uma execução real no GitHub (plan/79).
 - `flutter analyze` sai com código 1 quando há qualquer issue, **mesmo que
   todas sejam `info`** — daí `--no-fatal-infos`. Sem a flag, `EXIT=1` e
   `83 issues found`.
 - O gate de l10n usa `git diff --exit-code`; funciona porque os arquivos
-  gerados estão versionados (decisão do plan/77 para permitir checkout sem
-  toolchain Flutter).
+  gerados estão versionados (decisão do plan/77 para evitar um passo separado
+  de geração de localização; build e testes ainda exigem Flutter).
 - `actions/checkout@v4` deixa o repo em detached HEAD em `pull_request`;
   `git diff` sem `--cached` continua correto porque compara working tree com
   index.
 
 ## Next
 
-- Rodar `app-ci` de verdade: precisa de um push (o repo não tem remote para
-  `clawedu` e o `gh` está inacessível daqui).
+- Rodar `app-ci` de verdade após publicar o workflow, com autorização para
+  push/disparo remoto (plan/79). Verificado em 2026-11-23: `origin` existe
+  (`jacobaraujo7/remote_pi`), `clawedu` não tem upstream configurado e `gh auth
+  status` funciona. `gh workflow list --all` ainda não lista `app-ci`,
+  `pi-extension-ci` nem `relay-ci`; `gh run list --branch clawedu --limit 3`
+  retornou vazio. Não houve push nem `workflow_dispatch` nesta sessão.
 - Hub `/admin/api` quota proxy (continua sem começar).

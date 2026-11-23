@@ -108,5 +108,6 @@ configured (plan/73 W1.5: `config.json` `quota.cmd` / `quota.file` /
 
 - Real z play source wiring is a user-side affair (default account has an empty
   `balances` array, and ~100 probes tripped the `3012` egress cooldown).
-- Candidates: hub `/admin/api` quota proxy, a Pi tool `remote_quota`, app
-  i18n keys for the trend summary (currently `localeName.startsWith('zh')`).
+- Done downstream: a Pi tool `remote_quota` (plan/76) and real arb keys for
+  the tile suffix + trend summary (plan/77).
+- Candidates: hub `/admin/api` quota proxy (browser side).

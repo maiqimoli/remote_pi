@@ -69,5 +69,4 @@ registerAgentTools(pi, getSessionPeer, getQuota?: (historyLimit: number) => Prom
 ## Next
 
 - Hub `/admin/api` proxy for the same readout (browser side).
-- App-side `arb` keys for the sparkline summary text (currently
-  `localeName.startsWith('zh')`).
+- App-side `arb` keys landed in plan/77 (`quotaLabel`, `quotaTrendSpan*`).
