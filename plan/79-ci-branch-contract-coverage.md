@@ -64,9 +64,14 @@ Nenhum código de subprojeto muda nessa etapa.
 - Para workers, resolver os panes por label estável via Cockpit e usar
   `scripts/cockpit-dispatch.sh`; cmux é fallback. Não criar sessões novas,
   trocar transportes ou hardcode tab/surface IDs sem autorização.
-- Ambiente verificado: `cockpit` e `cmux` não estão no PATH e não há variáveis
-  `COCKPIT_*`/`CMUX_*`. Portanto nenhum dispatch ocorreu; não marcar este passo
-  como implementado até existir um contexto de implementação acessível.
+- Ambiente verificado novamente (2026-11-23): `cockpit` e `cmux` continuam
+  fora do PATH e não há variáveis `COCKPIT_*`/`CMUX_*`, mas o CLI Cockpit existe
+  em `/home/moli/.cockpit/server/bin/cockpit`. A consulta read-only ao status
+  socket canônico `/home/moli/.cockpit/cockpit-server.sock.status` retornou
+  `cockpit: no Cockpit client attached to this host`. O bloqueio atual é o
+  cliente desktop não conectado, não a ausência do binário. Nenhum pane foi
+  criado e nenhum dispatch ocorreu; não marcar este passo como implementado
+  até existir um contexto de implementação acessível.
 
 **Aceite**: diff limitado aos dois workflows e registro de verificação;
 branches/paths de push e PR têm as entradas da tabela, sem remover as anteriores.
@@ -112,6 +117,47 @@ Não rodar builds/testes dos subprojetos a partir da sessão raiz.
 **Aceite**: `app-ci`, `pi-extension-ci` e `relay-ci` passaram no runner hospedado
 para o código publicado; documentação distingue claramente essa evidência das
 execuções locais históricas (app 574 testes; extensão 910 passed/3 skipped).
+
+## Registro de validação local (2026-11-23)
+
+Diagnóstico realizado sobre os workflows do código de `48472223`, sem alterar
+nenhum YAML, executar suítes de subprojetos ou acessar o scheduler por push.
+
+- Parser: PyYAML `6.0.3`, `BaseLoader` (preserva a chave literal `on`).
+- Matriz expandida: **66 cenários** = 11 paths × 2 eventos × 3 branches.
+  Além dos sete paths acima, inclui mudança isolada em `site/` e nos três
+  arquivos de workflow. Branches: `main`, `clawedu`, `plan79-not-tracked`;
+  em `pull_request`, a branch é a **base/alvo**, não a origem do PR.
+- **YAML atual: 51/66** correspondem ao alvo; **15 cenários com lacunas**.
+  As causas são as três omissões já descritas: push em `clawedu`, fixtures
+  compartilhados e checker JS da extensão. São 15 cenários, não 15 bugs distintos.
+- **Candidato exclusivamente em memória: 66/66**, zero lacunas, acrescentando
+  apenas os filtros da tabela. Nenhum workflow foi escrito no disco.
+- SHA-256 antes/depois confirmou os três arquivos de workflow inalterados.
+  Comparação estrutural confirmou que jobs, SDKs, concurrency, dispatch e
+  demais configurações não mudaram no candidato.
+- O matcher deliberadamente aceita somente os padrões presentes nestes YAMLs:
+  paths literais e prefixos literais `diretorio/**`. Sintaxe não suportada
+  gera erro; não é uma implementação geral dos globs do GitHub.
+
+Artefatos temporários da investigação (não ferramentas versionadas):
+`/tmp/rp-plan79-trigger-audit.py` e `/tmp/rp-plan79-trigger-audit.json`.
+Reexecução local enquanto esses artefatos existirem:
+
+```bash
+python3 /tmp/rp-plan79-trigger-audit.py
+```
+
+Consulta de transporte que produziu o diagnóstico acima (somente leitura):
+
+```bash
+COCKPIT_STATUS_SOCK=/home/moli/.cockpit/cockpit-server.sock.status \
+  /home/moli/.cockpit/server/bin/cockpit list-tabs --json
+```
+
+Este resultado valida a proposta de filtros, **não** a implementação, o runner
+hospedado, ações/permissões ou as suítes de Extension/Relay. O aceite do passo 3
+permanece pendente até os workflows serem implementados e verificados pelos donos.
 
 ## Definition of Done
 
