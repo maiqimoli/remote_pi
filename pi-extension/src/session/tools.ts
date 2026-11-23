@@ -1,8 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import type { QuotaWire } from "@remote-pi/protocol";
 import { ALLOW_ALL, loadPolicy, policyAuditPath } from "../policy/policy.js";
 import { appendPolicyAudit, redactBody } from "../policy/audit.js";
 import { policyConfirmer } from "../policy/confirmation.js";
+import type { QuotaSample } from "../quota_history.js";
 import type { TransportErrorReason } from "./envelope.js";
 import type { AckResult, SessionPeer } from "./peer.js";
 
@@ -10,6 +12,8 @@ const NOT_IN_SESSION = "Not in a session. Run /remote-pi join first";
 const ACK_TIMEOUT_MS = 5_000;
 const LEGACY_REQUEST_TIMEOUT_MS = 30_000;
 const LIST_PEERS_TIMEOUT_MS = 2_000;
+const QUOTA_HISTORY_DEFAULT = 10;
+const QUOTA_HISTORY_MAX = 50;
 
 interface SendInput {
   to: string;
@@ -33,6 +37,32 @@ interface SendDetails {
   reason?: TransportErrorReason;
 }
 
+/** Readout the extension hands to the `remote_quota` tool (plan/76).
+ *
+ *  Kept as a plain data shape so tools.ts never imports the extension
+ *  entrypoint (that would be a cycle): index.ts injects a getter. */
+export interface QuotaReadout {
+  /** Last snapshot published to the app (null until the first successful fetch). */
+  last: QuotaWire | null;
+  /** True when a quota source is configured at all. */
+  configured: boolean;
+  /** Newest-last history samples, already capped by the caller. */
+  samples: QuotaSample[];
+  /** Path of the JSONL history, for the human-readable footer. */
+  historyPath?: string;
+}
+
+interface QuotaDetails {
+  configured: boolean;
+  remaining?: number;
+  total?: number;
+  unit?: string;
+  window?: string;
+  updatedAt?: number;
+  samples: number;
+  error?: string;
+}
+
 /**
  * Registers the native tools the Pi LLM uses to talk to other agents in the
  * same UDS session (plano 19 transport + plan/25 Wave 0 ACK protocol):
@@ -53,10 +83,16 @@ interface SendDetails {
  *
  * `getSessionPeer` is a getter (not a captured value) so changes to the
  * underlying `_sessionPeer` module variable are observed live.
+ *
+ * plan/76 adds `remote_quota`: a read-only view of the quota snapshot this
+ * agent publishes to the mobile tile, injected through `getQuota` so this
+ * module stays free of any dependency on the extension entrypoint.
  */
 export function registerAgentTools(
   pi: ExtensionAPI,
   getSessionPeer: () => SessionPeer | null,
+  /** plan/76: optional quota reader. Omitted = tool reports "not enabled". */
+  getQuota?: (historyLimit: number) => Promise<QuotaReadout>,
 ): void {
   const SendParams = Type.Object({
     to: Type.String({
@@ -354,8 +390,128 @@ export function registerAgentTools(
       }
     },
   });
+
+  const QuotaParams = Type.Object({
+    history: Type.Optional(Type.Number({
+      description:
+        "How many recent history samples to include (default 10, capped at 50).",
+    })),
+  });
+
+  pi.registerTool<typeof QuotaParams, QuotaDetails>({
+    name: "remote_quota",
+    label: "Remote Quota",
+    description:
+      "Read the quota snapshot this agent publishes to the mobile app (the " +
+      "number behind the tile suffix) plus the local sample history that " +
+      "feeds the trend sparkline. Read-only by design: it never triggers a " +
+      "fetch, so `last` may lag reality by up to one poll interval. Use when " +
+      "asked how much balance/quota is left, or before starting an expensive " +
+      "batch of work that could burn the remaining allowance.",
+    promptSnippet:
+      "remote_quota({history?}): returns {remaining,total,unit,window} of the last published quota + recent samples. Read-only, no fetch, cheap.",
+    parameters: QuotaParams,
+    execute: async (_toolCallId, params) => {
+      if (!getQuota) {
+        return {
+          content: [{ type: "text", text: "Quota visibility is not enabled in this build." }],
+          details: { configured: false, samples: 0 },
+        };
+      }
+      const rawLimit = (params as { history?: unknown }).history;
+      const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
+        ? Math.max(1, Math.min(QUOTA_HISTORY_MAX, Math.floor(rawLimit)))
+        : QUOTA_HISTORY_DEFAULT;
+      try {
+        const readout = await getQuota(limit);
+        return {
+          content: [{ type: "text", text: _formatQuota(readout) }],
+          details: _quotaDetails(readout),
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+          content: [{ type: "text", text: `remote_quota failed: ${msg}` }],
+          details: { configured: true, samples: 0, error: msg },
+        };
+      }
+    },
+  });
 }
 
+function _quotaDetails(r: QuotaReadout): QuotaDetails {
+  const d: QuotaDetails = { configured: r.configured, samples: r.samples.length };
+  const last = r.last;
+  if (last) {
+    if (last.remaining !== undefined) d.remaining = last.remaining;
+    if (last.total !== undefined) d.total = last.total;
+    if (last.unit) d.unit = last.unit;
+    if (last.window) d.window = last.window;
+    if (last.updated_at !== undefined) d.updatedAt = last.updated_at;
+  }
+  return d;
+}
+
+function _num(v: number | undefined): string {
+  if (v === undefined) return "?";
+  return Math.round(v).toString();
+}
+
+/** Human-readable quota summary — same numbers as `/remote-pi quota`, but
+ *  shaped for an LLM consumer (explicit unit/window words, no locale time). */
+function _formatQuota(r: QuotaReadout): string {
+  if (!r.configured && !r.last && r.samples.length === 0) {
+    return (
+      "Quota visibility is not configured. Set it up with either:\n" +
+      '  ~/.pi/remote/config.json: {"quota": {"cmd": "node ~/zcode-balance.mjs", "poll_ms": 900000}}\n' +
+      "  or env REMOTE_PI_QUOTA_CMD / REMOTE_PI_QUOTA_FILE / REMOTE_PI_ZCODE_TOKEN."
+    );
+  }
+  const lines: string[] = [];
+  const last = r.last;
+  if (last) {
+    const parts: string[] = [];
+    if (last.remaining !== undefined) parts.push(_num(last.remaining));
+    if (last.total !== undefined) {
+      parts.push(parts.length ? `of ${_num(last.total)}` : `total ${_num(last.total)}`);
+    }
+    const amount = parts.length ? parts.join(" ") : "(no amount)";
+    const unit = last.unit ?? "unit";
+    const window = last.window ? ` per ${last.window}` : "";
+    lines.push(`remaining: ${amount} ${unit}${window}`);
+    if (last.remaining !== undefined && last.total !== undefined && last.total > 0) {
+      const pct = Math.round((last.remaining / last.total) * 1000) / 10;
+      lines.push(`used: ${Math.max(0, Math.round((100 - pct) * 10) / 10)}%  (remaining ${pct}%)`);
+    }
+    if (last.updated_at !== undefined) {
+      lines.push(`as of: ${new Date(last.updated_at * 1000).toISOString()}`);
+    }
+    const trend = last.trend;
+    if (trend && trend.pct.length >= 2) {
+      const first = trend.pct[0];
+      const newest = trend.pct[trend.pct.length - 1];
+      const spanSecs = (trend.span ?? 0) * trend.pct.length;
+      const span = spanSecs >= 3600
+        ? `${Math.round(spanSecs / 3600)}h`
+        : `${Math.max(1, Math.round(spanSecs / 60))}m`;
+      lines.push(`trend: ${first}\u2192${newest}% over ~${span} (${trend.pct.length} buckets)`);
+    }
+  } else {
+    lines.push("remaining: not fetched yet (publisher idle or source returned nothing)");
+  }
+  if (r.samples.length > 0) {
+    const where = r.historyPath ?? "history";
+    lines.push("");
+    lines.push(`recent samples (${r.samples.length}, oldest→newest) from ${where}:`);
+    for (const s of r.samples) {
+      const rem = _num(s.remaining);
+      const tot = s.total !== undefined ? `/${_num(s.total)}` : "";
+      const win = s.window ? ` ${s.window}` : "";
+      lines.push(`  ${new Date(s.ts).toISOString()}  ${rem}${tot}${win}`);
+    }
+  }
+  return lines.join("\n");
+}
 function _formatAck(to: string, ack: AckResult, re: string | null | undefined): string {
   const reSuffix = re ? ` (re=${re})` : "";
   const errorSuffix = ack.error ? ` (${ack.error})` : "";

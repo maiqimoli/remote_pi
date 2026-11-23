@@ -85,6 +85,8 @@ each other and exchange messages. Each instance is a peer in a named
 - `list_peers` — discover current peer routing addresses
 - `agent_send` — unicast waits for the broker delivery ACK; broadcast is
   fire-and-forget
+- `remote_quota` — read-only view of the quota snapshot published to paired
+  mobile apps (the tile suffix) plus the recent samples behind the sparkline
 
 The legacy Pi-only `agent_request` tool is deprecated because it blocks while
 waiting for another agent's content reply. Use `agent_send`, continue the

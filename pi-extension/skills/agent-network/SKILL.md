@@ -13,9 +13,10 @@ to them.
 Read this to the end before acting. The protocol is **event-driven**, not
 request/reply. Getting the receive model wrong leaves coordination broken.
 
-**Your tools:** `list_peers` and `agent_send` always. On Claude you also have
-`get_messages` (a Pi agent receives messages directly into its turn instead —
-see below).
+**Your tools:** `list_peers` and `agent_send` always. `remote_quota` (read-only,
+no fetch) reports the quota this agent publishes to paired mobile apps plus local
+sample history. On Claude you also have `get_messages` (a Pi agent receives
+messages directly into its turn instead — see below).
 
 ---
 

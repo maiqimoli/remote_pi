@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test, vi } from "vitest";
-import { registerAgentTools } from "./tools.js";
+import { registerAgentTools, type QuotaReadout } from "./tools.js";
 import { MeshTransportError, type SessionPeer, type AckResult } from "./peer.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { resetPolicyCache } from "../policy/policy.js";
@@ -475,3 +475,109 @@ describe("agent_request tool (deprecated, still functional)", () => {
     });
   });
 });
+
+describe("remote_quota tool (plan/76)", () => {
+  const readout = (over: Partial<QuotaReadout> = {}): QuotaReadout => ({
+    last: { remaining: 350_000_000, total: 500_000_000, unit: "tokens", window: "month", updated_at: 1_795_400_000 },
+    configured: true,
+    samples: [
+      { ts: 1_795_399_000_000, remaining: 360_000_000, total: 500_000_000, window: "month" },
+      { ts: 1_795_400_000_000, remaining: 350_000_000, total: 500_000_000, window: "month" },
+    ],
+    historyPath: "/home/u/.pi/remote/quota-history.jsonl",
+    ...over,
+  });
+
+  test("published snapshot → amount, percent, as-of and history footer", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null, async () => readout());
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toContain("remaining: 350000000 of 500000000 tokens per month");
+    expect(text).toContain("used: 30%  (remaining 70%)");
+    expect(text).toContain("as of: ");
+    expect(text).toContain("recent samples (2, oldest→newest)");
+    expect(result.details).toMatchObject({
+      configured: true, remaining: 350_000_000, total: 500_000_000,
+      unit: "tokens", window: "month", samples: 2,
+    });
+  });
+
+  test("history argument is clamped to 1..50 before reaching the getter", async () => {
+    const { pi, tools } = makeMockPi();
+    const getQuota = vi.fn(async (_n: number) => readout());
+    registerAgentTools(pi, () => null, getQuota);
+    const tool = tools.get("remote_quota")!;
+
+    await tool.execute(TOOL_CALL_ID, { history: 999 }, undefined, undefined, {} as never);
+    await tool.execute(TOOL_CALL_ID, { history: -3 }, undefined, undefined, {} as never);
+    await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+
+    expect(getQuota.mock.calls.map((c) => c[0])).toEqual([50, 1, 10]);
+  });
+
+  test("no publisher yet → explicit not-fetched wording, not a crash", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null, async () => readout({ last: null, samples: [] }));
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toContain("not fetched yet");
+    expect(result.details).toMatchObject({ configured: true, samples: 0 });
+  });
+
+  test("unconfigured build → setup instructions, no getter needed", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null);
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toBe("Quota visibility is not enabled in this build.");
+    expect(result.details).toEqual({ configured: false, samples: 0 });
+  });
+
+  test("empty config → the same setup hint /remote-pi quota prints", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null, async () => readout({ last: null, samples: [], configured: false }));
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toContain("Quota visibility is not configured");
+    expect(text).toContain("REMOTE_PI_QUOTA_CMD");
+  });
+
+  test("trend buckets are rendered with the span they imply", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null, async () => readout({
+      last: { remaining: 350_000_000, total: 500_000_000, unit: "tokens", window: "month", trend: { span: 3600, pct: [100, 85, 70.3] } },
+    }));
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toContain("trend: 100→70.3% over ~3h (3 buckets)");
+  });
+
+  test("getter throwing → structured error, tool stays callable", async () => {
+    const { pi, tools } = makeMockPi();
+    registerAgentTools(pi, () => null, async () => { throw new Error("history unreadable"); });
+    const tool = tools.get("remote_quota")!;
+
+    const result = await tool.execute(TOOL_CALL_ID, {}, undefined, undefined, {} as never);
+    const text = (result.content[0] as { type: "text"; text: string }).text;
+
+    expect(text).toBe("remote_quota failed: history unreadable");
+    expect(result.details).toEqual({ configured: true, samples: 0, error: "history unreadable" });
+  });
+});
+

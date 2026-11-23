@@ -80,7 +80,7 @@ import {
 } from "./extension_ui_bridge.js";
 import { roomIdFor } from "./rooms.js";
 import { policyConfirmer } from "./policy/confirmation.js";
-import { registerAgentTools } from "./session/tools.js";
+import { registerAgentTools, type QuotaReadout } from "./session/tools.js";
 import { formatPeerInventory } from "./session/peer_inventory.js";
 import { MeshNode } from "./session/mesh_node.js";
 import {
@@ -346,6 +346,21 @@ async function _refreshQuotaTrend(): Promise<void> {
   if (!_quotaHistory || !_quotaPublisher) return;
   const samples = await _quotaHistory.read(240);
   _quotaPublisher.setTrend(buildTrend(samples));
+}
+
+/** plan/76: readout consumed by the `remote_quota` LLM tool. Kept here (not in
+ *  tools.ts) so the tool module never imports the extension entrypoint. */
+async function _quotaReadout(historyLimit: number): Promise<QuotaReadout> {
+  const configured = !!(_quotaPublisher || _quotaHistory);
+  const last = _quotaPublisher?.lastKnown ?? null;
+  if (!_quotaHistory) return { last, configured, samples: [] };
+  let samples: Awaited<ReturnType<QuotaHistory["read"]>> = [];
+  try {
+    samples = await _quotaHistory.read(historyLimit);
+  } catch {
+    samples = [];
+  }
+  return { last, configured, samples, historyPath: _quotaHistory.path };
 }
 
 function _ensureQuotaPublisher(relay: RelayClient): void {
@@ -2326,7 +2341,11 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // Plano 20: agent_send + agent_request tools so the LLM can drive the
   // session network natively. Getter captures `_meshNode` live so the
   // tool always sees the current state.
-  registerAgentTools(pi, () => _meshNode?.peer() ?? null);
+  registerAgentTools(
+    pi,
+    () => _meshNode?.peer() ?? null,
+    _quotaReadout,
+  );
   _registerReceivedImageRenderer(pi);
 
   // Received-image preview entries are for local TUI display only. Pi's custom
