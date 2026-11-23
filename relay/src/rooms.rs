@@ -3,6 +3,23 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
+/// plan/73: quota snapshot carried inside `RoomMeta`. All fields optional —
+/// the producer sends what it knows. `unit`/`window` mirror the protocol
+/// schema enums; unknown strings fail deserialization and drop the field.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct QuotaInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remaining: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
+}
+
 /// Metadata about one active Pi room (sub-channel of a peer_id).
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RoomMeta {
@@ -23,6 +40,10 @@ pub struct RoomMeta {
     /// never interprets it. None = not reported yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking: Option<String>,
+    /// plan/73: optional provider quota snapshot. Present = the Pi chose to
+    /// report it; absent = unknown. Wholesale-replaced on update.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaInfo>,
     /// Whether this room currently has an in-flight agent turn (plano 32).
     /// A plain bool with the same merge-patch semantics as `thinking`: a
     /// `room_meta_update` that omits `working` leaves it unchanged — it never
@@ -48,6 +69,9 @@ pub struct RoomMetaPatch {
     /// `None` = field absent (leave current), `Some(b)` = set to `b`. There is
     /// no "clear to null" — `false` *is* the cleared state.
     pub working: Option<bool>,
+    /// plan/73: `None` = quota key absent (leave current); `Some(q)` =
+    /// wholesale replace of the whole quota object.
+    pub quota: Option<QuotaInfo>,
 }
 
 impl RoomMetaPatch {
@@ -55,7 +79,10 @@ impl RoomMetaPatch {
     /// otherwise). Used by the registry to skip work when callers send empty
     /// `meta: {}`.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.thinking.is_none() && self.working.is_none()
+        self.model.is_none()
+            && self.thinking.is_none()
+            && self.working.is_none()
+            && self.quota.is_none()
     }
 }
 

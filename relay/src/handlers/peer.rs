@@ -16,7 +16,7 @@ use crate::auth::challenge::{
     HELLO_TIMEOUT_MS, challenge_line, gen_nonce, parse_hello, verify_auth,
 };
 use crate::protocol::outer::{OuterEnvelope, parse_line};
-use crate::rooms::{RoomMeta, RoomMetaPatch};
+use crate::rooms::{QuotaInfo, RoomMeta, RoomMetaPatch};
 
 /// Axum route handler: validates the WebSocket upgrade and hands the upgraded
 /// socket to `handle_peer`, which owns the connection for its lifetime.
@@ -123,6 +123,9 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             .and_then(|m| m.get("instance"))
             .and_then(|v| v.as_str())
             .map(String::from);
+        let quota = room_meta_val
+            .and_then(|m| m.get("quota"))
+            .and_then(|v| serde_json::from_value::<QuotaInfo>(v.clone()).ok());
         let started_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -135,6 +138,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             model,
             thinking,
             working,
+            quota,
             started_at,
         }
     };
@@ -299,10 +303,14 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     let working_patch = meta_obj
                                         .and_then(|m| m.get("working"))
                                         .and_then(|v| v.as_bool());
+                                    let quota_patch = meta_obj
+                                        .and_then(|m| m.get("quota"))
+                                        .and_then(|v| serde_json::from_value::<QuotaInfo>(v.clone()).ok());
                                     let patch = RoomMetaPatch {
                                         model: model_patch,
                                         thinking: thinking_patch,
                                         working: working_patch,
+                                        quota: quota_patch,
                                     };
                                     if !registry
                                         .update_room_meta(&peer_id, &target_room, patch)

@@ -70,6 +70,7 @@ fn test_room_meta() -> RoomMeta {
         model: None,
         instance: None,
         thinking: None,
+        quota: None,
         working: false,
         started_at: 0,
     }

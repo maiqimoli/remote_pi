@@ -296,7 +296,7 @@ impl PeerRegistry {
         room_id: &str,
         patch: RoomMetaPatch,
     ) -> bool {
-        let (current_model, current_thinking, current_working) = {
+        let (current_model, current_thinking, current_working, current_quota) = {
             let mut lock = self.senders.lock().unwrap();
             let key = (peer_id.to_string(), room_id.to_string());
             match lock.get_mut(&key) {
@@ -311,6 +311,9 @@ impl PeerRegistry {
                         if let Some(w) = patch.working {
                             meta.working = w;
                         }
+                        if let Some(ref q) = patch.quota {
+                            meta.quota = Some(q.clone());
+                        }
                     }
                     // All conns at this key carry the same post-patch state
                     // now; read the first as the canonical snapshot.
@@ -319,6 +322,7 @@ impl PeerRegistry {
                         head.1.model.clone(),
                         head.1.thinking.clone(),
                         head.1.working,
+                        head.1.quota.clone(),
                     )
                 }
                 _ => return false,
@@ -345,6 +349,11 @@ impl PeerRegistry {
                 "working".to_string(),
                 serde_json::Value::Bool(current_working),
             );
+            if let Some(q) = &current_quota
+                && let Ok(v) = serde_json::to_value(q)
+            {
+                meta_obj.insert("quota".to_string(), v);
+            }
             let msg = serde_json::json!({
                 "type": "room_meta_updated",
                 "peer": peer_id,
@@ -452,6 +461,7 @@ mod tests {
             instance: None,
             thinking: None,
             working: false,
+            quota: None,
             started_at: 0,
         }
     }
