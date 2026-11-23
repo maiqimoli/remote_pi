@@ -351,11 +351,12 @@ class RoomInfo {
       other.model == model &&
       other.thinking == thinking &&
       other.working == working &&
-      other.quota == quota;
+      other.quota == quota &&
+      other.instance == instance;
 
   @override
   int get hashCode =>
-      Object.hash(roomId, name, cwd, startedAt, model, thinking, working, quota);
+      Object.hash(roomId, name, cwd, startedAt, model, thinking, working, quota, instance);
 }
 
 class RoomAnnounced extends ControlInbound {

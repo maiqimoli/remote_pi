@@ -88,3 +88,11 @@ merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不�
 ## 执行 dispatch（Orquestrador 备注）
 
 Wave 0 定源 + schema：先 Extension（`scripts/cockpit-dispatch.sh --wait Extension 73-w0 "..."`），schema 定稿后 Relay 与 App 可并行 W1。契约变更走 plan/14 的四点纪律（integer/required/签名/重签）。
+
+### Wave 1.5 — 增强（用户 m01457 如何继续完善和增强）
+
+- [x] config.json 源：~/.pi/remote/config.json `quota` 块（cmd/file/token|zplay_token/poll_ms/url/app_version/device_mid）。createQuotaSource 统一解析：同槽位 config 覆盖 env，槽序 cmd > file > zplay token。poll_ms 仅来自 config，QuotaPublisher 钳 60s 地板（z play 风控）。
+- [x] zplay 429/5xx 指数退避：1s→2s→4s…30s 上限，Retry-After 秒优先（5min 上限），默认重试 2 次；非 429/5xx 的 4xx 不重试。
+- [x] parseQuota 防御：负数/NaN 丢弃该字段、保留合法兄弟字段；嵌套 {quota:{quota:…}} 整体拒绝。
+- [x] RoomInfo ==/hashCode 补 instance（历史遗漏；quota 变更触发 tile 重建依赖 ==）。
+- 验证：pnpm typecheck 干净；vitest 886 passed|3 skipped（45 files，quota.test.ts 21/21）。真机 W2 仍待。

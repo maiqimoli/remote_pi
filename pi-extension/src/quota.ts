@@ -1,5 +1,8 @@
 import { exec } from "node:child_process";
+import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { QuotaWire } from "@remote-pi/protocol";
 
 /** plan/73: PC-side quota visibility. Sources are pluggable; nothing here
@@ -12,7 +15,8 @@ export interface QuotaSource {
 }
 
 function num(v: unknown): number | undefined {
-	return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+	if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return undefined;
+	return v;
 }
 
 function pickQuota(o: Record<string, unknown>): QuotaWire | null {
@@ -44,7 +48,9 @@ export function parseQuota(payload: unknown): QuotaWire | null {
 	const direct = pickQuota(o);
 	if (direct) return direct;
 	if (o.quota && typeof o.quota === "object" && !Array.isArray(o.quota)) {
-		return pickQuota(o.quota as Record<string, unknown>);
+		const inner = o.quota as Record<string, unknown>;
+		if (inner.quota !== undefined) return null; // nested wrapper — reject
+		return pickQuota(inner);
 	}
 	const data = o.data;
 	if (!data || typeof data !== "object" || Array.isArray(data)) return null;
@@ -112,25 +118,70 @@ export interface ZplayHttpOptions {
 	appVersion?: string;
 	deviceMid?: string;
 	fetchImpl?: typeof fetch;
+	/** 429/5xx retries before giving up (default 2). */
+	retries?: number;
 }
 
 export const ZPLAY_BALANCE_URL = "https://zcode.z.ai/api/v1/zcode-plan/billing/balance";
 
+export class TransientQuotaError extends Error {
+	constructor(
+		message: string,
+		readonly retryAfterMs?: number,
+	) {
+		super(message);
+		this.name = "TransientQuotaError";
+	}
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function backoffDelayMs(attempt: number, retryAfterMs?: number): number {
+	if (retryAfterMs && retryAfterMs > 0) return Math.min(retryAfterMs, 5 * 60_000);
+	return Math.min(1000 * 2 ** attempt, 30_000);
+}
+
 export function createZplayHttpSource(opts: ZplayHttpOptions): QuotaSource {
 	const url = opts.url ?? ZPLAY_BALANCE_URL;
 	const doFetch = opts.fetchImpl ?? fetch;
+	const retries = opts.retries ?? 2;
 	return {
-		fetchQuota: async () => {
-			const u = new URL(url);
-			if (opts.appVersion) u.searchParams.set("app_version", opts.appVersion);
-			const headers: Record<string, string> = { authorization: "Bearer " + opts.token };
-			if (opts.deviceMid) headers["x-device-mid"] = opts.deviceMid;
-			try {
-				const res = await doFetch(u, { headers, signal: AbortSignal.timeout(15_000) });
-				if (!res.ok) return null;
-				return parseQuota(await res.json());
-			} catch {
-				return null;
+		async fetchQuota() {
+			let attempt = 0;
+			for (;;) {
+				const u = new URL(url);
+				if (opts.appVersion) u.searchParams.set("app_version", opts.appVersion);
+				const headers: Record<string, string> = {
+					authorization: "Bearer " + opts.token,
+				};
+				if (opts.deviceMid) headers["x-device-mid"] = opts.deviceMid;
+				try {
+					const res = await doFetch(u, {
+						headers,
+						signal: AbortSignal.timeout(15_000),
+					});
+					if (res.ok) return parseQuota(await res.json());
+					if (res.status === 429 || res.status >= 500) {
+						const raw = res.headers.get("retry-after");
+						const ra = raw === null ? NaN : Number(raw);
+						const retryAfterMs =
+							Number.isFinite(ra) && ra > 0 ? ra * 1000 : undefined;
+						if (attempt < retries) {
+							await sleep(backoffDelayMs(attempt, retryAfterMs));
+							attempt += 1;
+							continue;
+						}
+					}
+					return null;
+				} catch (err) {
+					if (err instanceof TransientQuotaError) throw err;
+					if (attempt < retries) {
+						await sleep(backoffDelayMs(attempt));
+						attempt += 1;
+						continue;
+					}
+					return null;
+				}
 			}
 		},
 	};
@@ -173,7 +224,8 @@ export class QuotaPublisher {
 	readonly pollMs: number;
 
 	constructor(private readonly opts: QuotaPublisherOptions) {
-		this.pollMs = opts.pollMs ?? DEFAULT_QUOTA_POLL_MS;
+		// Floor at 60s: z play balance is rate-limited (plan/73 W0 risk note).
+		this.pollMs = Math.max(opts.pollMs ?? DEFAULT_QUOTA_POLL_MS, 60_000);
 	}
 
 	start(): void {
@@ -215,4 +267,68 @@ export class QuotaPublisher {
 			this.inFlight = false;
 		}
 	}
+}
+
+/** plan/73 增强: file config (~/.pi/remote/config.json) alongside LAN keys.
+ *  Example:
+ *  {"quota": {"cmd": "node ~/zcode-balance.mjs", "poll_ms": 900000}}
+ *  or {"quota": {"file": "/tmp/quota.json"}}
+ *  or {"quota": {"token": "...", "app_version": "3.18.2"}} */
+export interface QuotaFileConfig {
+	cmd?: unknown;
+	file?: unknown;
+	token?: unknown;
+	zplay_token?: unknown;
+	poll_ms?: unknown;
+	url?: unknown;
+	app_version?: unknown;
+	device_mid?: unknown;
+}
+
+export function readQuotaConfig(
+	path: string = join(homedir(), ".pi", "remote", "config.json"),
+): QuotaFileConfig | null {
+	try {
+		const raw = JSON.parse(readFileSync(path, "utf8")) as { quota?: unknown };
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+		const q = raw.quota;
+		if (!q || typeof q !== "object" || Array.isArray(q)) return null;
+		return q as QuotaFileConfig;
+	} catch {
+		return null;
+	}
+}
+
+const strOpt = (v: unknown): string | undefined =>
+	typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined;
+const posNum = (v: unknown): number | undefined =>
+	typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+
+/** Unified source resolution. Config file wins over env for the same slot;
+ *  slot order is cmd > file > zplay token. `pollMs` only from config. */
+export function createQuotaSource(
+	env: NodeJS.ProcessEnv = process.env,
+	configPath?: string,
+): { source: QuotaSource | null; pollMs?: number } {
+	const cfg = readQuotaConfig(configPath);
+	const cmd = strOpt(cfg?.cmd) ?? strOpt(env.REMOTE_PI_QUOTA_CMD);
+	if (cmd) return { source: createCommandSource(cmd), pollMs: posNum(cfg?.poll_ms) };
+	const file = strOpt(cfg?.file) ?? strOpt(env.REMOTE_PI_QUOTA_FILE);
+	if (file) return { source: createFileSource(file), pollMs: posNum(cfg?.poll_ms) };
+	const token =
+		strOpt(cfg?.token) ?? strOpt(cfg?.zplay_token) ?? strOpt(env.REMOTE_PI_ZCODE_TOKEN);
+	if (token) {
+		return {
+			source: createZplayHttpSource({
+				token,
+				url: strOpt(cfg?.url) ?? strOpt(env.REMOTE_PI_ZCODE_URL),
+				appVersion:
+					strOpt(cfg?.app_version) ?? strOpt(env.REMOTE_PI_ZCODE_APP_VERSION),
+				deviceMid:
+					strOpt(cfg?.device_mid) ?? strOpt(env.REMOTE_PI_ZCODE_DEVICE_MID),
+			}),
+			pollMs: posNum(cfg?.poll_ms),
+		};
+	}
+	return { source: null };
 }

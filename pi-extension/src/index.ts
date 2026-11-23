@@ -69,7 +69,7 @@ import type {
   QueuedMessageItem,
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
-import { QuotaPublisher, createEnvQuotaSource } from "./quota.js";
+import { QuotaPublisher, createQuotaSource } from "./quota.js";
 import type { QuotaWire } from "@remote-pi/protocol";
 import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
 import { LanServer } from "./transport/lan_server.js";
@@ -325,9 +325,9 @@ function _setCurrentModel(name: string): void {
   }
 }
 
-// plan/73 quota visibility. Disabled unless REMOTE_PI_QUOTA_CMD,
-// REMOTE_PI_QUOTA_FILE or REMOTE_PI_ZCODE_TOKEN is set. 15 min poll
-// (z play balance endpoint is rate-limited; do not tighten without a hub).
+// plan/73 quota visibility. Disabled unless a source is configured via
+// ~/.pi/remote/config.json `quota` block or the REMOTE_PI_QUOTA_* env vars.
+// 15 min default poll (z play balance is rate-limited; floor 60s).
 let _quotaPublisher: QuotaPublisher | null = null;
 
 function _sendQuota(quota: QuotaWire): void {
@@ -337,9 +337,13 @@ function _sendQuota(quota: QuotaWire): void {
 
 function _ensureQuotaPublisher(relay: RelayClient): void {
   if (!_quotaPublisher) {
-    const source = createEnvQuotaSource();
+    const { source, pollMs } = createQuotaSource();
     if (!source) return;
-    _quotaPublisher = new QuotaPublisher({ source, send: _sendQuota });
+    _quotaPublisher = new QuotaPublisher({
+      source,
+      send: _sendQuota,
+      ...(pollMs ? { pollMs } : {}),
+    });
   }
   _quotaPublisher.start();
 }

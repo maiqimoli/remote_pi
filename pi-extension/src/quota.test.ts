@@ -4,11 +4,15 @@ import {
 	createCommandSource,
 	createEnvQuotaSource,
 	createFileSource,
+	createQuotaSource,
 	createZplayHttpSource,
 	parseQuota,
 	quotaEquals,
 } from "./quota.js";
 import type { QuotaWire } from "@remote-pi/protocol";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -146,5 +150,88 @@ describe("QuotaPublisher", () => {
 		const fetchImpl = vi.fn(async () => new Response("no", { status: 401 })) as unknown as typeof fetch;
 		const src = createZplayHttpSource({ token: "t", fetchImpl });
 		await expect(src.fetchQuota()).resolves.toBeNull();
+	});
+});
+
+describe("plan/73 hardening", () => {
+	it("filters negative/NaN numbers, keeps valid siblings", () => {
+		expect(parseQuota({ remaining: -5, total: 10 })).toEqual({ total: 10 });
+		expect(parseQuota({ remaining: 5, total: -1 })).toEqual({ remaining: 5 });
+		expect(parseQuota({ remaining: Number.NaN })).toBeNull();
+	});
+
+	it("rejects nested quota wrappers", () => {
+		expect(parseQuota({ quota: { quota: { remaining: 1 } } })).toBeNull();
+		expect(parseQuota({ quota: { remaining: 2 } })).toEqual({ remaining: 2 });
+	});
+
+	it("config file: cmd + poll_ms", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "qcfg-"));
+		const cfgPath = join(dir, "config.json");
+		writeFileSync(
+			cfgPath,
+			JSON.stringify({ quota: { cmd: "echo '" + JSON.stringify({ remaining: 42 }) + "'", poll_ms: 123456 } }),
+		);
+		const { source, pollMs } = createQuotaSource({} as NodeJS.ProcessEnv, cfgPath);
+		expect(pollMs).toBe(123456);
+		expect(await source!.fetchQuota()).toEqual({ remaining: 42 });
+	});
+
+	it("config file: missing quota block → null source; env still works", () => {
+		const dir = mkdtempSync(join(tmpdir(), "qcfg-"));
+		const cfgPath = join(dir, "config.json");
+		writeFileSync(cfgPath, JSON.stringify({ lan: true }));
+		expect(createQuotaSource({} as NodeJS.ProcessEnv, cfgPath).source).toBeNull();
+		expect(
+			createQuotaSource({ REMOTE_PI_QUOTA_FILE: "/tmp/x.json" } as NodeJS.ProcessEnv, cfgPath).source,
+		).not.toBeNull();
+	});
+
+	it("config file wins over env for the same slot", () => {
+		const dir = mkdtempSync(join(tmpdir(), "qcfg-"));
+		const cfgPath = join(dir, "config.json");
+		const jsonPath = join(dir, "q.json");
+		writeFileSync(jsonPath, JSON.stringify({ remaining: 7 }));
+		writeFileSync(
+			cfgPath,
+			JSON.stringify({ quota: { cmd: "echo '" + JSON.stringify({ remaining: 9 }) + "'" } }),
+		);
+		const { source } = createQuotaSource(
+			{ REMOTE_PI_QUOTA_CMD: "exit 1" } as NodeJS.ProcessEnv,
+			cfgPath,
+		);
+		return expect(source!.fetchQuota()).resolves.toEqual({ remaining: 9 });
+	});
+
+	it("zplay retries 503 then succeeds", async () => {
+		vi.useFakeTimers();
+		try {
+			let calls = 0;
+			const fetchImpl = vi.fn(async () => {
+				calls += 1;
+				if (calls === 1) return new Response("busy", { status: 503 });
+				return new Response(
+					JSON.stringify({ code: 0, data: { balances: [{ remaining_units: 7 }] } }),
+					{ status: 200 },
+				);
+			}) as unknown as typeof fetch;
+			const src = createZplayHttpSource({ token: "t", fetchImpl });
+			const pending = src.fetchQuota();
+			await vi.advanceTimersByTimeAsync(2_000);
+			await expect(pending).resolves.toEqual({ remaining: 7 });
+			expect(calls).toBe(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("publisher clamps pollMs to 60s floor", () => {
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => null },
+			send: () => {},
+			pollMs: 1_000,
+		});
+		expect(pub.pollMs).toBe(60_000);
+		pub.stop();
 	});
 });
