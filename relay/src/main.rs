@@ -1,9 +1,17 @@
+//! relay binary — binds the unified WS + HTTP router.
+//!
+//! Bind address resolution (plan/75):
+//!   1. `REMOTEPI_RELAY_BIND` (explicit host:port, wins over everything)
+//!   2. `[::]:<port>` — dual-stack. On Linux `net.ipv6.bindv6only=0` (the
+//!      default) this accepts both IPv4 and IPv6 clients, so a phone on the
+//!      same IPv6 /64 can reach a self-hosted relay without adb reverse.
+//!   3. `0.0.0.0:<port>` — fallback when the host has no IPv6 stack.
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
 use tokio::net::TcpListener;
-use tracing::info;
+use tracing::{info, warn};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -63,11 +71,11 @@ async fn main() -> anyhow::Result<()> {
     };
     let app = relay::build_router(state);
 
-    let addr = format!("0.0.0.0:{port}");
-    let listener = TcpListener::bind(&addr)
-        .await
-        .with_context(|| format!("failed to bind {addr}"))?;
-
+    let listener = bind_listener(port).await?;
+    let addr = listener
+        .local_addr()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| format!("?:{port}"));
     info!("relay listening on {addr} (WebSocket + /health + /mesh)");
 
     axum::serve(
@@ -84,4 +92,30 @@ async fn main() -> anyhow::Result<()> {
     .context("axum::serve failed")?;
 
     Ok(())
+}
+
+/// Resolves the bind address and opens the listener.
+///
+/// Explicit `REMOTEPI_RELAY_BIND` is authoritative (no fallback — a typo must
+/// fail loudly). Otherwise prefer dual-stack `[::]` and degrade to `0.0.0.0`
+/// when the host has no usable IPv6, so an IPv4-only box keeps working.
+async fn bind_listener(port: u16) -> anyhow::Result<TcpListener> {
+    if let Ok(explicit) = std::env::var("REMOTEPI_RELAY_BIND") {
+        let listener = TcpListener::bind(&explicit)
+            .await
+            .with_context(|| format!("failed to bind REMOTEPI_RELAY_BIND={explicit}"))?;
+        return Ok(listener);
+    }
+
+    let dual = format!("[::]:{port}");
+    match TcpListener::bind(&dual).await {
+        Ok(listener) => Ok(listener),
+        Err(e) => {
+            let v4 = format!("0.0.0.0:{port}");
+            warn!(err = %e, addr = %dual, "IPv6 bind failed, falling back to IPv4-only {v4}");
+            TcpListener::bind(&v4)
+                .await
+                .with_context(|| format!("failed to bind {v4}"))
+        }
+    }
 }
