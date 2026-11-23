@@ -2722,8 +2722,37 @@
             },
             "meta": {
               "type": "object",
-              "propertyNames": {
-                "type": "string"
+              "properties": {
+                "quota": {
+                  "type": "object",
+                  "properties": {
+                    "remaining": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "tokens",
+                        "prompts"
+                      ]
+                    },
+                    "window": {
+                      "type": "string",
+                      "enum": [
+                        "5h",
+                        "day",
+                        "month",
+                        "plan"
+                      ]
+                    },
+                    "updated_at": {
+                      "type": "number"
+                    }
+                  }
+                }
               },
               "additionalProperties": {}
             }

@@ -35,13 +35,23 @@ app session_tile.dart                # subtitle 二段式：model · 剩 X；arb
 
 merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不变；带了 = 整体替换。
 
+## Wave 0 定源记录（2026-11-23）
+
+**结论：额度 API 真实可用（JWT + x-device-mid 即可轮询），退路（per-message usage 累计估算）无需启用，保留为 fallback。**
+
+- **Endpoint**：`GET https://zcode.z.ai/api/v1/zcode-plan/billing/balance?app_version=<X>`（X 取 `~/.pi/agent/zcode-auth/app-version.json`，实测 3.18.2）。pi-core dist 无此 API（`@earendil-works/pi-ai` 只有模型端点 `https://api.z.ai/api/coding/paas/v4`）；endpoint 经 mitmproxy 从 ZCode 桌面 app 抓得（pi-zcode usage.ts 注释原文）。
+- **鉴权**：`authorization: Bearer <zcode JWT>`（来源 `~/.zcode/v2/credentials.json` 加密 envelope，key=zcodejwttoken 本地解密；fallback `~/.zcode/v2/config.json` preset apiKey）+ `x-device-mid` 头（缺失 → 400/3001）+ 桌面端身份头集合（user-agent、http-referer:https://zcode.z.ai、x-title:"Z Code@electron"、x-zcode-app-version、x-platform、x-os-category、x-os-version、x-release-channel:production、x-zcode-agent:glm、x-zcode-session-type、x-request-id/x-query-id/x-zcode-trace-id、x-session-id、x-client-language、x-client-timezone、accept:*/* 等）；模型专用 `anthropic-version`/`x-api-key` 必须删除。完整头实现在 `~/.pi/agent/local-packages/pi-zcode/shared.ts` `buildZcodeHeaders`（:120-174）。
+- **JSON 形状**（2026-11-23 本机单账号实测 HTTP 200）：envelope `{code:0, msg:"", data:{server_time, plans:[], balances:[]}}`；本机默认账号 balances 空 = 套餐耗尽（与 ACCOUNT-POOL-OPERATIONS.md 一致）。balances[] bucket 字段（pi-zcode usage.ts `parseZcodeBalance`）：bucket_id / plan_id / plan_priority|priority / capabilities[] / show_name / total_units / used_units / remaining_units（tokens）/ expires_at（unix 秒）；plans[] = `{plan_id, name}` 显示名表。聚合规则：每模型 capability 取 plan_priority 最高且 remaining>0 的有效桶；**PC 终端「剩3.6亿」= 各有效桶 remaining_units 之和**（formatTokens：≥1e9→B、≥1e6→M、≥1e3→K）。ZCode 桌面 app usage UI 与 pi-zcode `/z quota` 同源同 endpoint。
+- **获取方式**：pi-zcode usage.ts:53 `BALANCE_URL` + :258 `url.searchParams.set("app_version")`，fetch GET 15s 超时（`ZCODE_BALANCE_TIMEOUT_MS` 可覆盖）；PC 终端汇总输出来自 `zquota-all.ts`（逐账号拉 balance 打印「=== 直连池汇总: 可查额度 X/Y · 剩 fmt(grandLeft)/fmt(grandTotal) ===」）。
+- **Wave 1 字段映射**：remaining_units→remaining、total_units→total、unit="tokens"、window 取 "plan"|"month"（balance API 无滚动窗口概念，"5h"/"day" 预留给其他 provider）、updated_at=data.server_time。
+- **风险注意**：ACCOUNT-POOL-OPERATIONS.md 记录过 ~100 次余额探测触发出口 IP 3012 风控窗口（cooldown.json Z-044adda2 until 1795356772143）。日常对账优先 hub `/admin/api/export`（192.168.31.30:8789，需 admin key）而非逐号探测；Wave 1 adapter 轮询间隔 ≥5min 且只查本机登录账号。
 ## Passos com critério de aceite
 
 ### Wave 0 — 定源 + 契约（Extension pane + Orquestrador）
 
-- [ ] **定位 PC 端额度数据源**：在 Extension pane 里确认「还剩3.6亿」是哪个命令/接口输出的（z play 的用量 API endpoint、鉴权方式、返回 JSON 形状）。产出：quota adapter 的输入描述写进本 plan。若 provider 无 API，退路 = 用 per-message usage 累计 + plan 总量（配置项）估算，并在 tile 上标「估」。
-- [ ] schema：`RoomMeta.quota?` + `RoomMetaPatch` 对应字段，gen:schema 重生成；fixture 加 2 条（quota 全量 / quota 缺席）；mjs 门禁 + relay typify 门禁双绿。
-- [ ] `00-decisions.md` 若涉及 UX 决策（tile 显示格式）补一条。
+- [x] **定位 PC 端额度数据源**：在 Extension pane 里确认「还剩3.6亿」是哪个命令/接口输出的（z play 的用量 API endpoint、鉴权方式、返回 JSON 形状）。产出：quota adapter 的输入描述写进本 plan。若 provider 无 API，退路 = 用 per-message usage 累计 + plan 总量（配置项）估算，并在 tile 上标「估」。→ 结论见上方「Wave 0 定源记录」：zcode.z.ai billing/balance 真实可用（单账号实测 HTTP 200），退路未启用。
+- [x] schema：`RoomMeta.quota?` + `RoomMetaPatch` 对应字段，gen:schema 重生成；fixture 加 2 条（quota 全量 / quota 缺席）；mjs 门禁 + relay typify 门禁双绿。验证 2026-11-23：contract-check 33 files/39 lines exit 0；pi-extension typecheck 干净；vitest 865 passed|3 skipped（修 extension.test.ts 与 codec.test.ts 的 31→33 计数）。
+- [ ] `00-decisions.md` 若涉及 UX 决策（tile 显示格式）补一条。→ W0 判定：tile 显示格式属 Wave 1 app 实现（`model · 剩X/窗`），届时与 W1 验证一并决策；本文件更新规则禁止静默编辑 00-decisions。
 
 ### Wave 1 — 三端实现
 

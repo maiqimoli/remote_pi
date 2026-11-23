@@ -399,7 +399,28 @@ export const MeshEnvelopeWireSchema = z.object({
 // structs in the relay and rooms.ts. Covered by fixtures
 // presence*.jsonl / rooms*.jsonl / room_*.jsonl / peer_*.jsonl.
 
-export const RoomMetaWireSchema = z.record(z.string(), z.unknown());
+/** plan/73: provider quota snapshot carried inside room meta. Every field
+ *  is optional — senders publish partial balance info and consumers treat
+ *  missing fields as unknown. window="plan" = whole-plan bucket (no
+ *  rolling window). */
+export const QuotaWireSchema = z.object({
+  remaining: z.number().optional(),
+  total: z.number().optional(),
+  unit: z.enum(["tokens", "prompts"]).optional(),
+  window: z.enum(["5h", "day", "month", "plan"]).optional(),
+  updated_at: z.number().optional(),
+});
+
+/** Room metadata as carried on the relay control plane: `room_meta_update`
+ *  (pi → relay) and `room_meta_updated` (relay → peers) share this
+ *  merge-patch shape — the relay's RoomMeta/RoomMetaPatch pair consumes it.
+ *  Semantics: absent key = unchanged, present key = wholesale replace, so
+ *  meta.quota absent = quota unchanged, meta.quota present = replaces the
+ *  whole quota object. Legacy keys (model/working/thinking/…) keep flowing
+ *  untyped via the open additionalProperties (was: bare string record). */
+export const RoomMetaWireSchema = z.looseObject({
+  quota: QuotaWireSchema.optional(),
+});
 
 export const RoomRowWireSchema = z.object({
   room_id: z.string(),
@@ -448,6 +469,8 @@ export const RelayControlMessageSchema = z.union(RelayControlMessageVariants);
 export type RoomRowWire = z.infer<typeof RoomRowWireSchema>;
 export type PresenceStateWire = z.infer<typeof PresenceStateWireSchema>;
 export type RelayControlMessage = z.infer<typeof RelayControlMessageSchema>;
+export type RoomMetaWire = z.infer<typeof RoomMetaWireSchema>;
+export type QuotaWire = z.infer<typeof QuotaWireSchema>;
 // ── Inferred TS types (the protocol's public vocabulary) ─────────────────
 
 export type PairErrorCode = z.infer<typeof PairErrorCodeSchema>;

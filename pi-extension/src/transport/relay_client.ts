@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import WebSocket from "ws";
 import { ed25519Sign } from "../pairing/crypto.js";
 import type { Ed25519Keypair } from "../pairing/crypto.js";
+import type { QuotaWire } from "@remote-pi/protocol";
 
 const AUTH_TIMEOUT_MS = 5_000;
 
@@ -39,13 +40,19 @@ export interface RoomMeta {
    *  disambiguate same-name rooms (subagents, parallel terminals).
    *  Optional - older relays strip it, older apps ignore it. */
   instance?: string;
+  /** plan/73: provider quota snapshot (all fields optional — send what is
+   *  known). Seeded in the hello when available; updates flow as
+   *  room_meta_update patches. Older relays/apps ignore it. */
+  quota?: QuotaWire;
 }
 
 /** Control frame sent to relay (not routed to app peer). */
 export interface RoomMetaUpdateFrame {
   type: "room_meta_update";
   room_id: string;
-  meta: { model?: string };
+  /** Merge-patch semantics: absent key = unchanged; quota present =
+   *  wholesale replace of the whole quota object. */
+  meta: { model?: string; quota?: QuotaWire };
 }
 
 export interface ConnectOptions {
