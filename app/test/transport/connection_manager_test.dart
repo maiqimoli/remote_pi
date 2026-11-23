@@ -85,6 +85,27 @@ class _T implements PeerTransport {
   bool get isClosed => _closed;
 }
 
+/// Test-local deadline for debounced stream emissions.
+///
+/// `emitDebounce: Duration.zero` still schedules a real `Timer`, and under
+/// `flutter test`'s fake-async zone a bare `Future.delayed(5ms)` can be
+/// observed BEFORE the timer callback runs when many suites run in the same
+/// process — which made this file's rooms assertion flap in the full-suite
+/// run while passing in isolation. Poll the actual condition instead of
+/// guessing a fixed sleep.
+Future<void> _eventually(
+  bool Function() predicate, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!predicate()) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('condition not met within ${timeout.inMilliseconds}ms');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+}
+
 PlainPeerChannel _makeChannel() {
   final q1 = _Q();
   final q2 = _Q();
@@ -1143,18 +1164,18 @@ void _registerRoomsTests() {
           cwd: '/Users/x',
           startedAt: 1000,
         ));
-        await Future<void>.delayed(const Duration(milliseconds: 5));
 
+        // Wait for the debounced emit rather than a fixed 5ms sleep.
+        await _eventually(() => snapshots.isNotEmpty);
         expect(cm.roomsFor('epkA'), hasLength(1));
         expect(cm.roomsFor('epkA').single.roomId, 'r1');
-        expect(snapshots, isNotEmpty);
 
         ch.pushControl(const RoomEnded(
           peer: 'epkA',
           roomId: 'r1',
           sinceTs: 2000,
         ));
-        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await _eventually(() => !cm.isRoomLive('epkA', 'r1'));
         // Plan-17 follow-up: RoomEnded keeps the room CACHED so the
         // tile stays in Home (marked offline) — only the live set
         // shrinks. isRoomLive now distinguishes the two.
@@ -1165,7 +1186,9 @@ void _registerRoomsTests() {
           RoomInfo(roomId: 'rA', startedAt: 3000, cwd: '/a'),
           RoomInfo(roomId: 'rB', startedAt: 4000, cwd: '/b'),
         ]));
-        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await _eventually(
+          () => cm.roomsFor('epkA').length >= 3 && cm.isRoomLive('epkA', 'rB'),
+        );
         // Plan-17 follow-up: snapshots MERGE with cached rooms (so a
         // room going offline keeps its tile). r1 is still in cache
         // (offline), rA and rB are now live → total 3.

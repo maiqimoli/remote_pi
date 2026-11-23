@@ -1,6 +1,8 @@
 // Plan 29 — SpeechToTextService locale resolution + transcript / cancel /
 // level behavior, exercised through the SttPlugin seam (no device).
 
+import 'dart:io';
+
 import 'package:app/data/voice/speech_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -232,10 +234,19 @@ void main() {
   });
 
   group('SoundLevelScale', () {
-    test('forPlatform picks the darwin scale on macOS test host', () {
-      // The unit-test host is macOS, so the platform factory must resolve to
-      // the dBFS scale — guarding the iOS waveform regression directly.
-      expect(SoundLevelScale.forPlatform(), SoundLevelScale.darwin);
+    test('forPlatform follows the host platform (darwin vs android)', () {
+      // Assert the MAPPING, not a hardcoded host: Apple hosts get the dBFS
+      // scale (iOS reports 20*log10(rms), i.e. negative values) and
+      // everything else gets the Android range. Hardcoding `darwin` made the
+      // suite red on Linux/Windows hosts and in CI.
+      final expected = (Platform.isIOS || Platform.isMacOS)
+          ? SoundLevelScale.darwin
+          : SoundLevelScale.android;
+      expect(SoundLevelScale.forPlatform(), expected);
+
+      // Guard the darwin branch behaviour regardless of the host running us.
+      expect(SoundLevelScale.darwin.normalize(-30.0), closeTo(0.5, 1e-9));
+      expect(SoundLevelScale.android.normalize(4.0), closeTo(0.5, 1e-9));
     });
 
     test('normalize clamps NaN and ±infinity to the endpoints', () {
