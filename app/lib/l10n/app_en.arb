@@ -230,5 +230,38 @@
   "attachmentCardTitle": "Photo attachment",
   "attachmentLoading": "Loading image…",
   "attachmentLoadFailed": "Image failed to load",
-  "pairErrRelayMismatch": "QR points to a different relay — update it in Settings or generate a new QR on the computer."
+  "pairErrRelayMismatch": "QR points to a different relay — update it in Settings or generate a new QR on the computer.",
+  "quotaLabel": "{value} left{window}",
+  "@quotaLabel": {
+    "description": "Compact remaining-quota suffix shown on a session tile. {value} is the locale-formatted amount (plus a unit word when the quota counts prompts); {window} is the reset-window suffix or empty.",
+    "placeholders": { "value": { "type": "String" }, "window": { "type": "String" } }
+  },
+  "quotaValuePrompts": "{value} prompts",
+  "@quotaValuePrompts": {
+    "description": "Quota amount counted in prompts instead of tokens.",
+    "placeholders": { "value": { "type": "String" } }
+  },
+  "quotaWindowMonth": "/mo",
+  "@quotaWindowMonth": { "description": "Quota window suffix: allowance resets monthly." },
+  "quotaWindowDay": "/d",
+  "@quotaWindowDay": { "description": "Quota window suffix: allowance resets daily." },
+  "quotaWindow5h": "/5h",
+  "@quotaWindow5h": { "description": "Quota window suffix: allowance resets every 5 hours." },
+  "quotaWindowPlan": " plan",
+  "@quotaWindowPlan": { "description": "Quota window suffix: whole plan allowance, no reset window." },
+  "quotaTrendSpanDays": "{count}d",
+  "@quotaTrendSpanDays": {
+    "description": "Span of the quota sparkline, in days.",
+    "placeholders": { "count": { "type": "String" } }
+  },
+  "quotaTrendSpanHours": "{count}h",
+  "@quotaTrendSpanHours": {
+    "description": "Span of the quota sparkline, in hours.",
+    "placeholders": { "count": { "type": "String" } }
+  },
+  "quotaTrendSpanSeconds": "{count}s",
+  "@quotaTrendSpanSeconds": {
+    "description": "Span of the quota sparkline, in seconds.",
+    "placeholders": { "count": { "type": "String" } }
+  }
 }

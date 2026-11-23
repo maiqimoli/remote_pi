@@ -477,7 +477,7 @@ class HomePage extends StatelessWidget {
         final colors = sheetCtx.colors;
         final quota = it.room.quota;
         final spark = QuotaSparkline.maybe(quota, height: 56, color: colors.accent);
-        final summary = trendSummary(quota);
+        final summary = trendSummary(AppLocalizations.of(sheetCtx)!, quota);
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,

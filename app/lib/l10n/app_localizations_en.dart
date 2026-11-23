@@ -576,4 +576,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pairErrRelayMismatch =>
       'QR points to a different relay — update it in Settings or generate a new QR on the computer.';
+
+  @override
+  String quotaLabel(String value, String window) {
+    return '$value left$window';
+  }
+
+  @override
+  String quotaValuePrompts(String value) {
+    return '$value prompts';
+  }
+
+  @override
+  String get quotaWindowMonth => '/mo';
+
+  @override
+  String get quotaWindowDay => '/d';
+
+  @override
+  String get quotaWindow5h => '/5h';
+
+  @override
+  String get quotaWindowPlan => ' plan';
+
+  @override
+  String quotaTrendSpanDays(String count) {
+    return '${count}d';
+  }
+
+  @override
+  String quotaTrendSpanHours(String count) {
+    return '${count}h';
+  }
+
+  @override
+  String quotaTrendSpanSeconds(String count) {
+    return '${count}s';
+  }
 }

@@ -174,5 +174,14 @@
   "attachmentCardTitle": "图片附件",
   "attachmentLoading": "正在加载图片…",
   "attachmentLoadFailed": "图片加载失败",
-  "pairErrRelayMismatch": "二维码指向的中继与当前配置不同——请在设置中修改，或在电脑端重新生成二维码。"
+  "pairErrRelayMismatch": "二维码指向的中继与当前配置不同——请在设置中修改，或在电脑端重新生成二维码。",
+  "quotaLabel": "剩{value}{window}",
+  "quotaValuePrompts": "{value}次",
+  "quotaWindowMonth": "/月",
+  "quotaWindowDay": "/日",
+  "quotaWindow5h": "/5h",
+  "quotaWindowPlan": " 套餐",
+  "quotaTrendSpanDays": "{count}天",
+  "quotaTrendSpanHours": "{count}小时",
+  "quotaTrendSpanSeconds": "{count}秒"
 }

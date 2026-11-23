@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart' show QuotaSnapshot;
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
@@ -140,10 +141,12 @@ class _SparklinePainter extends CustomPainter {
       Iterable<int>.generate(pct.length).any((i) => old.pct[i] != pct[i]);
 }
 
-/// plan/74 W1 — one-line summary of a trend ("24h · 3.6亿 → 3.5亿 · −3%").
-/// Locale-light: numbers use the same 万/亿 folding as the tile suffix,
-/// labels stay language-neutral so no new arb keys are needed.
-String? trendSummary(QuotaSnapshot? quota) {
+/// plan/74 W1 — one-line summary of a trend ("24h · 100% → 70% · −29.5%").
+///
+/// Only the span unit is localized (`quotaTrendSpan*`); the percentages and
+/// the −/+ delta keep the plain mathematical form in every locale, so the
+/// line stays language-neutral apart from its unit suffix.
+String? trendSummary(AppLocalizations l10n, QuotaSnapshot? quota) {
   final trend = quota?.trend;
   if (trend == null || trend.pct.length < 2) return null;
   final first = trend.pct.first;
@@ -155,11 +158,11 @@ String? trendSummary(QuotaSnapshot? quota) {
   if (span != null && span > 0) {
     final totalSecs = span * trend.pct.length;
     if (totalSecs >= 86400) {
-      head.write('${(totalSecs / 86400).round()}d');
+      head.write(l10n.quotaTrendSpanDays('${(totalSecs / 86400).round()}'));
     } else if (totalSecs >= 3600) {
-      head.write('${(totalSecs / 3600).round()}h');
+      head.write(l10n.quotaTrendSpanHours('${(totalSecs / 3600).round()}'));
     } else {
-      head.write('${totalSecs.round()}s');
+      head.write(l10n.quotaTrendSpanSeconds('${totalSecs.round()}'));
     }
     head.write(' · ');
   }

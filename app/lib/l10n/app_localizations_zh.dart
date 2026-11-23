@@ -552,4 +552,41 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pairErrRelayMismatch => '二维码指向的中继与当前配置不同——请在设置中修改，或在电脑端重新生成二维码。';
+
+  @override
+  String quotaLabel(String value, String window) {
+    return '剩$value$window';
+  }
+
+  @override
+  String quotaValuePrompts(String value) {
+    return '$value次';
+  }
+
+  @override
+  String get quotaWindowMonth => '/月';
+
+  @override
+  String get quotaWindowDay => '/日';
+
+  @override
+  String get quotaWindow5h => '/5h';
+
+  @override
+  String get quotaWindowPlan => ' 套餐';
+
+  @override
+  String quotaTrendSpanDays(String count) {
+    return '$count天';
+  }
+
+  @override
+  String quotaTrendSpanHours(String count) {
+    return '$count小时';
+  }
+
+  @override
+  String quotaTrendSpanSeconds(String count) {
+    return '$count秒';
+  }
 }

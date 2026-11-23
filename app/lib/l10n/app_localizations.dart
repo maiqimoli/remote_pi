@@ -1147,6 +1147,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'QR points to a different relay — update it in Settings or generate a new QR on the computer.'**
   String get pairErrRelayMismatch;
+
+  /// Compact remaining-quota suffix shown on a session tile. {value} is the locale-formatted amount (plus a unit word when the quota counts prompts); {window} is the reset-window suffix or empty.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} left{window}'**
+  String quotaLabel(String value, String window);
+
+  /// Quota amount counted in prompts instead of tokens.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} prompts'**
+  String quotaValuePrompts(String value);
+
+  /// Quota window suffix: allowance resets monthly.
+  ///
+  /// In en, this message translates to:
+  /// **'/mo'**
+  String get quotaWindowMonth;
+
+  /// Quota window suffix: allowance resets daily.
+  ///
+  /// In en, this message translates to:
+  /// **'/d'**
+  String get quotaWindowDay;
+
+  /// Quota window suffix: allowance resets every 5 hours.
+  ///
+  /// In en, this message translates to:
+  /// **'/5h'**
+  String get quotaWindow5h;
+
+  /// Quota window suffix: whole plan allowance, no reset window.
+  ///
+  /// In en, this message translates to:
+  /// **' plan'**
+  String get quotaWindowPlan;
+
+  /// Span of the quota sparkline, in days.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}d'**
+  String quotaTrendSpanDays(String count);
+
+  /// Span of the quota sparkline, in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}h'**
+  String quotaTrendSpanHours(String count);
+
+  /// Span of the quota sparkline, in seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}s'**
+  String quotaTrendSpanSeconds(String count);
 }
 
 class _AppLocalizationsDelegate
