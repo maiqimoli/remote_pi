@@ -2725,7 +2725,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
 
   // ── Commands ──────────────────────────────────────────────────────────────
   //
-  // Final surface: 8 commands. Pre-2026-05-23 we had 20 commands covering
+  // Final surface: 9 commands (plan/74 added `quota`). Pre-2026-05-23 we had 20 commands covering
   // multi-session UDS + granular relay control; in practice every install
   // converged on one session and the relay was always either fully on or
   // fully off. The simplified surface keeps the day-to-day path one-key
@@ -2792,6 +2792,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // command palette and slash-autocomplete in some UI modes.
   pi.registerCommand("remote-pi setup",    { description: "Run the setup wizard and update local config", handler: async (_, ctx) => { _lastCtx = ctx; await _cmdSetup(ctx); } });
   pi.registerCommand("remote-pi status",   { description: "Show local mesh + relay status", handler: async (_, ctx) => { _lastCtx = ctx; _cmdStatus(ctx); } });
+  pi.registerCommand("remote-pi quota",    { description: "Show last known quota and local history tail (plan/73/74)", handler: async (_, ctx) => { _lastCtx = ctx; await _cmdQuota(ctx); } });
   pi.registerCommand("remote-pi stop",     { description: "Stop everything (leave local mesh + disconnect relay)", handler: async (_, ctx) => { _lastCtx = ctx; await _cmdStop(ctx); } });
   pi.registerCommand("remote-pi pair",     { description: "Show a QR code to pair a new mobile device (optional: --ttl <seconds>)", handler: async (args, ctx) => { _lastCtx = ctx; await _cmdPair(ctx, args.trim()); } });
   pi.registerCommand("remote-pi devices",  { description: "List paired mobile devices", handler: async (_, ctx) => { _lastCtx = ctx; await _cmdList(ctx); } });
@@ -2893,6 +2894,46 @@ function _cmdStatus(ctx: Pick<ExtensionContext, "ui">): void {
  * the result grouped by source so users can see at a glance who's on
  * their machine vs. on a paired sibling Pi.
  */
+/**
+ * plan/74 W1: `/remote-pi quota` — last known sample + local history tail.
+ * Read-only; does not trigger a fetch (the publisher polls on its own).
+ */
+async function _cmdQuota(ctx: Pick<ExtensionContext, "ui">): Promise<void> {
+  if (!_quotaPublisher && !_quotaHistory) {
+    ctx.ui.notify(
+      "[remote-pi] Quota source not configured.\n" +
+        '  ~/.pi/remote/config.json: {"quota": {"cmd": "node ~/zcode-balance.mjs", "poll_ms": 900000}}\n' +
+        "  or env REMOTE_PI_QUOTA_CMD / REMOTE_PI_QUOTA_FILE / REMOTE_PI_ZCODE_TOKEN.",
+      "warning",
+    );
+    return;
+  }
+  const lines: string[] = [];
+  const last = _quotaPublisher?.lastKnown ?? null;
+  if (last) {
+    const bits: string[] = [];
+    if (last.remaining !== undefined) bits.push(String(last.remaining));
+    if (last.total !== undefined) bits.push(`total ${last.total}`);
+    if (last.unit) bits.push(last.unit);
+    if (last.window) bits.push(last.window);
+    lines.push(bits.length ? `last: ${bits.join(" / ")}` : "last: (empty sample)");
+  } else {
+    lines.push("last: not fetched yet");
+  }
+  if (_quotaHistory) {
+    const rows = await _quotaHistory.read(20);
+    lines.push(`history: ${rows.length} sample(s) in ~/.pi/remote/quota-history.jsonl`);
+    for (const s of rows.slice(-10).reverse()) {
+      const when = new Date(s.ts).toLocaleTimeString();
+      const rem = s.remaining ?? "?";
+      const tot = s.total !== undefined ? `/${s.total}` : "";
+      const win = s.window ? ` ${s.window}` : "";
+      lines.push(`  ${when}  ${rem}${tot}${win}`);
+    }
+  }
+  ctx.ui.notify(`[remote-pi] quota\n  ${lines.join("\n  ")}`, "info");
+}
+
 async function _cmdPeers(ctx: Pick<ExtensionContext, "ui">): Promise<void> {
   if (!_meshNode) {
     ctx.ui.notify("[remote-pi] Not on the local mesh. Run /remote-pi to join.", "warning");

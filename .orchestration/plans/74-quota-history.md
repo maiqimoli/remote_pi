@@ -1,6 +1,6 @@
 # plan/74 — quota history (local samples)
 
-Status: W0 store landed (extension only). App chart / query API not started.
+Status: W0 store + W1 slash command landed (extension only). App chart not started (needs Flutter).
 
 ## Why
 
@@ -33,8 +33,9 @@ foundation: no UI yet, no protocol change.
 
 ## Wave 1 — visibility (not started)
 
-- [ ] Pi tool / control to read history (e.g. `remote_quota_history`) so the
-      operator can inspect without ssh.
+- [x] `/remote-pi quota` (landed): lastKnown + history tail; unconfigured
+      source prints the config.json / env hint. Read-only, no fetch. No wire
+      change, no new protocol field.
 - [ ] Optional: publish a compact trend (last 24h min/max) as a second
       `room_meta` field — needs a protocol decision first (do **not** shove
       the whole series over the wire).
