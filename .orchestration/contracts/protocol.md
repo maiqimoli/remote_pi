@@ -119,8 +119,8 @@ pelo relay e/ou empurrados pelo relay. Identificáveis por `type` no topo.
 
 | `type` | Campos | Descrição |
 |---|---|---|
-| `hello` | `pubkey` (base64 Ed25519), `room_id?` (string, default `"main"`), `room_meta?: {name, cwd, model?}` (plano 17/18) | Auth + identifica sub-canal. Pi-ext usa room_id derivado do cwd; `model` é nome do modelo IA ativo (plano 18, opcional). App sempre `"main"` |
-| `room_meta_update` | `room_id`, `meta: {model?}` | Plano 18: Pi envia ao detectar `model_select` event do SDK. Relay atualiza RoomMeta + broadcast `room_meta_updated` |
+| `hello` | `pubkey` (base64 Ed25519), `room_id?` (string, default `"main"`), `room_meta?: {name, cwd, model?, quota?}` (plano 17/18/73; quota = {remaining?, total?, unit?, window?, updated_at?} 整体替换) | Auth + identifica sub-canal. Pi-ext usa room_id derivado do cwd; `model` é nome do modelo IA ativo (plano 18, opcional). App sempre `"main"` |
+| `room_meta_update` | `room_id`, `meta: {model?, quota?}` | Plano 18/73: Pi envia ao detectar `model_select` / quota 变化. quota 缺席=不变，出席=整体替换. Relay atualiza RoomMeta + broadcast `room_meta_updated` |
 | `auth` | `sig` (base64) | Auth — já existia |
 | `subscribe_presence` | `peers` (array de epk base64 standard) | Inscreve este peer pra receber `peer_online`/`peer_offline` dos epks listados. Idempotente: chamadas subsequentes substituem a lista. Lista vazia = unsubscribe all |
 | `unsubscribe_presence` | `peers` (array) | Remove subset de peers do subscribe (opcional — chamar `subscribe_presence` com lista nova é equivalente) |
@@ -139,7 +139,7 @@ pelo relay e/ou empurrados pelo relay. Identificáveis por `type` no topo.
 | `presence` | `states: [{peer, online: bool, since_ts: number\|null}]` | Resposta a `presence_check`. `since_ts` é quando peer entrou neste estado (null se sempre offline / sempre online — relay define) |
 | `room_announced` | `peer` (epk), `room_id`, `name?`, `cwd?`, `model?` (plano 18), `started_at` | Plano 17 push: peer subscrito acabou de abrir uma room nova. `model` é o nome do modelo IA atual |
 | `room_ended` | `peer`, `room_id`, `since_ts` | Push: room foi fechada (peer desconectou esse sub-canal) |
-| `room_meta_updated` | `peer`, `room_id`, `meta: {model?}` | Plano 18: relay broadcast quando Pi enviou `room_meta_update`. App atualiza RoomInfo |
+| `room_meta_updated` | `peer`, `room_id`, `meta: {model?, quota?}` | Plano 18/73: relay broadcast quando Pi enviou `room_meta_update` (quota 有才带). App atualiza RoomInfo |
 | `rooms` | `peer`, `rooms: [{room_id, name?, cwd?, model?, started_at}]` | Resposta a `rooms_check`. Lista todas as rooms ativas daquele peer (com `model` quando presente) |
 
 **Regras**:

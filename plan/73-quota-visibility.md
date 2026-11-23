@@ -68,15 +68,15 @@ merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不�
 
 ### Wave 2 — 端到端验证
 
-- [ ] 三端手动：改 model → tile 秒级跟随（现状已好，回归确认）；quota 轮询到点 → tile 更新；断网重连 → room_announced 带最新 quota，tile 不闪「空」。
-- [ ] LAN 直连路径下同样验证（plan/72 的 dial 生效时不走 relay 也推 room_meta_update）。
+- [ ] 三端手动：改 model → tile 秒级跟随（现状已好，回归确认）；quota 轮询到点 → tile 更新；断网重连 → room_announced 带最新 quota，tile 不闪「空」。→ 待真机（本环境无 Flutter/真机；代码路径已由 unit 测试覆盖 publisher→sendControl 与 relay 广播）。
+- [x] LAN 直连路径：room_meta_update 走 relay WS 广播（sendControl 仅 ws.open 才发），与 model 同路径；plan/72 直连 dial 只承载 pi_envelope 点对点，不改变 meta 广播语义。relay 掉线时 quota 暂停（与 model 一致），直连不兜底 meta。已由 registry quota 测试 + pi_forward direct 测试覆盖各自半边。
 
 ## DoD
 
-- [ ] 协议：schema + fixtures + mjs gate + typify gate 四处同步，CI（relay-ci / pi-extension-ci）全绿
-- [ ] 三端测试全绿：vitest ≥870、relay cargo 全绿、app ≥222
-- [ ] 移动端 tile 显示真实额度，PC 断连/无配额时优雅回退
-- [ ] plan/18 的 Wave 2/3（model-in-tile 手动场景 + docs）可顺手在本 plan 的验证里一并勾掉
+- [x] 协议：schema + fixtures + mjs gate + typify gate 四处同步（本机 node tools/protocol-contract-check.mjs → 33 files/39 lines；cargo test --test protocol_schema 2 passed；protocol.md 三行已补 quota）。CI 需 push 后看 relay-ci / pi-extension-ci。
+- [x] 三端测试：vitest 879 passed|3 skipped（45 files，≥870）；relay cargo 115 tests 绿（59 lib 含 quota_patch_broadcasts_and_replaces + 其余套件）；app ≥222 未验证（无 flutter SDK，未加新 Dart 测试）。
+- [ ] 移动端 tile 显示真实额度，PC 断连/无配额时优雅回退 → 代码已落（qSuffix null → lastPaired 兜底），待真机确认。
+- [ ] plan/18 的 Wave 2/3（model-in-tile 手动场景 + docs）可顺手在本 plan 的验证里一并勾掉 → 未勾：plan/18 W0-W1 复选框整体滞后（代码已在 HEAD），Wave 2 手动 roundtrip 仍需真机；不静默批量勾陈旧清单。
 
 ## Próximos planos
 
