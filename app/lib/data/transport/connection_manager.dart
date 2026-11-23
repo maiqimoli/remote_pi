@@ -667,6 +667,7 @@ class ConnectionManager extends Service {
         :final thinking,
         :final working,
         :final instance,
+        :final quota,
       ):
         final key = toStandardB64(peer);
         final list = _roomsByPeer[key] ?? <RoomInfo>[];
@@ -684,11 +685,13 @@ class ConnectionManager extends Service {
         // relay that omits it (null) keeps the cached value instead of
         // forcing the room back to idle.
         var preservedWorking = false;
+        QuotaSnapshot? preservedQuota;
         final existingIdx = list.indexWhere((r) => r.roomId == roomId);
         if (existingIdx >= 0) {
           preservedName = list[existingIdx].name;
           preservedThinking = list[existingIdx].thinking;
           preservedWorking = list[existingIdx].working;
+          preservedQuota = list[existingIdx].quota;
         }
         final next = RoomInfo(
           roomId: roomId,
@@ -699,6 +702,7 @@ class ConnectionManager extends Service {
           thinking: thinking ?? preservedThinking,
           working: working ?? preservedWorking,
           instance: instance,
+          quota: quota ?? preservedQuota,
         );
         final liveAlready = _liveRoomIds[key]?.contains(roomId) ?? false;
         final identicalEntry = existingIdx >= 0 && list[existingIdx] == next;
@@ -740,6 +744,8 @@ class ConnectionManager extends Service {
         :final working,
         :final hasModel,
         :final hasThinking,
+        :final quota,
+        :final hasQuota,
       ):
         final key = toStandardB64(peer);
         final list = _roomsByPeer[key];
@@ -760,15 +766,18 @@ class ConnectionManager extends Service {
         // non-null sets it. This is what carries the relay's
         // turn_start/turn_end broadcast to the Home dot for EVERY room.
         final nextWorking = working ?? current.working;
+        final nextQuota = hasQuota ? quota : current.quota;
         if (current.model == nextModel &&
             current.thinking == nextThinking &&
-            current.working == nextWorking) {
+            current.working == nextWorking &&
+            current.quota == nextQuota) {
           break; // dedup: nothing actually changed
         }
         list[idx] = current.copyWith(
           model: nextModel,
           thinking: nextThinking,
           working: nextWorking,
+          quota: nextQuota,
         );
         roomsDirty = true;
         // ignore: unawaited_futures

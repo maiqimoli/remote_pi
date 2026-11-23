@@ -267,22 +267,27 @@ class _TitleBlock extends StatelessWidget {
           final model = room?.model;
           final hasModel = model != null && model.isNotEmpty;
           final inst = room?.instance;
+          final qSuffix = _quotaSuffix(
+            AppLocalizations.of(context)!,
+            room?.quota,
+          );
           final label = hasModel
-              ? _truncateModel(model) +
+              ? _truncateModel(model!) +
                   ((inst != null && inst.isNotEmpty)
                       ? ' · P$inst'
-                      : '')
-              : null;
+                      : '') +
+                  (qSuffix != null ? ' · $qSuffix' : '')
+              : qSuffix;
           return Text(
-            hasModel
-                ? label!
+            label != null
+                ? label
                 : AppLocalizations.of(context)!.lastPaired(
                     _relativeTime(AppLocalizations.of(context)!, peer.pairedAt),
                   ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: hasModel ? colors.accent : colors.muted,
+              color: label != null ? colors.accent : colors.muted,
               fontSize: 12,
               fontFamily: kMonoFamily,
             ),
@@ -291,6 +296,44 @@ class _TitleBlock extends StatelessWidget {
       ],
     );
   }
+}
+
+/// plan/73 — compact remaining-quota label, or null when unknown.
+/// `剩3.6亿/月` (zh) / `360M left/mo` (en). No new arb keys (flutter gen
+/// unavailable in this environment); locale switch via localeName.
+String? _quotaSuffix(AppLocalizations l10n, QuotaSnapshot? q) {
+  final r = q?.remaining;
+  if (r == null) return null;
+  final zh = l10n.localeName.startsWith('zh');
+  String n;
+  if (zh) {
+    if (r >= 100000000) {
+      n = (r / 100000000).toStringAsFixed(1) + '亿';
+    } else if (r >= 10000) {
+      n = (r / 10000).toStringAsFixed(1) + '万';
+    } else {
+      n = r.toStringAsFixed(0);
+    }
+  } else {
+    if (r >= 1000000000) {
+      n = (r / 1000000000).toStringAsFixed(1) + 'B';
+    } else if (r >= 1000000) {
+      n = (r / 1000000).toStringAsFixed(1) + 'M';
+    } else if (r >= 1000) {
+      n = (r / 1000).toStringAsFixed(1) + 'K';
+    } else {
+      n = r.toStringAsFixed(0);
+    }
+  }
+  final unit = q!.unit == 'prompts' ? (zh ? '次' : ' prompts') : '';
+  final win = switch (q.window) {
+    'month' => zh ? '/月' : '/mo',
+    'day' => zh ? '/日' : '/d',
+    '5h' => '/5h',
+    'plan' => zh ? ' 套餐' : ' plan',
+    _ => '',
+  };
+  return zh ? '剩$n$unit$win' : '$n$unit$win left';
 }
 
 String _truncateModel(String name) =>

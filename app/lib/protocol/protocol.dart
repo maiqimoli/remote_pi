@@ -40,6 +40,13 @@ sealed class ControlInbound {
         // or nested under `meta.working`; read both for forward-compat.
         final rawWorking =
             (j['working'] as bool?) ?? (metaJson?['working'] as bool?);
+        final rawQuota =
+            j['quota'] is Map<String, dynamic>
+                ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
+                : (metaJson?['quota'] is Map<String, dynamic>
+                    ? QuotaSnapshot.fromJson(
+                        metaJson!['quota'] as Map<String, dynamic>)
+                    : null);
         return RoomAnnounced(
           peer: j['peer'] as String,
           roomId: j['room_id'] as String,
@@ -52,6 +59,7 @@ sealed class ControlInbound {
               : null,
           working: rawWorking,
           instance: j['instance'] as String?,
+          quota: rawQuota,
         );
       }(),
       'room_ended' => RoomEnded(
@@ -69,7 +77,11 @@ sealed class ControlInbound {
         final meta = j['meta'] as Map<String, dynamic>?;
         final hasModel = meta?.containsKey('model') ?? false;
         final hasThinking = meta?.containsKey('thinking') ?? false;
+        final hasQuota = meta?.containsKey('quota') ?? false;
         final rawThinking = meta?['thinking'] as String?;
+        final rawQuota = meta?['quota'] is Map<String, dynamic>
+            ? QuotaSnapshot.fromJson(meta!['quota'] as Map<String, dynamic>)
+            : null;
         return RoomMetaUpdated(
           peer: j['peer'] as String,
           roomId: j['room_id'] as String,
@@ -83,6 +95,8 @@ sealed class ControlInbound {
           working: meta?['working'] as bool?,
           hasModel: hasModel,
           hasThinking: hasThinking,
+          quota: rawQuota,
+          hasQuota: hasQuota,
         );
       }(),
       _ => null,
@@ -182,6 +196,51 @@ Map<String, dynamic> roomsCheckFrame(List<String> peers) => {
 // "keep current" (omit) from "set to null" (pass `null` explicitly).
 const Object _kRoomInfoUnset = Object();
 
+/// plan/73 — provider quota snapshot. All fields optional; the relay
+/// forwards whatever the Pi published. Whole-object replace semantics.
+class QuotaSnapshot {
+  final num? remaining;
+  final num? total;
+  final String? unit; // 'tokens' | 'prompts'
+  final String? window; // '5h' | 'day' | 'month' | 'plan'
+  final int? updatedAt;
+  const QuotaSnapshot({
+    this.remaining,
+    this.total,
+    this.unit,
+    this.window,
+    this.updatedAt,
+  });
+
+  factory QuotaSnapshot.fromJson(Map<String, dynamic> j) => QuotaSnapshot(
+    remaining: j['remaining'] as num?,
+    total: j['total'] as num?,
+    unit: j['unit'] as String?,
+    window: j['window'] as String?,
+    updatedAt: (j['updated_at'] as num?)?.toInt(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (remaining != null) 'remaining': remaining,
+    if (total != null) 'total': total,
+    if (unit != null) 'unit': unit,
+    if (window != null) 'window': window,
+    if (updatedAt != null) 'updated_at': updatedAt,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuotaSnapshot &&
+      other.remaining == remaining &&
+      other.total == total &&
+      other.unit == unit &&
+      other.window == window &&
+      other.updatedAt == updatedAt;
+
+  @override
+  int get hashCode => Object.hash(remaining, total, unit, window, updatedAt);
+}
+
 /// Snapshot of a single Pi room (one cwd / session).
 class RoomInfo {
   final String roomId;
@@ -213,6 +272,9 @@ class RoomInfo {
   /// Null = legacy peer or offline persisted room.
   final String? instance;
 
+  /// plan/73 — last-known quota snapshot; null = never reported.
+  final QuotaSnapshot? quota;
+
   const RoomInfo({
     required this.roomId,
     required this.startedAt,
@@ -222,6 +284,7 @@ class RoomInfo {
     this.thinking,
     this.working = false,
     this.instance,
+    this.quota,
   });
 
   factory RoomInfo.fromJson(Map<String, dynamic> j) {
@@ -237,6 +300,9 @@ class RoomInfo {
           : null,
       working: (j['working'] as bool?) ?? false,
       instance: j['instance'] as String?,
+      quota: j['quota'] is Map<String, dynamic>
+          ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -249,6 +315,7 @@ class RoomInfo {
     if (thinking != null) 'thinking': thinking!.wire,
     'working': working,
     if (instance != null) 'instance': instance,
+    if (quota != null) 'quota': quota!.toJson(),
   };
 
   RoomInfo copyWith({
@@ -259,6 +326,7 @@ class RoomInfo {
     Object? thinking = _kRoomInfoUnset,
     bool? working,
     String? instance,
+    Object? quota = _kRoomInfoUnset,
   }) => RoomInfo(
     roomId: roomId,
     name: name ?? this.name,
@@ -270,6 +338,7 @@ class RoomInfo {
         : thinking as ThinkingLevel?,
     working: working ?? this.working,
     instance: instance ?? this.instance,
+    quota: identical(quota, _kRoomInfoUnset) ? this.quota : quota as QuotaSnapshot?,
   );
 
   @override
@@ -281,11 +350,12 @@ class RoomInfo {
       other.startedAt == startedAt &&
       other.model == model &&
       other.thinking == thinking &&
-      other.working == working;
+      other.working == working &&
+      other.quota == quota;
 
   @override
   int get hashCode =>
-      Object.hash(roomId, name, cwd, startedAt, model, thinking, working);
+      Object.hash(roomId, name, cwd, startedAt, model, thinking, working, quota);
 }
 
 class RoomAnnounced extends ControlInbound {
@@ -310,6 +380,9 @@ class RoomAnnounced extends ControlInbound {
 
   /// Instance disambiguator (daemon pid) — naming feature R2.
   final String? instance;
+
+  /// plan/73 — flat RoomMeta serialize may carry quota at announce time.
+  final QuotaSnapshot? quota;
   const RoomAnnounced({
     required this.peer,
     required this.roomId,
@@ -320,6 +393,7 @@ class RoomAnnounced extends ControlInbound {
     this.thinking,
     this.working,
     this.instance,
+    this.quota,
   });
 }
 
@@ -375,6 +449,14 @@ class RoomMetaUpdated extends ControlInbound {
   /// set. No separate `hasWorking` flag is needed because `working` can
   /// never be "explicitly null" on the wire — `false` is the off state.
   final bool? working;
+
+  /// plan/73 — quota snapshot when `meta.quota` was present.
+  final QuotaSnapshot? quota;
+
+  /// True only when the update actually carried a `quota` key
+  /// (wholesale replace). Default false so a model-only constructor
+  /// does not wipe a previously known snapshot.
+  final bool hasQuota;
   const RoomMetaUpdated({
     required this.peer,
     required this.roomId,
@@ -383,6 +465,8 @@ class RoomMetaUpdated extends ControlInbound {
     this.working,
     this.hasModel = true,
     this.hasThinking = true,
+    this.quota,
+    this.hasQuota = false,
   });
 }
 
