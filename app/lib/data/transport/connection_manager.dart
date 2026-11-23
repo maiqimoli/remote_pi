@@ -795,6 +795,15 @@ class ConnectionManager extends Service {
           // Plan/28 Wave D — same convention as model: keep the
           // previously-known thinking when the snapshot omits it.
           final preservedThinking = r.thinking ?? byId[r.roomId]?.thinking;
+          // plan/73 fix — the relay only inserts `quota` into the
+          // broadcast when the Pi actually reported one; a legacy Pi
+          // (or a snapshot taken before the first poll) omits it, and
+          // rebuilding the RoomInfo without carrying the previous
+          // value would wipe a quota we already learned a few ms
+          // earlier via `room_meta_updated`. Same convention as
+          // model/thinking: snapshot value wins when present,
+          // otherwise keep what we had.
+          final preservedQuota = r.quota ?? byId[r.roomId]?.quota;
           byId[r.roomId] = RoomInfo(
             roomId: r.roomId,
             name: preservedName,
@@ -802,6 +811,7 @@ class ConnectionManager extends Service {
             startedAt: r.startedAt,
             model: _cleanModel(preservedModel),
             thinking: preservedThinking,
+            quota: preservedQuota,
             // Plan/32 — the snapshot is authoritative for live state:
             // `rooms_of` reads the current registry meta, so its
             // `working` reflects the latest turn_start/turn_end.
@@ -1082,6 +1092,7 @@ class ConnectionManager extends Service {
               cwd: c.cwd,
               startedAt: c.startedAt,
               model: c.model,
+              quota: c.quota,
             ),
           )
           .toList();
@@ -1122,6 +1133,7 @@ class ConnectionManager extends Service {
             startedAt: r.startedAt,
             localName: localById[r.roomId],
             model: r.model,
+            quota: r.quota,
           ),
         )
         .toList();

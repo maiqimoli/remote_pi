@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:app/protocol/protocol.dart' show PiHarness;
+import 'package:app/protocol/protocol.dart' show PiHarness, QuotaSnapshot;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -24,6 +24,11 @@ class PersistedRoom {
   /// Persisted so the subtitle survives cold starts.
   final String? model;
 
+  /// plan/73 — last-known quota snapshot. Persisted so the tile keeps
+  /// showing the quota suffix across cold starts while the relay is
+  /// still warming up.
+  final QuotaSnapshot? quota;
+
   const PersistedRoom({
     required this.roomId,
     required this.startedAt,
@@ -31,6 +36,7 @@ class PersistedRoom {
     this.cwd,
     this.localName,
     this.model,
+    this.quota,
   });
 
   Map<String, dynamic> toJson() => {
@@ -40,6 +46,7 @@ class PersistedRoom {
     'started_at': startedAt,
     'local_name': localName,
     'model': model,
+    if (quota != null) 'quota': quota!.toJson(),
   };
 
   factory PersistedRoom.fromJson(Map<String, dynamic> j) => PersistedRoom(
@@ -49,6 +56,9 @@ class PersistedRoom {
     startedAt: (j['started_at'] as num).toInt(),
     localName: j['local_name'] as String?,
     model: j['model'] as String?,
+    quota: j['quota'] is Map<String, dynamic>
+        ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
+        : null,
   );
 
   PersistedRoom copyWith({
@@ -57,6 +67,7 @@ class PersistedRoom {
     int? startedAt,
     Object? localName = _unset,
     Object? model = _unset,
+    Object? quota = _unset,
   }) => PersistedRoom(
     roomId: roomId,
     name: name ?? this.name,
@@ -68,6 +79,9 @@ class PersistedRoom {
     model: identical(model, _unset)
         ? this.model
         : model as String?,
+    quota: identical(quota, _unset)
+        ? this.quota
+        : quota as QuotaSnapshot?,
   );
 }
 

@@ -97,7 +97,7 @@ describe("QuotaPublisher", () => {
 			source: {
 				fetchQuota: async () => (n++ === 0 ? { remaining: 10, total: 20 } : { remaining: 10, total: 20 }),
 			},
-			send: (q) => seen.push(q),
+			send: (q) => (seen.push(q), true),
 			now: () => 1_765_000_000_000,
 		});
 		await expect(pub.refresh()).resolves.toBe(true);
@@ -113,7 +113,7 @@ describe("QuotaPublisher", () => {
 		const seen: QuotaWire[] = [];
 		const pub = new QuotaPublisher({
 			source: { fetchQuota: async () => ({ remaining: ++n }) },
-			send: (q) => seen.push(q),
+			send: (q) => (seen.push(q), true),
 			pollMs: 10_000,
 		});
 		pub.start();
@@ -228,7 +228,7 @@ describe("plan/73 hardening", () => {
 	it("publisher clamps pollMs to 60s floor", () => {
 		const pub = new QuotaPublisher({
 			source: { fetchQuota: async () => null },
-			send: () => {},
+			send: () => true,
 			pollMs: 1_000,
 		});
 		expect(pub.pollMs).toBe(60_000);
@@ -240,13 +240,48 @@ describe("plan/73 hardening", () => {
 		const sent: number[] = [];
 		const pub = new QuotaPublisher({
 			source: { fetchQuota: async () => ({ remaining: 5, updated_at: 1 }) },
-			send: (q) => sent.push(q.remaining ?? -1),
+			send: (q) => (sent.push(q.remaining ?? -1), true),
 			onSample: (q) => samples.push(q.remaining ?? -1),
 		});
 		await pub.refresh();
 		await pub.refresh();
 		expect(sent).toEqual([5]);
 		expect(samples).toEqual([5, 5]);
+		pub.stop();
+	});
+
+	it("swallowed send does not mark lastSent — next refresh retries (plan/73 W2)", async () => {
+		const seen: QuotaWire[] = [];
+		let accept = false;
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => ({ remaining: 42 }) },
+			send: (q) => {
+				if (!accept) return false;
+				seen.push(q);
+				return true;
+			},
+		});
+		await expect(pub.refresh()).resolves.toBe(false);
+		expect(pub.lastKnown).toBeNull();
+		accept = true;
+		await expect(pub.refresh()).resolves.toBe(true);
+		expect(seen).toHaveLength(1);
+		expect(pub.lastKnown?.remaining).toBe(42);
+		pub.stop();
+	});
+
+	it("republish() re-sends lastKnown without the equality gate (plan/73 W2)", async () => {
+		const seen: QuotaWire[] = [];
+		const pub = new QuotaPublisher({
+			source: { fetchQuota: async () => ({ remaining: 7 }) },
+			send: (q) => (seen.push(q), true),
+		});
+		expect(pub.republish()).toBe(false); // nothing yet
+		await pub.refresh();
+		expect(seen).toHaveLength(1);
+		expect(pub.republish()).toBe(true);
+		expect(seen).toHaveLength(2);
+		expect(seen[1]?.remaining).toBe(7);
 		pub.stop();
 	});
 });

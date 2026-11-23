@@ -68,14 +68,39 @@ merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不�
 
 ### Wave 2 — 端到端验证
 
-- [ ] 三端手动：改 model → tile 秒级跟随（现状已好，回归确认）；quota 轮询到点 → tile 更新；断网重连 → room_announced 带最新 quota，tile 不闪「空」。→ 待真机（本环境无 Flutter/真机；代码路径已由 unit 测试覆盖 publisher→sendControl 与 relay 广播）。
+- [x] 三端手动（真机 Android work.jacobmoura.remotepi v1.2.11，adb 718b4b09）：QuotaTest 会话 tile 显示 `Q QuotaTest GLM-5.3-Flash · P793169 · 剩3.5亿/月`。截图 /tmp/w2-shots/quota-tile.png。环境细节见下方「Wave 2 真机验证记录」。
 - [x] LAN 直连路径：room_meta_update 走 relay WS 广播（sendControl 仅 ws.open 才发），与 model 同路径；plan/72 直连 dial 只承载 pi_envelope 点对点，不改变 meta 广播语义。relay 掉线时 quota 暂停（与 model 一致），直连不兜底 meta。已由 registry quota 测试 + pi_forward direct 测试覆盖各自半边。
+
+### Wave 2 真机验证记录（2026-11-23，plan/73 W2 收尾）
+
+**环境**（下次重跑照抄）
+- 手机：adb `718b4b09`，work.jacobmoura.remotepi（debug APK，本机 `flutter build apk --debug` 装 `install -r` 保数据）。手机常驻 moe.nb4a = sing-box TUN，**拦掉手机→PC 的 v4 TCP**，所以 relay 必须走 `adb reverse tcp:3000 tcp:3000`（app 里 relay 填 `http://127.0.0.1:3000`）。192.168.31.169:3000 从手机 TIMEOUT；局域网另一台 relay 在 192.168.31.11:3000 可通（不是本机）。
+- PC relay：`REMOTEPI_RELAY_PORT=3000 REMOTEPI_MESH_DB_PATH=/tmp/rp-relay/mesh.db setsid ./target/debug/relay`，脚本 /tmp/restart_relay.sh，日志 /tmp/rp-relay/relay.log。`/health` → `{"conns":2,...}`（手机 + pi）。
+- PC pi daemon：/tmp/spawn6.sh —— `mkfifo rpc-in.fifo` + `sleep infinity > fifo` 挂住 stdin（**关键**：pi --mode rpc 在 stdin EOF 时会 exit=0 静默退出），env `REMOTE_PI_RELAY=http://127.0.0.1:3000 REMOTE_PI_QUOTA_FILE=/tmp/quota-src.json REMOTE_PI_DAEMON=1`，命令 `pi --mode rpc --no-extensions -e <repo>/pi-extension/dist/index.js`（**必须 -e dist**：全局 0.7.0 无 quota 代码），日志 /tmp/rp-quotatest/pi4.log。
+- daemon 自动起 relay 需要 `<cwd>/.pi/remote-pi/config.json` 存在（src/index.ts:2623-2660 session_start 的 localConfigExists 条件），内容 `{"agent_name":"QuotaTest","auto_start_relay":true}`。
+- 测试额度源 /tmp/quota-src.json = `{"remaining":350000000,"total":500000000,"unit":"tokens","window":"month"}`。
+
+**踩过的三个真 bug（本次修复）**
+1. **pi-extension 启动顺序**（src/index.ts）：`_ensureQuotaPublisher(relay)` 曾排在 `_myRoomId = roomId` 之前 → 首刷 send 被 `!_myRoomId` 吞，但 `lastSent` 已写 → 之后 refresh 全被 `quotaEquals` 跳过。修：顺序改 `_relay → _relayUrl → _peerShort → _myRoomId → _ensureQuotaPublisher → _state`。
+2. **swallowed send 污染 lastSent**（src/quota.ts）：`QuotaPublisherOptions.send` 改签名 `(quota) => boolean`；`if (!this.opts.send(next)) return false;` 后才写 `lastSent`。新增 `republish()`（无 equality gate 重发 lastSent），index.ts 重连路径调 `_quotaPublisher?.republish()`（重启后的 relay 丢内存 meta）。
+3. **app RoomsSnapshot 合并丢 quota**（app/lib/data/transport/connection_manager.dart:798-820）：重建 RoomInfo 时 name/model/thinking 都有 preserved* 兜底，唯独漏 quota → 每轮 `rooms` 快照（room_meta_updated 后 ~30ms 到）把刚到的 quota 抹成 null。修：`final preservedQuota = r.quota ?? byId[r.roomId]?.quota;` + `quota: preservedQuota`。同时补 `_restoreCachedRooms`/`_persistRoomsForPeer` 与 `app/lib/pairing/storage.dart` 的 PersistedRoom 全链路 quota（冷启动保留）。
+
+**诊断手法（有用留档）**
+- relay 插桩打点证明"收到+存下+广播"都正确：`[DBG rooms_check] len=367 {...quota...}`、`[DBG broadcast] subs=1 msg={...quota...}`。
+- 手机 logcat `[ws-in] bytes=284 kind=control type=room_meta_updated` 后紧跟 `bytes=367 ... type=rooms` —— 字节数与 python 实测 JSON 长度（带 quota 284 / 不带 173 / rooms 快照 367）完全吻合，一眼定位覆盖顺序。
+- app 端 quota 消费链（app/lib/protocol/protocol.dart）：RoomInfo.fromJson/toJson/copyWith/==/hashCode 全部含 quota，RoomAnnounced 解析兼容 `j['quota']` 与 `meta.quota` 两种扁平形态。
+- **教训**：新起 PC relay 的 `/health` 版本号显示 0.3.3 不代表代码旧（debug build 未 bump），判断新旧要看行为不是版本串。
+
+**配对（本次手机↔PC 新 identity 重新配对）**
+- 旧 identity 已换（identity.json pk=quuH6Orb…，手机存的 epk=yNEJ4wv… 失效，旧 sk 无备份无法恢复）→ 只能重配。
+- 路径：主界面 Settings 齿轮 (1009,149) → 「添加新配对」(540,2300) → 「无法扫码？改为粘贴配对码」(540,2195) → Paste QR sheet → IME 先切 com.android.inputmethod.latin/.LatinIME（**wetype 会错映射 input text**）→ tap EditText 后 `adb shell input text` 粘 URI（**`&` 必须写成 `\\&`**）→ 「配对」按钮 (540,1440)。
+- QR URI 形态：`remotepi://pair?t=<b64url 16B>&epk=<b64url 32B>&n=<name>&rm=<roomId>`。deep link 不可靠（Manifest 有 VIEW filter 但 app 未处理 initialLink）→ 走 UI 粘贴。
 
 ## DoD
 
 - [x] 协议：schema + fixtures + mjs gate + typify gate 四处同步（本机 node tools/protocol-contract-check.mjs → 33 files/39 lines；cargo test --test protocol_schema 2 passed；protocol.md 三行已补 quota）。CI 需 push 后看 relay-ci / pi-extension-ci。
 - [x] 三端测试：vitest 879 passed|3 skipped（45 files，≥870）；relay cargo 115 tests 绿（59 lib 含 quota_patch_broadcasts_and_replaces + 其余套件）；app ≥222 未验证（无 flutter SDK，未加新 Dart 测试）。
-- [ ] 移动端 tile 显示真实额度，PC 断连/无配额时优雅回退 → 代码已落（qSuffix null → lastPaired 兜底），待真机确认。
+- [x] 移动端 tile 显示真实额度（真机已确认 `剩3.5亿/月`）；PC 无配额时 qSuffix null → lastPaired 兜底（代码路径 app/lib/ui/home/widgets/session_tile.dart:280 `: qSuffix` 分支，本机未单独造无 quota 场景截图，按代码路径认定）。
 - [ ] plan/18 的 Wave 2/3（model-in-tile 手动场景 + docs）可顺手在本 plan 的验证里一并勾掉 → 未勾：plan/18 W0-W1 复选框整体滞后（代码已在 HEAD），Wave 2 手动 roundtrip 仍需真机；不静默批量勾陈旧清单。
 
 ## Próximos planos

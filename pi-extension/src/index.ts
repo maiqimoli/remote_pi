@@ -332,9 +332,11 @@ function _setCurrentModel(name: string): void {
 let _quotaPublisher: QuotaPublisher | null = null;
 let _quotaHistory: QuotaHistory | null = null;
 
-function _sendQuota(quota: QuotaWire): void {
-  if (!_relay || !_myRoomId) return;
+function _sendQuota(quota: QuotaWire): boolean {
+  // Room not up yet (early refresh) or relay down — caller must retry.
+  if (!_relay || !_myRoomId) return false;
   _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { quota } });
+  return true;
 }
 
 function _ensureQuotaPublisher(relay: RelayClient): void {
@@ -1642,6 +1644,9 @@ async function _attemptReconnect(
   _relay = relay;
   _reconnectAttempt = 0;
   _ensureQuotaPublisher(relay);
+  // A restarted relay lost in-memory room meta — republish last known
+  // quota so a phone joining the new instance still sees it (plan/73).
+  _quotaPublisher?.republish();
 
   relay.on("close", () => _onRelayClose(relay));
   _stopAutoListener = _installAutoListener(relay);
@@ -3293,10 +3298,13 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   }
 
   _relay = relay;
-  _ensureQuotaPublisher(relay);
   _relayUrl = relayUrl;
   _peerShort = myShort;
+  // plan/73 W2 fix: _myRoomId must exist before the quota publisher's
+  // first refresh, otherwise the initial room_meta_update is swallowed
+  // and lastSent makes later refreshes skip the retry.
   _myRoomId = roomId;
+  _ensureQuotaPublisher(relay);
   _state = "started";
   // Set _sessionStartedAt ONLY on first /remote-pi start since process boot.
   // Subsequent start cycles (after stop) preserve the original epoch so the

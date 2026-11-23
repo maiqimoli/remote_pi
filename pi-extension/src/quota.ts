@@ -210,7 +210,9 @@ export function createEnvQuotaSource(
 
 export interface QuotaPublisherOptions {
 	source: QuotaSource;
-	send: (quota: QuotaWire) => void;
+	/** Return true when the quota actually went out (e.g. room is up).
+	 *  Returning false keeps lastSent untouched so the next refresh retries. */
+	send: (quota: QuotaWire) => boolean;
 	pollMs?: number;
 	now?: () => number;
 	/** plan/74: every successful fetch (even unchanged) — history hook. */
@@ -250,6 +252,15 @@ export class QuotaPublisher {
 		return this.lastSent;
 	}
 
+	/** Force-send the last accepted sample without the equality gate.
+	 *  Used after a relay reconnect: a restarted relay loses in-memory room
+	 *  meta, so the phone needs a fresh room_meta_update (plan/73 W2). */
+	republish(): boolean {
+		const q = this.lastSent;
+		if (!q) return false;
+		return this.opts.send(q);
+	}
+
 	/** Returns true when a changed quota was sent. */
 	async refresh(): Promise<boolean> {
 		if (this.inFlight || this.stopped) return false;
@@ -261,8 +272,11 @@ export class QuotaPublisher {
 			if (quotaEquals(q, this.lastSent)) return false;
 			const now = Math.floor((this.opts.now?.() ?? Date.now()) / 1000);
 			const next: QuotaWire = { ...q, updated_at: q.updated_at ?? now };
+			// plan/73 W2 fix: a swallowed send (room not up / relay down) must
+			// not mark the sample as published — otherwise the next refresh
+			// sees an unchanged quota and never retries.
+			if (!this.opts.send(next)) return false;
 			this.lastSent = next;
-			this.opts.send(next);
 			return true;
 		} catch {
 			return false;
