@@ -416,10 +416,10 @@ export const QuotaWireSchema = z.object({
  *  merge-patch shape — the relay's RoomMeta/RoomMetaPatch pair consumes it.
  *  Semantics: absent key = unchanged, present key = wholesale replace, so
  *  meta.quota absent = quota unchanged, meta.quota present = replaces the
- *  whole quota object. Legacy keys (model/working/thinking/…) keep flowing
+ *  whole quota object, meta.quota null = explicit clear (tile drops it). Legacy keys (model/working/thinking/…) keep flowing
  *  untyped via the open additionalProperties (was: bare string record). */
 export const RoomMetaWireSchema = z.looseObject({
-  quota: QuotaWireSchema.optional(),
+  quota: QuotaWireSchema.nullable().optional(),
 });
 
 export const RoomRowWireSchema = z.object({

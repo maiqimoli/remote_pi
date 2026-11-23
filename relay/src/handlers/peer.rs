@@ -303,9 +303,14 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     let working_patch = meta_obj
                                         .and_then(|m| m.get("working"))
                                         .and_then(|v| v.as_bool());
-                                    let quota_patch = meta_obj
-                                        .and_then(|m| m.get("quota"))
-                                        .and_then(|v| serde_json::from_value::<QuotaInfo>(v.clone()).ok());
+                                    let quota_patch: Option<Option<QuotaInfo>> =
+                                        match meta_obj.and_then(|m| m.get("quota")) {
+                                            Some(serde_json::Value::Null) => Some(None),
+                                            Some(v) => serde_json::from_value::<QuotaInfo>(v.clone())
+                                                .ok()
+                                                .map(Some),
+                                            None => None,
+                                        };
                                     let patch = RoomMetaPatch {
                                         model: model_patch,
                                         thinking: thinking_patch,

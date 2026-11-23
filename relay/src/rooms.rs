@@ -69,9 +69,10 @@ pub struct RoomMetaPatch {
     /// `None` = field absent (leave current), `Some(b)` = set to `b`. There is
     /// no "clear to null" — `false` *is* the cleared state.
     pub working: Option<bool>,
-    /// plan/73: `None` = quota key absent (leave current); `Some(q)` =
-    /// wholesale replace of the whole quota object.
-    pub quota: Option<QuotaInfo>,
+    /// plan/73: outer `None` = quota key absent (leave current);
+    /// `Some(None)` = explicit clear (wire `quota: null`);
+    /// `Some(Some(q))` = wholesale replace of the whole quota object.
+    pub quota: Option<Option<QuotaInfo>>,
 }
 
 impl RoomMetaPatch {

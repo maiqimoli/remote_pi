@@ -312,7 +312,7 @@ impl PeerRegistry {
                             meta.working = w;
                         }
                         if let Some(ref q) = patch.quota {
-                            meta.quota = Some(q.clone());
+                            meta.quota = q.clone();
                         }
                     }
                     // All conns at this key carry the same post-patch state
@@ -349,10 +349,17 @@ impl PeerRegistry {
                 "working".to_string(),
                 serde_json::Value::Bool(current_working),
             );
-            if let Some(q) = &current_quota
-                && let Ok(v) = serde_json::to_value(q)
-            {
-                meta_obj.insert("quota".to_string(), v);
+            match (&current_quota, &patch.quota) {
+                (Some(q), _) => {
+                    if let Ok(v) = serde_json::to_value(q) {
+                        meta_obj.insert("quota".to_string(), v);
+                    }
+                }
+                // Explicit clear: emit null so subscribers drop the tile.
+                (None, Some(_)) => {
+                    meta_obj.insert("quota".to_string(), serde_json::Value::Null);
+                }
+                (None, None) => {}
             }
             let msg = serde_json::json!({
                 "type": "room_meta_updated",
@@ -828,7 +835,7 @@ mod tests {
             updated_at: Some(1_764_000_000),
         };
         let patch = RoomMetaPatch {
-            quota: Some(q1.clone()),
+            quota: Some(Some(q1.clone())),
             ..Default::default()
         };
         assert!(reg.update_room_meta(&pi, "main", patch).await);
@@ -847,7 +854,7 @@ mod tests {
                 &pi,
                 "main",
                 RoomMetaPatch {
-                    quota: Some(q2),
+                    quota: Some(Some(q2)),
                     ..Default::default()
                 },
             )
@@ -870,5 +877,60 @@ mod tests {
         let v = recv_meta(&mut rx_app);
         assert_eq!(v["meta"]["working"], true);
         assert_eq!(v["meta"]["quota"]["remaining"], 359_000_000.0);
+    }
+
+    /// plan/73 null-clear: `quota: null` drops the stored snapshot and the
+    /// next broadcast carries `"quota": null` so the app tile can clear.
+    /// A later patch that omits quota keeps it cleared (key omitted).
+    #[tokio::test]
+    async fn quota_null_clears_and_broadcasts_null() {
+        let (reg, pi, mut rx_app) = meta_fixture().await;
+
+        let q1 = QuotaInfo {
+            remaining: Some(1.0),
+            total: Some(2.0),
+            unit: Some("tokens".into()),
+            window: Some("month".into()),
+            updated_at: Some(1),
+        };
+        let _ = reg
+            .update_room_meta(
+                &pi,
+                "main",
+                RoomMetaPatch {
+                    quota: Some(Some(q1)),
+                    ..Default::default()
+                },
+            )
+            .await;
+        let v = recv_meta(&mut rx_app);
+        assert_eq!(v["meta"]["quota"]["remaining"], 1.0);
+
+        let _ = reg
+            .update_room_meta(
+                &pi,
+                "main",
+                RoomMetaPatch {
+                    quota: Some(None),
+                    ..Default::default()
+                },
+            )
+            .await;
+        let v = recv_meta(&mut rx_app);
+        assert!(v["meta"].get("quota").is_some());
+        assert!(v["meta"]["quota"].is_null());
+
+        let _ = reg
+            .update_room_meta(
+                &pi,
+                "main",
+                RoomMetaPatch {
+                    working: Some(false),
+                    ..Default::default()
+                },
+            )
+            .await;
+        let v = recv_meta(&mut rx_app);
+        assert!(v["meta"].get("quota").is_none());
     }
 }

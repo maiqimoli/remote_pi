@@ -23,3 +23,13 @@
 - RoomInfo == 补 instance
 - 真机 W2 checklist
 - quota 历史/趋势（未来 plan/7x）
+
+
+## 2026-11-23 W1.5 + plan/74 + relay null-clear
+- W1.5 提交 6ed57ad7：quota config.json 源（cmd/file/zplay_token，同槽位 config 覆盖 env）、zplay 429/5xx 指数退避、parse 负数/嵌套拒绝、publisher 60s 地板、RoomInfo == 补 instance。vitest 886。
+- plan/74 W0 提交 1173e9ba：quota_history.ts JSONL（~/.pi/remote/quota-history.jsonl，256KiB rotate，onSample 每次成功 fetch 都采样，与 send 的 change-only 区分）。
+- plan/74 W1 提交 d5a79caa：/remote-pi quota 命令（lastKnown + history tail；未配源打印配置提示）。命令面 23→24。
+- relay null-clear（本提交）：RoomMetaPatch.quota 用 Option<Option<QuotaInfo>> 对齐 model/thinking；`quota: null` 清除并广播 `"quota": null`；缺席仍保留。schema QuotaWire nullable；fixture room_meta_updated_quota_null.jsonl；app hasQuota+null 已天然清 tile。cargo 116 绿（lib 61）。vitest 893|3 skipped。
+- 位置勘误：plan 文档规范目录是 repo 根 `plan/`，不是 `.orchestration/plans/`（后者是本会话误写，已迁回并 git rm）。
+- notebook_write 工具仍不可用（Unknown Pi tool）。
+- 下一步：W2 真机三端（需设备）；app arb/sparkline（需 Flutter）；hub /admin/api 代理额度（避免 PC 直连 z play 风控）；CI push 验证。

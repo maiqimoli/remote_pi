@@ -63,7 +63,7 @@ merge-patch 语义沿用现状：`room_meta_update` 里 meta.quota 缺席 = 不�
 
 - 提交：d2df5b7c（extension quota publisher）、f4c87e5a（relay RoomMeta.quota）、945271f4（app tile suffix）。
 - extension 偏差：默认轮询 15min 非 5min（z play 余额 API 风控，见 W0）；不内置 z play 抓取（JWT 本地解密密钥被脱敏钩子保护，不逆向），改 REMOTE_PI_QUOTA_CMD > REMOTE_PI_QUOTA_FILE > REMOTE_PI_ZCODE_TOKEN 三级 env 源，未配置则 publisher 不启动。QuotaPublisher.start() 立即 refresh 一次再 setInterval，连接后首个 quota 走 room_meta_update 跟上（hello room_meta 可能先于首次 fetch）。quotaEquals 忽略 updated_at。vitest 879 passed|3 skipped（45 files）≥870。
-- relay 偏差：RoomMetaPatch.quota 用 Option<QuotaInfo> 非 Option<Option<QuotaInfo>>——不支持显式 null 清除（缺席=保留，出席=整体替换），与 TS merge-patch 语义一致。room_announced 是 RoomMeta Serialize 扁平带 quota。cargo test 114 绿，clippy 0 警告，fmt --check 过，typify gate 自动吃新 schema。
+- relay null-clear（已补）：RoomMetaPatch.quota 用 Option<Option<QuotaInfo>>（缺席=保留 / null=清除并广播 quota:null / 对象=整体替换），与 model/thinking 同构。schema quota nullable；fixture room_meta_updated_quota_null.jsonl。cargo test 116 绿。
 - app 偏差：无 flutter/dart SDK，未加 arb key、未加 +7 测试（DoD app≥222 未验证）；_quotaSuffix 用 localeName.startsWith('zh') 切 剩X亿/月 vs X M left/mo。tile：有 model → `model · P$inst · 剩3.6亿/月`；无 model 有 quota → 仅 quota；都无 → lastPaired。
 
 ### Wave 2 — 端到端验证

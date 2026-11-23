@@ -43,7 +43,7 @@ export interface RoomMeta {
   /** plan/73: provider quota snapshot (all fields optional — send what is
    *  known). Seeded in the hello when available; updates flow as
    *  room_meta_update patches. Older relays/apps ignore it. */
-  quota?: QuotaWire;
+  quota?: QuotaWire | null;
 }
 
 /** Control frame sent to relay (not routed to app peer). */
@@ -52,7 +52,7 @@ export interface RoomMetaUpdateFrame {
   room_id: string;
   /** Merge-patch semantics: absent key = unchanged; quota present =
    *  wholesale replace of the whole quota object. */
-  meta: { model?: string; quota?: QuotaWire };
+  meta: { model?: string; quota?: QuotaWire | null };
 }
 
 export interface ConnectOptions {

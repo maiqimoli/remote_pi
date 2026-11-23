@@ -351,6 +351,8 @@ describe("extension default export", () => {
     expect(registeredCommands).toContain("remote-pi uninstall");
     // Cross-PC peer inventory (plan/25 W D)
     expect(registeredCommands).toContain("remote-pi peers");
+    // plan/74
+    expect(registeredCommands).toContain("remote-pi quota");
   });
 
   test("restart-supervisor maps to the right OS command sequence per platform", () => {
@@ -374,8 +376,8 @@ describe("extension default export", () => {
     (extension as ExtensionFactory)(pi);
     // 8 plan-25 + 2 daemon registry (W1) + 6 fleet ops (W2) + 2 install (W3)
     // + 1 cross-PC inventory (plan-25 W D) + 1 cron (plan-39) + 1 rename (plan/41)
-    // + 1 relay control (issue #119 — README documents the verb family).
-    expect(registeredCommands).toHaveLength(23);
+    // + 1 relay control (issue #119) + 1 quota (plan/74).
+    expect(registeredCommands).toHaveLength(24);
     // `relay` is back as ONE command with verbs (start/stop/status/url), not the
     // five separate registrations plan/19 trimmed — the README documents it and
     // without it every `/remote-pi relay …` silently reprinted the status panel.
@@ -743,9 +745,9 @@ describe("contract fixtures: pair_*", () => {
     }
   });
 
-  test("all 33 fixture files present", () => {
+  test("all 34 fixture files present", () => {
     const files = readdirSync(fixtureDir).filter((f) => f.endsWith(".jsonl"));
-    expect(files).toHaveLength(33);
+    expect(files).toHaveLength(34);
   });
 });
 
