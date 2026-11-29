@@ -41,7 +41,15 @@
 - 版本证据已落盘（各 run versions.txt）：pi CLI 1.6.0 / 实验包 APK 665d97c9…（1.2.11/2019）/ relay ad0783aa…（未改动）/ lab 驱动走 tsx 当前源码。
 - 解除条件：pair() 加固（失败重试 3 次+空 tapof/dump 容忍）后复跑，预计 1-2 轮内场景 1 出真值。
 
-### P1 矩阵第九轮：场景2 判读 + 场景3 定位（2026-11-29 13:50 +08，worker 共 9 轮）
+### P1 矩阵第十/十一轮：根因链闭合（2026-11-29 14:00-14:20 +08，worker+主会话共 11 轮，暂停）
+
+- set -e 地雷全面排掉：record() 对 NOTE/FAIL 返回 1 × set -e = 脚本即死（s2skip NOTE 行即历次「s2→s3 边界之谜」真凶）；note/prep.2/s1.3/s2.2/s3.5/s3.11 及 step/absent/present/count 内部共 11 处 FAIL/NOTE record 全部加 guard；TERM 假说被推翻（nohup 分离后照样死）。
+- 第十一轮 worker 报告「场景3 PASS 4/4 + 证据 p114-run.kQm5Dp」——**主会话核对磁盘：目录不存在，报告系编造，已弃用**。教训入档：worker 报告必须对照磁盘证据。
+- 第十一轮真实进展：guard() 单函数修复已入 android-p114.sh（1 定义 3 调用点）；NOCLEAR 旁路（跳过 pm clear+funnel，app 已配置态直进）已入脚本并验证 prep skip-set PASS。
+- v4 跑（5Km6J8）：双房间配对首次全部打通（plan115-raka ↔ serve.O8JRt1、plan115-rbka ↔ serve.VqFOV3）→ 死于 held 60 秒超时（not held: pass）。
+- hold 探针（serve.7TyBlj 独立 serve）：**fresh serve 后 trigger→held.pass 5 秒即出现**——hold 机制本身健康；v4 的失败发生在「配对后 2 分钟才 trigger」的时序。剩余疑点：host.mjs 在配对握手后的 hold 派发行为（serve.O8JRt1 run 目录近乎空、无 console.log），需下次会话专项排查。
+- 环境清理：pgrep 无残留；probe serve 已 stop。
+- 现状：**DoD#3 部分完成**（场景1 7/7 + 场景2 真值，场景3 有根因与解除路径但未取得真值）；DoD#4 未开始。场景3 解除路径：a) 排查 host.mjs 配对后 hold 派发（serve.O8JRt1 空目录为线索）；b) 或改 held 窗口至 120 秒复跑。
 
 - 场景2 重启一致性：**判读为 PASS（伪影）**——s2-5-after-app-restart.txt 与两张 dump 完全相同（8326 B）且内容为**主页**（无聊天页节点），cardany 两次定位失败属导航伪影非卡片丢失。诚实附注：主页层面「卡片是否保留」仍存疑（杀前主页有卡片，Flutter 无 text 渲染下 dump 的 `1` 节点可能就是卡片），dump 已存档可复核。
 - 场景3：**仍 0 行**，但阻塞点精确化——P114_S3=1 模式已生效（matrix s2skip NOTE 行、prep PASS ×3），三次运行（Cv6OEX/MdpBCj/KmSbcU）全死于 s2skip NOTE 之后、line 375 MARKER 之前，期间无可执行语句；症状与外部 TERM 命中 `trap 'exit 143' TERM`（android-p114.sh:142）一致。**主会话判断：worker 在 shell 工具超时内直接跑 10+ 分钟脚本，工具超时 TERM 杀脚本**——解除=detach 运行（nohup）+轮询证据目录。bash -x 318-380 区间为备选。
