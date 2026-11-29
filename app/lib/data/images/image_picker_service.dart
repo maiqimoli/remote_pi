@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:app/domain/session_state.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -26,7 +27,8 @@ abstract class IImagePickerService {
 class PickedImage {
   final Uint8List bytes;
   final String mime;
-  const PickedImage({required this.bytes, required this.mime});
+  final String? filename;
+  const PickedImage({required this.bytes, required this.mime, this.filename});
 }
 
 /// Thrown when the camera permission was denied — the UI guides the user to
@@ -65,8 +67,9 @@ class ImagePickerService implements IImagePickerService {
       _pickAndCompress(ImageSourceKind.gallery);
 
   Future<PickedImage?> _pickAndCompress(ImageSourceKind source) async {
-    final path = await _backend.pick(source);
-    if (path == null) return null; // user cancelled
+    final picked = await _backend.pick(source);
+    if (picked == null) return null; // user cancelled
+    final (:path, :name) = picked;
 
     var side = _maxSide;
     var quality = _quality;
@@ -82,7 +85,22 @@ class ImagePickerService implements IImagePickerService {
       bytes = await _backend.compress(path, maxSide: side, quality: quality);
     }
 
-    return PickedImage(bytes: bytes, mime: 'image/jpeg');
+    final filename = source == ImageSourceKind.gallery
+        ? MessageImage.safeFilename(name)
+        : null;
+    // image_picker uses image_picker.ext on Android when it has no display
+    // name and image_picker_<id>.ext for temporary iOS gallery copies.
+    final isGenerated =
+        filename != null &&
+        RegExp(
+          r'^image_picker(?:[._]|$)',
+          caseSensitive: false,
+        ).hasMatch(filename);
+    return PickedImage(
+      bytes: bytes,
+      mime: 'image/jpeg',
+      filename: isGenerated ? null : filename,
+    );
   }
 }
 
@@ -94,9 +112,9 @@ enum ImageSourceKind { camera, gallery }
 
 /// Thin seam over `image_picker` + `flutter_image_compress`.
 abstract class ImagePickerBackend {
-  /// Pick a file; returns its path, or null if cancelled. Throws
-  /// [ImagePermissionDeniedException] on a denied camera permission.
-  Future<String?> pick(ImageSourceKind source);
+  /// Pick a file; returns its path and available picker name, or null if
+  /// cancelled. Throws [ImagePermissionDeniedException] on camera denial.
+  Future<({String path, String? name})?> pick(ImageSourceKind source);
 
   /// Compress [path] to JPEG bounded by [maxSide]px at [quality].
   Future<Uint8List> compress(
@@ -113,14 +131,14 @@ class PlatformImagePickerBackend implements ImagePickerBackend {
   final ImagePicker _picker;
 
   @override
-  Future<String?> pick(ImageSourceKind source) async {
+  Future<({String path, String? name})?> pick(ImageSourceKind source) async {
     try {
       final file = await _picker.pickImage(
         source: source == ImageSourceKind.camera
             ? ImageSource.camera
             : ImageSource.gallery,
       );
-      return file?.path;
+      return file == null ? null : (path: file.path, name: file.name);
     } on PlatformException catch (e) {
       // image_picker surfaces a denied camera/photo permission as a
       // PlatformException with an `*_access_denied` code.

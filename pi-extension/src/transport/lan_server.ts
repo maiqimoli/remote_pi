@@ -228,6 +228,10 @@ export class LanServer extends EventEmitter {
       }
       if (!conn) return;
       this.conns.delete(conn);
+      const peer = conn.pubkey;
+      if (![...this.conns].some((other) => other.pubkey === peer)) {
+        this.emit("message", JSON.stringify({ type: "peer_offline", peer, since_ts: Date.now() }));
+      }
       for (const other of this.conns) {
         if (other.subscribedPeers.has(conn.pubkey)) {
           this._sendTo(other, { type: "peer_offline", peer: conn.pubkey, since_ts: Date.now() });

@@ -717,6 +717,35 @@ describe("BrokerRemote.handleIncoming (anti-spoof + injection)", () => {
     expect((acks[0]!.env.body as { status: string }).status).toBe("received");
   });
 
+  test("plan/90: inject outcome \"unknown\" (backpressure/exception, no absence proof) → ACK suppressed entirely", () => {
+    const fakePi = new FakePi();
+    const { broker, injectFromRemote } = makeFakeBroker({ injectStatus: "unknown" });
+    new BrokerRemote({
+      broker, pi: fakePi as never,
+      topology: topology(
+        { pcLabel: "casa-local", pcPubkey: KEY_A, legacyPcLabel: "casa wire" },
+        [{ pcLabel: "trab-local", pcPubkey: KEY_B, legacyPcLabel: "trab wire" }],
+      ),
+    });
+
+    const inbound = envelope("trab wire:agent-1", "casa wire:sess-3", { hello: "world" });
+    fakePi.emit("envelope", inbound, KEY_B);
+
+    // injection still attempted — unknown means admission refused, not absence
+    expect(injectFromRemote).toHaveBeenCalledTimes(1);
+
+    // No ACK of any status: the remote sender observes the unknown via its
+    // existing timeout. No new wire status ever crosses the link.
+    const acks = fakePi.sent.filter((s) =>
+      (s.env.body as { type?: string } | null)?.type === "ack",
+    );
+    expect(acks).toHaveLength(0);
+    expect(
+      fakePi.sent.some((s) =>
+        (s.env.body as { status?: string } | null)?.status === "unknown"),
+    ).toBe(false);
+  });
+
   test("target prefix is display-only after Relay selected this Pi", () => {
     const fakePi = new FakePi();
     const { broker, injectFromRemote } = makeFakeBroker();

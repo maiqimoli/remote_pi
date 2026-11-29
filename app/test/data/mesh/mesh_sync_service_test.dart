@@ -616,10 +616,10 @@ void main() {
       final svc = MeshSyncService(client, bridge, storage);
 
       var hookCalls = 0;
+      late Future<MeshPublishResult> publication;
       storage.attachPeerMutationHook(() {
         hookCalls++;
-        // ignore: unawaited_futures
-        svc.publish();
+        publication = svc.publish();
       });
 
       // Simulate a real local mutation (e.g. PairingViewModel saving a
@@ -631,11 +631,10 @@ void main() {
         pairedAt: '2026-05-15T10:30:00Z',
       ));
 
-      // Hook fired exactly once; publish was kicked off in the
-      // background. Give it a microtask to land.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(hookCalls, 1);
-      expect(s.adapter.postCount, greaterThanOrEqualTo(1));
+      // savePeer waits for the local write, not the publication.
+      expect(await publication, isA<MeshPublishOk>());
+      expect(s.adapter.postCount, 1);
     });
   });
 }

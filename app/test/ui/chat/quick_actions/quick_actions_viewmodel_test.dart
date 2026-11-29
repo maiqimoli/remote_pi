@@ -18,12 +18,10 @@ class _FakeActionsRepository implements IActionsRepository {
   Object? compactError;
   Object? setModelError;
   Object? setThinkingError;
-  ModelsCatalogue catalogue =
-      const ModelsCatalogue(models: [], current: null);
+  ModelsCatalogue catalogue = const ModelsCatalogue(models: [], current: null);
   Object? listError;
 
-  final _metaController =
-      StreamController<ActiveRoomMeta>.broadcast();
+  final _metaController = StreamController<ActiveRoomMeta>.broadcast();
   ActiveRoomMeta meta = const ActiveRoomMeta();
 
   void pushMeta(ActiveRoomMeta next) {
@@ -32,11 +30,13 @@ class _FakeActionsRepository implements IActionsRepository {
   }
 
   @override
+  ModelsCatalogue? get cachedModels => null;
+
+  @override
   ActiveRoomMeta get activeRoomMeta => meta;
 
   @override
-  Stream<ActiveRoomMeta> get activeRoomMetaStream =>
-      _metaController.stream;
+  Stream<ActiveRoomMeta> get activeRoomMetaStream => _metaController.stream;
 
   @override
   Future<void> compact() async {
@@ -83,8 +83,10 @@ void main() {
       await vm.compact();
       expect(repo.compactCalls, 1);
       expect(transitions.first, isA<QuickActionsBusy>());
-      expect((transitions.first as QuickActionsBusy).action,
-          ActionName.sessionCompact);
+      expect(
+        (transitions.first as QuickActionsBusy).action,
+        ActionName.sessionCompact,
+      );
       expect(transitions.last, isA<QuickActionsIdle>());
       vm.dispose();
     });
@@ -115,8 +117,7 @@ void main() {
       vm.dispose();
     });
 
-    test('loadModels adopts the current model from the catalogue',
-        () async {
+    test('loadModels adopts the current model from the catalogue', () async {
       final repo = _FakeActionsRepository();
       const opus = WireModel(
         id: 'claude-opus-4-7',
@@ -135,42 +136,43 @@ void main() {
   });
 
   group('QuickActionsViewModel — failure paths', () {
-    test('setModel on failure reverts to previous model + emits error',
-        () async {
-      final repo = _FakeActionsRepository();
-      final vm = QuickActionsViewModel(repo);
-      const previous = WireModel(
-        id: 'gpt-4o',
-        name: 'GPT-4o',
-        provider: 'openai',
-        reasoning: false,
-        contextWindow: 128000,
-      );
-      repo.catalogue =
-          const ModelsCatalogue(models: [previous], current: previous);
-      await vm.loadModels();
-      expect(vm.currentModel, previous);
+    test(
+      'setModel on failure reverts to previous model + emits error',
+      () async {
+        final repo = _FakeActionsRepository();
+        final vm = QuickActionsViewModel(repo);
+        const previous = WireModel(
+          id: 'gpt-4o',
+          name: 'GPT-4o',
+          provider: 'openai',
+          reasoning: false,
+          contextWindow: 128000,
+        );
+        repo.catalogue = const ModelsCatalogue(
+          models: [previous],
+          current: previous,
+        );
+        await vm.loadModels();
+        expect(vm.currentModel, previous);
 
-      const attempt = WireModel(
-        id: 'claude-opus-4-7',
-        name: 'Claude Opus 4.7',
-        provider: 'anthropic',
-        reasoning: true,
-        contextWindow: 200000,
-      );
-      repo.setModelError = const ActionFailure('no auth');
-      final errors = <String>[];
-      final sub = vm.errors.listen(errors.add);
-      await expectLater(
-        vm.setModel(attempt),
-        throwsA(isA<ActionFailure>()),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-      expect(vm.currentModel, previous);
-      expect(errors, contains('no auth'));
-      await sub.cancel();
-      vm.dispose();
-    });
+        const attempt = WireModel(
+          id: 'claude-opus-4-7',
+          name: 'Claude Opus 4.7',
+          provider: 'anthropic',
+          reasoning: true,
+          contextWindow: 200000,
+        );
+        repo.setModelError = const ActionFailure('no auth');
+        final errors = <String>[];
+        final sub = vm.errors.listen(errors.add);
+        await expectLater(vm.setModel(attempt), throwsA(isA<ActionFailure>()));
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+        expect(vm.currentModel, previous);
+        expect(errors, contains('no auth'));
+        await sub.cancel();
+        vm.dispose();
+      },
+    );
 
     test('setThinking on failure reverts previous level', () async {
       final repo = _FakeActionsRepository();
@@ -248,10 +250,9 @@ void main() {
       final repo = _FakeActionsRepository();
       final vm = QuickActionsViewModel(repo);
       expect(vm.currentThinking, isNull);
-      repo.pushMeta(const ActiveRoomMeta(
-        peerEpk: 'epk1',
-        thinking: ThinkingLevel.medium,
-      ));
+      repo.pushMeta(
+        const ActiveRoomMeta(peerEpk: 'epk1', thinking: ThinkingLevel.medium),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 1));
       expect(vm.currentThinking, ThinkingLevel.medium);
       vm.dispose();
@@ -272,13 +273,13 @@ void main() {
       expect(vm.currentModel, opus);
 
       // External switch: Pi now reports GPT-4o.
-      repo.pushMeta(const ActiveRoomMeta(
-        peerEpk: 'epk1',
-        model: 'GPT-4o',
-      ));
+      repo.pushMeta(const ActiveRoomMeta(peerEpk: 'epk1', model: 'GPT-4o'));
       await Future<void>.delayed(const Duration(milliseconds: 1));
-      expect(vm.currentModel, isNull,
-          reason: 'structured model dropped — picker will refetch');
+      expect(
+        vm.currentModel,
+        isNull,
+        reason: 'structured model dropped — picker will refetch',
+      );
       expect(vm.currentModelName, 'GPT-4o');
       vm.dispose();
     });

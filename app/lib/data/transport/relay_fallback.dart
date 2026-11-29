@@ -18,6 +18,39 @@ import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
 
+/// Shared manual relay switch used by Home and the chat composer.
+class RelaySwitcher {
+  const RelaySwitcher(this._conn, this._prefs);
+
+  final ConnectionManager _conn;
+  final Preferences _prefs;
+
+  String get currentUrl => resolveRelayUrl(_prefs);
+  List<RelayEntry> get entries => _prefs.relayHistory;
+
+  Future<void> ensureSeeds() async {
+    const seeds = <String>[
+      'http://192.168.31.11:3000',
+      'http://[2408:8215:5014:de70::11]:3000',
+      'http://relay.clawedu.xin:3000',
+      kDefaultRelayUrl,
+    ];
+    final current = _prefs.relayUrl;
+    for (final url in <String>[?current, ...seeds]) {
+      await _prefs.addRelayHistory(url);
+    }
+  }
+
+  Future<void> switchTo(String url) async {
+    await _prefs.setRelayUrl(url);
+    await _prefs.addRelayHistory(url);
+    await _conn.disconnect();
+    unawaited(
+      bootWithRelayFallback(_conn, _prefs, preferredEpk: _prefs.selectedPeerEpk),
+    );
+  }
+}
+
 /// How long one relay entry gets to prove itself before moving on.
 const Duration kRelayProbeWindow = Duration(seconds: 6);
 

@@ -5,14 +5,18 @@ name: pi-extension-ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, clawedu]
     paths:
       - "pi-extension/**"
       - ".github/workflows/pi-extension-ci.yml"
+      - ".orchestration/contracts/fixtures/**"
+      - "tools/protocol-contract-check.mjs"
   pull_request:
     paths:
       - "pi-extension/**"
       - ".github/workflows/pi-extension-ci.yml"
+      - ".orchestration/contracts/fixtures/**"
+      - "tools/protocol-contract-check.mjs"
   workflow_dispatch:
 
 defaults:

@@ -22,6 +22,12 @@ class ChatConnecting extends ChatState {
 class ChatReady extends ChatState {
   final List<ChatMessage> messages;
   final StreamingMessage? streaming;
+
+  /// Live terminal provider notice ID, never inferred from persisted rows.
+  final String? currentProviderFailureId;
+
+  /// The Pi only sent the most recent history events for this room.
+  final bool historyTruncated;
   final bool isOffline; // true → input disabled, banner visible
   // True once the Mac signalled this device is no longer in peers.json
   // (relay returned an `unknown_peer` error). Stays true until the user
@@ -62,6 +68,8 @@ class ChatReady extends ChatState {
   const ChatReady({
     required this.messages,
     this.streaming,
+    this.currentProviderFailureId,
+    this.historyTruncated = false,
     this.isOffline = false,
     this.pairingRevoked = false,
     this.peerOfflineReason,
@@ -75,6 +83,7 @@ class ChatReady extends ChatState {
   ChatReady copyWith({
     List<ChatMessage>? messages,
     StreamingMessage? streaming,
+    bool? historyTruncated,
     bool? isOffline,
     bool? pairingRevoked,
     String? peerOfflineReason,
@@ -88,33 +97,36 @@ class ChatReady extends ChatState {
     bool clearPendingUiRequest = false,
     String? pendingUiError,
     bool clearPendingUiError = false,
-  }) =>
-      ChatReady(
-        messages: messages ?? this.messages,
-        streaming: clearStreaming ? null : (streaming ?? this.streaming),
-        isOffline: isOffline ?? this.isOffline,
-        pairingRevoked: pairingRevoked ?? this.pairingRevoked,
-        peerOfflineReason: clearPeerOffline
-            ? null
-            : (peerOfflineReason ?? this.peerOfflineReason),
-        peerPresence: peerPresence ?? this.peerPresence,
-        isWorking: isWorking ?? this.isWorking,
-        queuedMessages: clearQueuedMessages
-            ? const []
-            : (queuedMessages ?? this.queuedMessages),
-        pendingUiRequest: clearPendingUiRequest
-            ? null
-            : (pendingUiRequest ?? this.pendingUiRequest),
-        pendingUiError: clearPendingUiError
-            ? null
-            : (pendingUiError ?? this.pendingUiError),
-      );
+  }) => ChatReady(
+    messages: messages ?? this.messages,
+    streaming: clearStreaming ? null : (streaming ?? this.streaming),
+    currentProviderFailureId: currentProviderFailureId,
+    historyTruncated: historyTruncated ?? this.historyTruncated,
+    isOffline: isOffline ?? this.isOffline,
+    pairingRevoked: pairingRevoked ?? this.pairingRevoked,
+    peerOfflineReason: clearPeerOffline
+        ? null
+        : (peerOfflineReason ?? this.peerOfflineReason),
+    peerPresence: peerPresence ?? this.peerPresence,
+    isWorking: isWorking ?? this.isWorking,
+    queuedMessages: clearQueuedMessages
+        ? const []
+        : (queuedMessages ?? this.queuedMessages),
+    pendingUiRequest: clearPendingUiRequest
+        ? null
+        : (pendingUiRequest ?? this.pendingUiRequest),
+    pendingUiError: clearPendingUiError
+        ? null
+        : (pendingUiError ?? this.pendingUiError),
+  );
 
   @override
   bool operator ==(Object other) =>
       other is ChatReady &&
       other.messages == messages &&
       other.streaming == streaming &&
+      other.currentProviderFailureId == currentProviderFailureId &&
+      other.historyTruncated == historyTruncated &&
       other.isOffline == isOffline &&
       other.pairingRevoked == pairingRevoked &&
       other.peerOfflineReason == peerOfflineReason &&
@@ -126,17 +138,19 @@ class ChatReady extends ChatState {
 
   @override
   int get hashCode => Object.hash(
-        messages,
-        streaming,
-        isOffline,
-        pairingRevoked,
-        peerOfflineReason,
-        peerPresence.runtimeType,
-        isWorking,
-        queuedMessages,
-        pendingUiRequest,
-        pendingUiError,
-      );
+    messages,
+    streaming,
+    currentProviderFailureId,
+    historyTruncated,
+    isOffline,
+    pairingRevoked,
+    peerOfflineReason,
+    peerPresence.runtimeType,
+    isWorking,
+    queuedMessages,
+    pendingUiRequest,
+    pendingUiError,
+  );
 }
 
 // Permanent offline — must re-pair.

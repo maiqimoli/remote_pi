@@ -10,8 +10,8 @@
 //      `action_error` / `models_list` arrives (or fails with
 //      [ActionFailure] on disconnect / timeout)
 //
-// `list_models` results are cached per active (peer, room) for the
-// session. Three cache-invalidation paths:
+// `list_models` results are cached per active (peer, room), fresh for
+// at most 30s in the same connection epoch. Invalidation paths:
 //
 //   1. Local `setModel` — caller knows the cache is stale, drops it.
 //   2. External `room_meta_updated` carrying a different model than
@@ -50,20 +50,27 @@ class ActiveRoomMeta {
   /// active (offline, between switches, etc.). Helps a consumer ignore
   /// transient empty snapshots vs. honest "we're not paired" state.
   final String? peerEpk;
+
   /// Pi-side room id this snapshot describes — defaults to `'main'`.
   final String roomId;
+
   /// Display model name from `meta.model` (e.g. "Claude Opus 4.7").
   /// `null` until the Pi publishes it (or while disconnected).
   final String? model;
+
   /// Current thinking level from `meta.thinking`. Forward-compat — the
   /// relay does not yet flatten this field, so until the relay update
   /// ships this is always `null` in production. Kept on the API
   /// surface so the app stack lights up the moment the relay catches
   /// up, no further app changes required.
   final ThinkingLevel? thinking;
+  final bool online;
+  final int connectionEpoch;
   const ActiveRoomMeta({
     this.peerEpk,
     this.roomId = 'main',
+    this.online = false,
+    this.connectionEpoch = 0,
     this.model,
     this.thinking,
   });
@@ -74,10 +81,13 @@ class ActiveRoomMeta {
       other.peerEpk == peerEpk &&
       other.roomId == roomId &&
       other.model == model &&
-      other.thinking == thinking;
+      other.thinking == thinking &&
+      other.online == online &&
+      other.connectionEpoch == connectionEpoch;
 
   @override
-  int get hashCode => Object.hash(peerEpk, roomId, model, thinking);
+  int get hashCode =>
+      Object.hash(peerEpk, roomId, model, thinking, online, connectionEpoch);
 }
 
 /// Typed failure thrown by [ActionsRepository] when an action cannot
@@ -98,8 +108,12 @@ abstract class IActionsRepository extends Repository {
 
   /// Fetches the model catalogue. When [forceRefresh] is `false`
   /// (default) returns the cached catalogue for the current
-  /// (peer, room) session if one exists; otherwise hits the Pi.
+  /// (peer, room, connection epoch) if fresh (at most 30s); otherwise hits the Pi.
   Future<ModelsCatalogue> listModels({bool forceRefresh = false});
+
+  /// Last known catalogue for this peer/room, including offline/stale data.
+  /// Preview only: this getter does not assert remote freshness.
+  ModelsCatalogue? get cachedModels;
 
   /// Snapshot of the active room's meta. Recomputed on every rooms
   /// snapshot and on every connection-status change.
@@ -113,6 +127,10 @@ abstract class IActionsRepository extends Repository {
 class ActionsRepository extends Repository implements IActionsRepository {
   final ConnectionManager _conn;
   final Duration _timeout;
+  final DateTime Function() _now;
+  final Duration _modelsMaxAge;
+  int _connectionEpoch = 0;
+  int _contextRevision = 0;
 
   StreamSubscription<ConnectionStatus>? _statusSub;
   StreamSubscription<ServerMessage>? _msgSub;
@@ -121,6 +139,8 @@ class ActionsRepository extends Repository implements IActionsRepository {
 
   final Map<String, _Pending> _pending = {};
   final Map<String, ModelsCatalogue> _modelsCache = {};
+  final Map<String, (DateTime, int)> _modelsFreshness = {};
+  final Map<String, Future<ModelsCatalogue>> _modelsInFlight = {};
 
   /// Plan/28 Wave D — last model name we observed via `roomsStream`
   /// per session key. Lets us detect "the model changed externally"
@@ -135,7 +155,11 @@ class ActionsRepository extends Repository implements IActionsRepository {
   ActionsRepository(
     this._conn, {
     Duration timeout = const Duration(seconds: 15),
-  }) : _timeout = timeout {
+    Duration modelsMaxAge = const Duration(seconds: 30),
+    DateTime Function()? now,
+  }) : _timeout = timeout,
+       _modelsMaxAge = modelsMaxAge,
+       _now = now ?? DateTime.now {
     _statusSub = _conn.statusStream.listen(_onStatus);
     _roomsSub = _conn.roomsStream.listen(_onRooms);
     _onStatus(_conn.status);
@@ -149,6 +173,13 @@ class ActionsRepository extends Repository implements IActionsRepository {
   // ---------------------------------------------------------------------------
 
   void _onStatus(ConnectionStatus s) {
+    final nextChannel = s is StatusOnline ? s.channel : null;
+    if (!identical(_channel, nextChannel)) {
+      _connectionEpoch++;
+      _modelsFreshness.clear();
+      _modelsInFlight.clear();
+      _failAllPending('disconnected');
+    }
     _msgSub?.cancel();
     _msgSub = null;
     if (s is StatusOnline) {
@@ -170,9 +201,14 @@ class ActionsRepository extends Repository implements IActionsRepository {
 
   void _onMessage(ServerMessage msg) {
     switch (msg) {
-      case ActionOk(:final inReplyTo):
-        final p = _pending.remove(inReplyTo);
-        if (p == null) return;
+      case ActionOk(:final inReplyTo, :final rawAction):
+        final p = _pending[inReplyTo];
+        if (p == null ||
+            p.models ||
+            (p.modelSet && rawAction != ActionName.modelSet.wire)) {
+          return;
+        }
+        _pending.remove(inReplyTo);
         p.timeout.cancel();
         if (!p.completer.isCompleted) p.completer.complete(null);
       case ActionError(:final inReplyTo, :final error):
@@ -185,6 +221,7 @@ class ActionsRepository extends Repository implements IActionsRepository {
           );
         }
       case ModelsList(:final inReplyTo, :final models, :final current):
+        if (_pending[inReplyTo]?.models != true) return;
         final p = _pending.remove(inReplyTo);
         if (p == null) return;
         p.timeout.cancel();
@@ -236,7 +273,15 @@ class ActionsRepository extends Repository implements IActionsRepository {
       roomId: roomId,
       model: active?.model,
       thinking: active?.thinking,
+      online: _conn.status is StatusOnline,
+      connectionEpoch: _connectionEpoch,
     );
+
+    if (next.peerEpk != _activeRoomMeta.peerEpk ||
+        next.roomId != _activeRoomMeta.roomId) {
+      _contextRevision++;
+      _cancelModels('context changed');
+    }
 
     // Plan/28 Wave D — detect external model changes. The local
     // `setModel` path already drops the cache directly; here we only
@@ -245,7 +290,9 @@ class ActionsRepository extends Repository implements IActionsRepository {
     final previousModel = _lastKnownModelName[key];
     final hadPreviousKnowledge = _lastKnownModelName.containsKey(key);
     if (hadPreviousKnowledge && previousModel != next.model) {
-      _modelsCache.remove(key);
+      _modelsFreshness.remove(key);
+      _contextRevision++;
+      _cancelModels('model changed');
     }
     _lastKnownModelName[key] = next.model;
 
@@ -279,12 +326,39 @@ class ActionsRepository extends Repository implements IActionsRepository {
 
   @override
   Future<void> setModel(String provider, String modelId) async {
-    await _dispatch<void>(
-      (id) => ModelSet(id: id, provider: provider, modelId: modelId),
-    );
+    final key = _sessionKey();
+    final peer = _conn.activePeer?.remoteEpk;
+    final room = _conn.activeRoomId;
+    final channel = _conn.channel;
+    final epoch = _connectionEpoch;
+    final requestedAt = _conn.nextChatEventOrder();
+    if (peer != null && channel != null) {
+      _conn.trackModelSet(peer, room, requestedAt, [
+        modelId,
+        for (final m in _modelsCache[key]?.models ?? const <WireModel>[])
+          if (m.provider == provider && m.id == modelId) m.name,
+      ]);
+    }
+    try {
+      await _dispatch<void>(
+        (id) => ModelSet(id: id, provider: provider, modelId: modelId),
+      );
+    } on ActionFailure {
+      if (peer != null) _conn.forgetModelSet(peer, room, requestedAt);
+      rethrow;
+    }
+    if (peer != null &&
+        channel != null &&
+        identical(channel, _conn.channel) &&
+        epoch == _connectionEpoch &&
+        key == _sessionKey()) {
+      _conn.confirmModelSet(peer, room, requestedAt);
+    }
     // Invalidate the cached catalogue so the next picker open reflects
     // the new `current` highlight.
-    _modelsCache.remove(_sessionKey());
+    _modelsFreshness.remove(key);
+    _contextRevision++;
+    _cancelModels('model changed');
   }
 
   @override
@@ -293,19 +367,67 @@ class ActionsRepository extends Repository implements IActionsRepository {
   }
 
   @override
-  Future<ModelsCatalogue> listModels({bool forceRefresh = false}) async {
+  Future<ModelsCatalogue> listModels({bool forceRefresh = false}) {
     final key = _sessionKey();
-    if (!forceRefresh) {
-      final cached = _modelsCache[key];
-      if (cached != null) return cached;
+    if (_conn.status is! StatusOnline || _channel == null) {
+      return Future.error(const ActionFailure('offline'));
     }
-    final result =
-        await _dispatch<ModelsCatalogue>((id) => ListModels(id: id));
-    // Re-evaluate the session key — the user may have switched rooms
-    // mid-flight. We only cache against the key the *response* belongs
-    // to, which is the live one when it resolves.
-    _modelsCache[_sessionKey()] = result;
-    return result;
+    // An in-flight revalidation wins over a cached preview, even for
+    // unforced readers. There is never a queued second forced refresh.
+    final pending = _modelsInFlight[key];
+    if (pending != null) return pending;
+    final freshness = _modelsFreshness[key];
+    final age = freshness == null ? null : _now().difference(freshness.$1);
+    if (!forceRefresh &&
+        freshness?.$2 == _connectionEpoch &&
+        age != null &&
+        !age.isNegative &&
+        age < _modelsMaxAge) {
+      return Future.value(_modelsCache[key]!);
+    }
+    final epoch = _connectionEpoch;
+    final revision = _contextRevision;
+    late final Future<ModelsCatalogue> flight;
+    flight = (() async {
+      try {
+        final result = await _dispatch<ModelsCatalogue>(
+          (id) => ListModels(id: id),
+        );
+        if (epoch != _connectionEpoch ||
+            revision != _contextRevision ||
+            key != _sessionKey() ||
+            _conn.status is! StatusOnline) {
+          throw const ActionFailure('context changed');
+        }
+        _modelsCache[key] = result;
+        _modelsFreshness[key] = (_now(), epoch);
+        return result;
+      } finally {
+        if (identical(_modelsInFlight[key], flight)) {
+          _modelsInFlight.remove(key);
+        }
+      }
+    })();
+    _modelsInFlight[key] = flight;
+    return flight;
+  }
+
+  @override
+  ModelsCatalogue? get cachedModels => _modelsCache[_sessionKey()];
+
+  void _cancelModels(String reason) {
+    _modelsInFlight.clear();
+    final ids = _pending.entries
+        .where((e) => e.value.models)
+        .map((e) => e.key)
+        .toList();
+    for (final id in ids) {
+      final p = _pending.remove(id)!;
+      p.timeout.cancel();
+      if (!p.completer.isCompleted) {
+        p.completer.completeError(ActionFailure(reason));
+      }
+    }
   }
 
   Future<T> _dispatch<T>(ClientMessage Function(String id) builder) async {
@@ -322,10 +444,16 @@ class ActionsRepository extends Repository implements IActionsRepository {
         p.completer.completeError(const ActionFailure('timeout'));
       }
     });
-    _pending[id] = _Pending(completer: completer, timeout: timer);
+    final message = builder(id);
+    _pending[id] = _Pending(
+      completer: completer,
+      timeout: timer,
+      models: message is ListModels,
+      modelSet: message is ModelSet,
+    );
 
     try {
-      await ch.send(builder(id));
+      await ch.send(message);
     } catch (e) {
       timer.cancel();
       _pending.remove(id);
@@ -347,7 +475,10 @@ class ActionsRepository extends Repository implements IActionsRepository {
     _msgSub?.cancel();
     _roomsSub?.cancel();
     _failAllPending('disposed');
+    _connectionEpoch++;
     _modelsCache.clear();
+    _modelsFreshness.clear();
+    _modelsInFlight.clear();
     _lastKnownModelName.clear();
     _activeRoomMetaController.close();
     super.dispose();
@@ -357,5 +488,12 @@ class ActionsRepository extends Repository implements IActionsRepository {
 class _Pending {
   final Completer<dynamic> completer;
   final Timer timeout;
-  _Pending({required this.completer, required this.timeout});
+  final bool models;
+  final bool modelSet;
+  _Pending({
+    required this.completer,
+    required this.timeout,
+    required this.models,
+    required this.modelSet,
+  });
 }

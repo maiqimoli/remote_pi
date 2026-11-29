@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadLocalConfig, localConfigExists, saveLocalConfig } from "./local_config.js";
+import { effectiveRegisterTakeover, loadLocalConfig, localConfigExists, saveLocalConfig } from "./local_config.js";
 
 const ENV = "REMOTE_PI_DIRECT_CONFIG";
 
@@ -147,5 +147,48 @@ describe("saveLocalConfig — unaffected by env (still writes the file)", () => 
     saveLocalConfig(cwd, { agent_name: "saved" });
     delete process.env[ENV]; // ensure we read the file back, not any env
     expect(loadLocalConfig(cwd)).toEqual({ agent_name: "saved", auto_start_relay: true });
+  });
+});
+
+describe("register_takeover — interactive takeover opt-in (plan 85)", () => {
+  let cwd: string;
+
+  beforeEach(() => {
+    cwd = makeCwd();
+    delete process.env[ENV];
+  });
+  afterEach(() => {
+    delete process.env[ENV];
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  test("register_takeover:true surfaces from file and inline env; non-boolean ignored", () => {
+    writeFileConfig(cwd, { register_takeover: true });
+    expect(loadLocalConfig(cwd)).toEqual({ register_takeover: true });
+    process.env[ENV] = JSON.stringify({ register_takeover: true });
+    expect(loadLocalConfig(cwd)).toEqual({ register_takeover: true });
+    writeFileConfig(cwd, { register_takeover: "yes" });
+    process.env[ENV] = "";
+    expect(loadLocalConfig(cwd)).toEqual({});
+  });
+
+  test("effectiveRegisterTakeover: absent/false ⇒ false, only explicit true enables", () => {
+    expect(effectiveRegisterTakeover(loadLocalConfig(cwd))).toBe(false);
+    writeFileConfig(cwd, { register_takeover: false });
+    expect(effectiveRegisterTakeover(loadLocalConfig(cwd))).toBe(false);
+    writeFileConfig(cwd, { register_takeover: true });
+    expect(effectiveRegisterTakeover(loadLocalConfig(cwd))).toBe(true);
+  });
+
+  test("saveLocalConfig leaves register_takeover unset unless explicitly patched", () => {
+    saveLocalConfig(cwd, { agent_name: "saved" });
+    delete process.env[ENV]; // ensure we read the file back, not any env
+    expect(loadLocalConfig(cwd)).toEqual({ agent_name: "saved", auto_start_relay: true });
+    saveLocalConfig(cwd, { register_takeover: true });
+    expect(loadLocalConfig(cwd)).toEqual({
+      agent_name: "saved",
+      auto_start_relay: true,
+      register_takeover: true,
+    });
   });
 });

@@ -38,6 +38,11 @@ class ToolRequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _statusColor(context);
+    final surface = context.colors.surface;
+    final outcome = _buildOutcome(context, color);
+    final hasResult =
+        tool.status == ToolEventStatus.completed ||
+        tool.status == ToolEventStatus.failed;
     // Dim only the inert states (denied/expired); keep done/failed at full
     // opacity so their green/red read clearly.
     final dimmed =
@@ -48,7 +53,9 @@ class ToolRequestCard extends StatelessWidget {
       opacity: dimmed ? 0.65 : 1.0,
       child: Container(
         decoration: BoxDecoration(
-          color: context.colors.surface,
+          color: hasResult
+              ? Color.alphaBlend(color.withValues(alpha: 0.08), surface)
+              : surface,
           border: Border.all(color: color, width: 1),
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
@@ -67,8 +74,7 @@ class ToolRequestCard extends StatelessWidget {
             _buildHeader(context, color),
             const SizedBox(height: 10),
             _buildCodeBlock(context),
-            const SizedBox(height: 8),
-            _buildOutcome(color),
+            if (outcome != null) ...[const SizedBox(height: 8), outcome],
           ],
         ),
       ),
@@ -161,14 +167,17 @@ class ToolRequestCard extends StatelessWidget {
     );
   }
 
-  Widget _buildOutcome(Color color) {
+  Widget? _buildOutcome(BuildContext context, Color color) {
+    final l10n = AppLocalizations.of(context)!;
     final text = switch (tool.status) {
-      ToolEventStatus.pending || ToolEventStatus.allowed => '⏳ Running…',
-      ToolEventStatus.completed => '✓ Done',
-      ToolEventStatus.failed => '✗ ${tool.error ?? "Failed"}',
-      ToolEventStatus.denied => '✗ ${tool.error ?? "Denied"}',
-      ToolEventStatus.expired => '✗ Expired',
+      ToolEventStatus.pending ||
+      ToolEventStatus.allowed => '⏳ ${l10n.toolRunning}',
+      ToolEventStatus.completed => null,
+      ToolEventStatus.failed => '✗ ${tool.error ?? l10n.toolFailed}',
+      ToolEventStatus.denied => '✗ ${tool.error ?? l10n.toolDenied}',
+      ToolEventStatus.expired => '✗ ${l10n.toolExpired}',
     };
+    if (text == null) return null;
     return Text(
       text,
       style: TextStyle(fontFamily: kMonoFamily, fontSize: 12, color: color),

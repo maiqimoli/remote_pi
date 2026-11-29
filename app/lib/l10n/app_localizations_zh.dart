@@ -9,6 +9,27 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get providerRestrictionFailure => '内容受限';
+
+  @override
+  String get providerGenericFailure => '回复失败';
+
+  @override
+  String get providerFailureNoReason => '未记录具体原因。';
+
+  @override
+  String get chatOperationFailure => '聊天中发生错误。';
+
+  @override
+  String get draftLocalWriteFailed => '无法在本机保存这条消息，未发送。';
+
+  @override
+  String get composerSending => '正在发送…';
+
+  @override
+  String get composerUndoSend => '撤销';
+
+  @override
   String get languageLabel => '语言';
 
   @override
@@ -67,6 +88,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get steerHint => '接管当前回复…';
+
+  @override
+  String get stopResponse => '停止';
 
   @override
   String get addCaptionHint => '添加说明…';
@@ -132,6 +156,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sectionPairings => '配对';
 
   @override
+  String get sectionConversation => '会话';
+
+  @override
+  String get themeHint => '跟随系统或固定浅色/深色。';
+
+  @override
+  String get textSizeHint => '调整应用内文字大小。';
+
+  @override
+  String get languageHint => '跟随系统或固定界面语言。';
+
+  @override
   String get addNewPairing => '添加新配对';
 
   @override
@@ -192,6 +228,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hideToolCallsSubtitle => '仅显示你的消息和助手的回复。';
+
+  @override
+  String get chatDeviceLabel => '消息显示名称';
+
+  @override
+  String get chatDeviceLabelHint => '仅更改从此应用发送的消息上显示的名称。';
+
+  @override
+  String get chatDeviceLabelDefault => '设备名称（默认）';
+
+  @override
+  String get chatDeviceLabelReset => '使用设备名称';
+
+  @override
+  String get sendUndoLabel => '发送撤销时间';
+
+  @override
+  String get sendUndoHint => '发送后可撤销的时间窗口，0 表示立即发送且不可撤销。';
+
+  @override
+  String get sendUndoNone => '无撤销';
+
+  @override
+  String sendUndoSecondsValue(int n) {
+    return '$n 秒';
+  }
 
   @override
   String get nicknameLabel => '昵称';
@@ -443,6 +505,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionInfoTitle => '会话信息';
 
   @override
+  String get historyTruncatedTitle => '历史已截断';
+
+  @override
+  String get chatJumpToLatest => '回到最新';
+
+  @override
+  String get historyTruncatedBody => '仅加载最近的事件，更早的消息请在电脑端查看。';
+
+  @override
   String get infoName => '名称';
 
   @override
@@ -506,7 +577,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get qaStartNew => '开始';
 
   @override
+  String get modelsLastKnown => '上次已知的模型列表';
+
+  @override
   String get modelsLoadFailed => '模型加载失败';
+
+  @override
+  String get qaResendFailed => '重发失败消息';
 
   @override
   String get chooseModel => '选择模型';
@@ -551,6 +628,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get attachmentLoadFailed => '图片加载失败';
 
   @override
+  String get chatImageLabel => '图片';
+
+  @override
   String get pairErrRelayMismatch => '二维码指向的中继与当前配置不同——请在设置中修改，或在电脑端重新生成二维码。';
 
   @override
@@ -588,5 +668,66 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String quotaTrendSpanSeconds(String count) {
     return '$count秒';
+  }
+
+  @override
+  String get msgNotSent => '未发送';
+
+  @override
+  String get msgDeliveryUnconfirmed => '送达未确认，Pi 可能已收到。';
+
+  @override
+  String get msgCopyText => '复制文字';
+
+  @override
+  String get msgCopied => '已复制';
+
+  @override
+  String get msgDeviceAndroid => 'Android';
+
+  @override
+  String get msgDeviceIos => 'iPhone';
+
+  @override
+  String get msgDeviceGeneric => '手机';
+
+  @override
+  String get taskProgressTask => '后台任务';
+
+  @override
+  String get taskProgressQueued => '排队中';
+
+  @override
+  String get taskProgressRunning => '运行中';
+
+  @override
+  String get taskProgressComplete => '已完成';
+
+  @override
+  String get taskProgressFailed => '任务失败';
+
+  @override
+  String get taskProgressPaused => '已暂停';
+
+  @override
+  String get taskProgressStopped => '已停止';
+
+  @override
+  String get taskProgressRejected => '已拒绝';
+
+  @override
+  String get taskProgressUnknown => '状态未知';
+
+  @override
+  String get taskProgressDisconnected => '已断开连接';
+
+  @override
+  String taskProgressLastKnown(String status) {
+    return '最后已知状态：$status';
+  }
+
+  @override
+  String taskProgressStage(int number, String status) {
+    return '阶段 $number：$status';
   }
 }

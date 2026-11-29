@@ -1,5 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { performance } from "node:perf_hooks";
+import type { PeerInfo } from "./broker.js";
+import { isBoundedPeerInfo, MAX_NAME_LENGTH, MAX_PEERS_UPDATE_ENTRIES } from "./peer_limits.js";
 import type { QuotaWire } from "@remote-pi/protocol";
 import { ALLOW_ALL, loadPolicy, policyAuditPath } from "../policy/policy.js";
 import { appendPolicyAudit, redactBody } from "../policy/audit.js";
@@ -35,6 +38,10 @@ interface SendDetails {
   error?: string;
   target?: string;
   reason?: TransportErrorReason;
+  /** Original envelope id, for correlating an asynchronous reply via `re`. */
+  message_id?: string;
+  /** Monotonic time awaiting the broker ACK, not agent execution time. */
+  ack_elapsed_ms?: number;
 }
 
 /** Readout the extension hands to the `remote_quota` tool (plan/76).
@@ -123,13 +130,15 @@ export function registerAgentTools(
       "Send a message to another Pi agent in the current local session and " +
       "wait for the broker's delivery ACK. Delivery is reliable: a peer that " +
       "is mid-turn still receives the message (its harness enqueues it for " +
-      "the next turn), so you never need to retry. Returns one of: `received` " +
-      "(delivered; peer will process it in an upcoming turn), `denied` (peer " +
-      "refused), `timeout` (no ACK in 5s — peer offline / transport error), " +
+      "the next turn); do not retry merely because it is busy. `received` " +
+      "means delivered/enqueued, NOT processing or completion. `denied` means " +
+      "broker/Relay refused delivery. `timeout` means delivery unknown, not " +
+      "confirmed failed; investigate before resending. Unicast details add " +
+      "message_id (correlate replies via re) and ack_elapsed_ms (ACK wait only). " +
       "`sent` (broadcast/multicast — no ACK semantics). Use `re` to mark this " +
       "message as a reply to an incoming envelope's `id` (correlation only).",
     promptSnippet:
-      "agent_send({to, body, re?}): unicast → returns {status: received|denied|timeout} (delivery is reliable; no retry-on-busy). Broadcast/multicast → fire-and-forget ({status:'sent'}).",
+      "agent_send({to, body, re?}): unicast → {status:received|denied|timeout, message_id?, ack_elapsed_ms?}. Received means delivered/enqueued, not completed; timeout means unknown. Reply with re=message_id. No retry-on-busy. Broadcast/multicast → {status:'sent'}.",
     parameters: SendParams,
     execute: async (_toolCallId, params) => {
       const peer = getSessionPeer();
@@ -233,13 +242,16 @@ export function registerAgentTools(
         }
       }
 
-      // Unicast: wait for broker ACK.
+      // Unicast: measure only the ACK wait, excluding policy/approval work.
+      const ackStarted = performance.now();
       try {
         const ack = await peer.sendWithAck(to, body, re ?? null, ACK_TIMEOUT_MS);
         const ok = ack.status === "received";
         const details: SendDetails = {
           status: ack.status,
           ok,
+          message_id: ack.id,
+          ack_elapsed_ms: Math.max(0, performance.now() - ackStarted),
           ...(ack.target !== undefined ? { target: ack.target } : {}),
           ...(ack.error !== undefined ? { error: ack.error } : {}),
           ...(ack.reason !== undefined ? { reason: ack.reason } : {}),
@@ -257,9 +269,13 @@ export function registerAgentTools(
     },
   });
 
-  const ListPeersParams = Type.Object({});
+  const ListPeersParams = Type.Object({
+    detailed: Type.Optional(Type.Boolean({
+      description: "Include existing structured address, cwd, name and optional pc metadata. No role/activity inference.",
+    })),
+  });
 
-  pi.registerTool<typeof ListPeersParams, { peers: string[] }>({
+  pi.registerTool<typeof ListPeersParams, { peers: string[]; peers_detailed?: PeerInfo[] }>({
     name: "list_peers",
     label: "List Peers",
     description:
@@ -267,13 +283,14 @@ export function registerAgentTools(
       "form `<cwd>@<name>` (cross-PC peers prefixed `<pc>:`). An address is an " +
       "opaque routing key — pass it to `agent_send`/`agent_request` VERBATIM, " +
       "never build one by hand. Use BEFORE sending whenever you're unsure who's " +
-      "available, or after a `peer_joined` / `peer_left` notification to refresh " +
-      "your mental model. Resolves in milliseconds — a metadata query to the " +
-      "broker, not a turn of another agent.",
+      "available. Presence is a passive query, not an agent notification or " +
+      "activity indicator. Optional detailed:true adds existing address/cwd/name/pc " +
+      "metadata when supported by the broker; it does not infer roles or working. " +
+      "This queries broker metadata, not a turn of another agent.",
     promptSnippet:
-      "list_peers(): returns {peers: string[]} of addresses `<cwd>@<name>` (`<pc>:` prefix cross-PC). Echo an address verbatim to agent_send; never compose one. Cheap; call freely.",
+      "list_peers({detailed?:true}): returns {peers:string[], peers_detailed?:{address,cwd,name,pc?}[]}. Default is string addresses only. Echo opaque addresses verbatim; never compose or parse identity/roles from them. Presence is passive.",
     parameters: ListPeersParams,
-    execute: async (_toolCallId) => {
+    execute: async (_toolCallId, params) => {
       const peer = getSessionPeer();
       if (!peer) {
         return {
@@ -290,7 +307,7 @@ export function registerAgentTools(
           { type: "list_peers" },
           LIST_PEERS_TIMEOUT_MS,
         );
-        const body = reply.body as { peers?: unknown } | null;
+        const body = reply.body as { peers?: unknown; peers_detailed?: unknown } | null;
         const peers = Array.isArray(body?.peers)
           ? (body!.peers as unknown[]).filter((p): p is string => typeof p === "string")
           : [];
@@ -299,10 +316,23 @@ export function registerAgentTools(
         // (plan/38), so filter by address.
         const selfAddress = peer.address();
         const filtered = peers.filter((p) => p !== selfAddress);
-        const text = filtered.length === 0 ? "(no peers)" : filtered.join("\n");
+        // The address stays opaque. Legacy brokers omit structured metadata:
+        // fall back to string inventory rather than inventing identities.
+        const infos = params.detailed === true && Array.isArray(body?.peers_detailed)
+          && body.peers_detailed.length <= MAX_PEERS_UPDATE_ENTRIES
+          ? body.peers_detailed.filter((value): value is PeerInfo =>
+            isBoundedPeerInfo(value) && value.address.length > 0 && value.name.length > 0 &&
+            !/[\0\r\n]/.test(value.address + value.cwd + value.name) &&
+            (value.pc === undefined || (typeof value.pc === "string" && value.pc.length > 0 &&
+              value.pc.length <= MAX_NAME_LENGTH && !/[\0\r\n]/.test(value.pc))))
+            .filter((info) => info.address !== selfAddress)
+            .map(({ address, cwd, name, pc }) => ({ address, cwd, name, ...(pc !== undefined ? { pc } : {}) }))
+          : undefined;
+        const text = infos !== undefined && infos.length > 0 ? JSON.stringify(infos, null, 2)
+          : filtered.length === 0 ? "(no peers)" : filtered.join("\n");
         return {
           content: [{ type: "text", text }],
-          details: { peers: filtered },
+          details: { peers: filtered, ...(infos !== undefined ? { peers_detailed: infos } : {}) },
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -518,7 +548,8 @@ function _formatAck(to: string, ack: AckResult, re: string | null | undefined): 
 
   switch (ack.status) {
     case "received":
-      return `Delivered to "${to}"${reSuffix} — peer will process it in an upcoming turn.`;
+      return `Delivered/enqueued to "${to}"${reSuffix} — not a processing or completion confirmation. ` +
+        `Any response arrives separately with re=${ack.id}.`;
     case "busy":
       // plan/34 removed busy-drop: the current broker never returns `busy`. If
       // we still see it, an OUT-OF-DATE broker leader dropped the message — so
@@ -536,12 +567,14 @@ function _formatAck(to: string, ack: AckResult, re: string | null | undefined): 
         return `Relay rejected the envelope for "${to}"${reSuffix}${errorSuffix}. ` +
           `Do not blindly retry; correct the envelope first.`;
       }
-      return `"${to}" denied the message${reSuffix}. Do not retry; report to user.`;
+      return `Delivery to "${to}" was denied by the broker${reSuffix} (for example, a known-absent local peer). ` +
+        `Check the peer inventory; no processing or completion is confirmed.`;
     case "timeout":
       if (ack.reason === "offline") {
         return `Immediate Relay offline transport error for "${to}"${reSuffix}${errorSuffix}; ` +
           `reported as timeout without waiting for the ACK deadline.`;
       }
-      return `No ACK from "${to}" within ${ACK_TIMEOUT_MS}ms${reSuffix} — transport error. Investigate or retry later.`;
+      return `No ACK from "${to}" within ${ACK_TIMEOUT_MS}ms${reSuffix} — delivery unknown, not confirmed failed or completed. ` +
+        `Investigate before retrying; an accepted message may still arrive.`;
   }
 }

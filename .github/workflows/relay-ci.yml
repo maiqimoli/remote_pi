@@ -9,16 +9,18 @@ name: relay-ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, clawedu]
     paths:
       - "relay/**"
       - "pi-extension/packages/protocol/schema/**"
       - ".github/workflows/relay-ci.yml"
+      - ".orchestration/contracts/fixtures/**"
   pull_request:
     paths:
       - "relay/**"
       - "pi-extension/packages/protocol/schema/**"
       - ".github/workflows/relay-ci.yml"
+      - ".orchestration/contracts/fixtures/**"
   workflow_dispatch:
 
 defaults:

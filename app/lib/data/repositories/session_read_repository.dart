@@ -1,7 +1,7 @@
 // Plan/31 — read-only projection of the active session's rows + runtime.
 // NO channel dependency: it only reads the DB and watches it. Projection is
-// INCREMENTAL — it mutates an in-memory map per BoxEvent rather than re-reading
-// the whole box (Risk 1 / #defaults).
+// INCREMENTAL — it reads only affected keys rather than re-reading the
+// whole box (Risk 1 / #defaults). Snapshot replay publishes once at the end.
 
 import 'dart:async';
 
@@ -9,6 +9,7 @@ import 'package:app/data/local/boxes.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/runtime_record.dart';
 import 'package:app/domain/contracts/repository.dart';
+import 'package:hive/hive.dart' show Box, BoxEvent;
 
 class SessionReadRepository extends Repository {
   SessionReadRepository(this._boxes);
@@ -16,33 +17,85 @@ class SessionReadRepository extends Repository {
   final LocalBoxes _boxes;
 
   /// Reactive ordered message list for `(epk, roomId)`. Emits the current
-  /// snapshot on listen, then an updated list per row change.
+  /// snapshot on listen, then updates for live changes and completed snapshot
+  /// replays. Opening errors end the stream; cancel does not wait for I/O.
   Stream<List<MessageRecord>> watchMessages(String epk, String roomId) {
-    final byKey = <int, MessageRecord>{};
-    StreamSubscription? sub;
+    final byKey = <int, (Object, MessageRecord)>{};
+    StreamSubscription<BoxEvent>? sub;
+    StreamSubscription<MessageBoxReplay>? replays;
+    StreamController<Object>? input;
+    StreamSubscription<Object?>? projection;
+    var cancelled = false;
     late final StreamController<List<MessageRecord>> controller;
     controller = StreamController<List<MessageRecord>>(
       onListen: () async {
-        final box = await _boxes.msgsBox(epk, roomId);
-        for (final k in box.keys) {
-          byKey[(k as num).toInt()] = MessageRecord.fromJson(
-            _coerce(box.get(k)),
-          );
-        }
-        if (!controller.isClosed) controller.add(_sorted(byKey));
-        sub = box.watch().listen((event) {
-          final key = (event.key as num).toInt();
-          if (event.deleted) {
-            byKey.remove(key);
-          } else {
-            // Incremental: read ONLY the changed key, not the whole box.
-            byKey[key] = MessageRecord.fromJson(_coerce(box.get(key)));
+        final box = await Future<Box<dynamic>?>.sync(
+          () => _boxes.msgsBox(epk, roomId),
+        ).onError((Object error, StackTrace stack) {
+          if (!cancelled) {
+            controller.addError(error, stack);
+            unawaited(controller.close());
           }
-          if (!controller.isClosed) controller.add(_sorted(byKey));
+          return null;
         });
+        // The open may finish after this chat was disposed. Do not even read
+        // a snapshot or create a Hive subscription for a canceled consumer.
+        if (cancelled || box == null) return;
+        bool refresh(int key, {bool deleted = false, bool force = false}) {
+          final Object? raw = deleted ? null : box.get(key);
+          if (raw == null) return byKey.remove(key) != null;
+          if (!force && identical(byKey[key]?.$1, raw)) return false;
+          byKey[key] = (raw, MessageRecord.fromJson(_coerce(raw)));
+          return true;
+        }
+
+        void publish() => controller.add(_sorted(byKey));
+        for (final k in box.keys) {
+          refresh((k as num).toInt());
+        }
+        publish();
+        final boxName = LocalBoxes.msgsBoxName(epk, roomId).toLowerCase();
+        final changes = input = StreamController<Object>(sync: true);
+        projection = changes.stream
+            .asyncMap<Object?>((event) {
+              return event is BoxEvent
+                  ? MessageBoxReplay.ordinaryEvent(boxName, event)
+                  : event;
+            })
+            .listen((event) {
+              if (cancelled) return;
+              switch (event) {
+                case BoxEvent(:final key, :final deleted):
+                  // Ordinary writes (even in this room during replay) keep their
+                  // incremental read and publication. No replay key scan here.
+                  refresh((key as num).toInt(), deleted: deleted, force: true);
+                  publish();
+                case MessageBoxReplay(:final keys):
+                  // Read each touched key from committed storage once; a failed
+                  // write may have rolled back and not changed the projection.
+                  var changed = false;
+                  for (final key in keys) {
+                    if (refresh(key)) changed = true;
+                  }
+                  if (changed) publish();
+              }
+            });
+        sub = box.watch().listen(changes.add);
+        replays = MessageBoxReplay.completions(epk, roomId).listen(changes.add);
       },
       onCancel: () async {
-        await sub?.cancel();
+        cancelled = true;
+        final attached = sub;
+        sub = null;
+        try {
+          await Future.wait<void>([
+            if (attached != null) attached.cancel(),
+            if (replays != null) replays!.cancel(),
+            if (projection != null) projection!.cancel(),
+          ]);
+        } finally {
+          if (input case final changes?) unawaited(changes.close());
+        }
       },
     );
     return controller.stream;
@@ -75,9 +128,9 @@ class SessionReadRepository extends Repository {
     return controller.stream;
   }
 
-  static List<MessageRecord> _sorted(Map<int, MessageRecord> byKey) {
+  static List<MessageRecord> _sorted(Map<int, (Object, MessageRecord)> byKey) {
     final keys = byKey.keys.toList()..sort();
-    return [for (final k in keys) byKey[k]!];
+    return [for (final k in keys) byKey[k]!.$2];
   }
 
   static Map<String, dynamic> _coerce(dynamic raw) {

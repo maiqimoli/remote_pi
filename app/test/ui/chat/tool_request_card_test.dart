@@ -5,9 +5,17 @@ import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _wrap(Widget child) => MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,home: Scaffold(body: child));
+Widget _wrap(
+  Widget child, {
+  bool dark = true,
+  Locale locale = const Locale('en'),
+}) => MaterialApp(
+  theme: dark ? buildDarkTheme() : buildLightTheme(),
+  locale: locale,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: Scaffold(body: child),
+);
 
 const _bashTool = ToolEvent(
   id: 'tc1',
@@ -77,18 +85,39 @@ void main() {
       expect(find.textContaining('60s'), findsNothing);
     });
 
-    testWidgets('completed state shows DONE', (tester) async {
-      const done = ToolEvent(
-        id: 'tc1',
-        toolCallId: 'tc1',
-        tool: 'Bash',
-        args: {'command': 'ls'},
-        status: ToolEventStatus.completed,
-      );
-      await tester.pumpWidget(_wrap(const ToolRequestCard(tool: done)));
-      expect(find.text('DONE'), findsOneWidget);
-      expect(find.textContaining('Done'), findsAny);
-    });
+    for (final (locale, label) in [
+      (const Locale('en'), 'DONE'),
+      (const Locale('zh'), '完成'),
+    ]) {
+      testWidgets('completed has only the header (${locale.languageCode})', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _wrap(
+            ToolRequestCard(
+              tool: _bashTool.copyWith(status: ToolEventStatus.completed),
+            ),
+            locale: locale,
+          ),
+        );
+        expect(find.text(label), findsOneWidget);
+        expect(find.text('✓ $label'), findsNothing);
+        expect(find.text('ls -la'), findsOneWidget);
+
+        final card = tester.getRect(find.byType(ToolRequestCard));
+        final code = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).color ==
+                    AppColors.dark.codeBg,
+          ),
+        );
+        // Only the frame's uniform padding should remain below the code.
+        expect(card.bottom - code.bottom, closeTo(code.left - card.left, 0.01));
+      });
+    }
 
     testWidgets('denied state shows DENIED label', (tester) async {
       const denied = ToolEvent(
@@ -118,45 +147,81 @@ void main() {
       expect(find.text('Allow'), findsNothing);
     });
 
-    // Plan/32 — the card is colored by status: running blue, done green,
-    // failed red. We assert the outcome line's color (the same _statusColor
-    // drives the border / icon / tool name).
-    Color? outcomeColor(WidgetTester tester, String text) =>
+    // Plan/32 — the status color drives the header, frame and any outcome.
+    Color? labelColor(WidgetTester tester, String text) =>
         tester.widget<Text>(find.text(text)).style?.color;
 
-    testWidgets('completed → green "✓ Done"', (tester) async {
-      const done = ToolEvent(
-        id: 'tc1',
-        toolCallId: 'tc1',
-        tool: 'Bash',
-        args: {'command': 'ls'},
-        status: ToolEventStatus.completed,
+    for (final dark in [false, true]) {
+      testWidgets(
+        'tool results keep explicit outcomes and themed frames (${dark ? 'dark' : 'light'})',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(375, 720));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final colors = dark ? AppColors.dark : AppColors.light;
+          for (final (status, color, label, outcome) in [
+            (ToolEventStatus.completed, colors.success, 'DONE', null),
+            (
+              ToolEventStatus.failed,
+              colors.error,
+              'FAILED',
+              '✗ command failed: exit 1',
+            ),
+            (ToolEventStatus.denied, colors.muted, 'DENIED', '✗ user denied'),
+          ]) {
+            await tester.pumpWidget(
+              _wrap(
+                ToolRequestCard(
+                  tool: _bashTool.copyWith(
+                    status: status,
+                    error: switch (status) {
+                      ToolEventStatus.failed => 'command failed: exit 1',
+                      ToolEventStatus.denied => 'user denied',
+                      _ => null,
+                    },
+                  ),
+                ),
+                dark: dark,
+              ),
+            );
+            expect(find.text(label), findsOneWidget);
+            expect(labelColor(tester, label), color);
+            if (outcome != null) expect(labelColor(tester, outcome), color);
+            final framed = find.descendant(
+              of: find.byType(ToolRequestCard),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is DecoratedBox &&
+                    widget.decoration is BoxDecoration &&
+                    (widget.decoration as BoxDecoration).border ==
+                        Border.all(color: color),
+              ),
+            );
+            expect(framed, findsOneWidget);
+            final fill =
+                (tester.widget<DecoratedBox>(framed).decoration
+                        as BoxDecoration)
+                    .color;
+            expect(
+              fill,
+              status == ToolEventStatus.denied
+                  ? colors.surface
+                  : Color.alphaBlend(
+                      color.withValues(alpha: 0.08),
+                      colors.surface,
+                    ),
+            );
+            expect(find.text('✓ DONE'), findsNothing);
+            expect(tester.takeException(), isNull);
+          }
+        },
       );
-      await tester.pumpWidget(_wrap(const ToolRequestCard(tool: done)));
-      expect(outcomeColor(tester, '✓ Done'), AppColors.dark.success);
-    });
+    }
 
-    testWidgets('failed → red "✗ {error}" + FAILED label', (tester) async {
-      const failed = ToolEvent(
-        id: 'tc1',
-        toolCallId: 'tc1',
-        tool: 'Bash',
-        args: {'command': 'exit 1'},
-        status: ToolEventStatus.failed,
-        error: 'command failed: exit 1',
-      );
-      await tester.pumpWidget(_wrap(const ToolRequestCard(tool: failed)));
-      expect(find.text('FAILED'), findsOneWidget);
-      expect(
-        outcomeColor(tester, '✗ command failed: exit 1'),
-        AppColors.dark.error,
-      );
-    });
-
-    testWidgets('running → blue "⏳ Running…"', (tester) async {
-      // pending defaults
+    testWidgets('pending still has the distinct running marker', (
+      tester,
+    ) async {
       await tester.pumpWidget(_wrap(const ToolRequestCard(tool: _bashTool)));
-      expect(outcomeColor(tester, '⏳ Running…'), AppColors.dark.accent);
+      expect(labelColor(tester, '⏳ RUNNING'), AppColors.dark.accent);
     });
   });
 }

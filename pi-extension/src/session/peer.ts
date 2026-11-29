@@ -10,7 +10,7 @@ import {
   serialize,
   EnvelopeError,
 } from "./envelope.js";
-import { joinOrLead, type ElectionResult } from "./leader_election.js";
+import { joinOrLead, tryConnect, type ElectionResult } from "./leader_election.js";
 import { Broker } from "./broker.js";
 
 /**
@@ -48,6 +48,14 @@ export interface SessionPeerOptions {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const ACK_TIMEOUT_MS = 5_000;
 const FAILOVER_RETRY_MS = 100;
+const FAILOVER_MAX_MS = 2_000;
+const FAILOVER_JITTER_MS = 20;
+// plan/89: refuse new frames once the socket's userland buffer exceeds this cap.
+const OUTBOUND_BUFFER_CAP_BYTES = 4 * 1024 * 1024;
+// plan/89: bounded wait for `drain` after write() signals pressure.
+const OUTBOUND_DRAIN_TIMEOUT_MS = 10_000;
+// Admission is socket-scoped: do not queue or join an existing drain wait.
+const drainingSockets = new WeakSet<Socket>();
 
 export type AckStatus = "received" | "busy" | "denied" | "timeout";
 
@@ -59,6 +67,14 @@ export interface AckResult {
   target?: string;
   error?: `transport_error: ${TransportErrorReason}`;
   reason?: TransportErrorReason;
+}
+
+/** Outbound buffer over the cap, or no drain within the stall timeout. */
+export class MeshBackpressureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MeshBackpressureError";
+  }
 }
 
 export class MeshTransportError extends Error {
@@ -147,6 +163,14 @@ export class SessionPeer {
   private readonly handlers = new Set<MessageHandler>();
   private readonly reconnectHandlers = new Set<ReconnectHandler>();
   private leftFlag = false;
+  private joinController: AbortController | null = null;
+  private joinPromise: Promise<string> | null = null;
+  private recovery: AbortController | null = null;
+  // Boot-time claim only (plan/85): takeoverExisting may evict an incumbent on
+  // the FIRST successful register of this process. Same-process re-registers —
+  // failover recovery after eviction, broker restart — must NOT re-take the
+  // name, or live takeover-capable peers evict each other forever.
+  private hasEverRegistered = false;
 
   constructor(opts: SessionPeerOptions) {
     this.opts = opts;
@@ -205,10 +229,10 @@ export class SessionPeer {
 
   /**
    * Unicast send + await broker ACK. Returns the ACK status:
-   *   - `received` — peer was idle, envelope delivered, will be processed soon
-   *   - `busy`     — peer mid-turn, envelope dropped; sender is owner of retry
+   *   - `received` — delivered/enqueued, including mid-turn; not completion
+   *   - `busy`     — legacy broker compatibility only; current broker never drops busy work
    *   - `denied`   — broker/Relay refused delivery (including authorization or envelope failure)
-   *   - `timeout`  — no ACK within `timeoutMs`, or trusted Relay says offline
+   *   - `timeout`  — delivery unknown: no ACK within `timeoutMs`, or trusted Relay says offline
    *
    * Only meaningful for unicast non-broadcast addresses. The peer's body-level
    * reply (if any) is asynchronous and arrives as a normal inbound envelope
@@ -303,8 +327,31 @@ export class SessionPeer {
 
   // ── join / failover loop ──────────────────────────────────────────────────
 
-  private async _joinOrLead(): Promise<string> {
-    const result: ElectionResult = await joinOrLead(this.opts.sockPath);
+  private _joinOrLead(): Promise<string> {
+    if (this.leftFlag) return Promise.reject(new Error("peer leaving"));
+    if (this.joinPromise) return this.joinPromise;
+    const controller = new AbortController();
+    this.joinController = controller;
+    const joining = this._connect(controller.signal).catch(async (err: unknown) => {
+      await this._closeConn();
+      throw err;
+    }).finally(() => {
+      if (this.joinController === controller) {
+        this.joinController = null;
+        this.joinPromise = null;
+      }
+    });
+    this.joinPromise = joining;
+    return joining;
+  }
+
+  private async _connect(signal: AbortSignal): Promise<string> {
+    const result: ElectionResult = await joinOrLead(this.opts.sockPath, signal);
+    if (signal.aborted) {
+      if (result.role === "follower") result.socket.destroy();
+      else await new Promise<void>((resolve) => result.server.close(() => resolve()));
+      signal.throwIfAborted();
+    }
     if (result.role === "leader") {
       this.role = "leader";
       this.broker = new Broker({
@@ -315,40 +362,52 @@ export class SessionPeer {
       // can address it. We create a self-loopback socket via the broker's
       // internal API: easiest is to open a real client connection back to
       // our own server.
-      return this._registerAsClient();
+      return this._registerAsClient(signal);
     } else {
       this.role = "follower";
       this._wireSocket(result.socket);
-      return this._registerOver(result.socket);
+      return this._registerOver(result.socket, signal);
     }
   }
 
-  private async _registerAsClient(): Promise<string> {
-    const { createConnection } = await import("node:net");
-    const sock = createConnection(this.opts.sockPath);
-    await new Promise<void>((resolve, reject) => {
-      sock.once("connect", () => resolve());
-      sock.once("error", reject);
-    });
+  private async _registerAsClient(signal: AbortSignal): Promise<string> {
+    const sock = await tryConnect(this.opts.sockPath, signal);
+    if (!sock) throw new Error("broker loopback connection failed");
+    if (signal.aborted) { sock.destroy(); signal.throwIfAborted(); }
     this._wireSocket(sock);
-    return this._registerOver(sock);
+    return this._registerOver(sock, signal);
   }
 
   private _wireSocket(sock: Socket): void {
+    // A replacement outside the active recovery join supersedes its backoff.
+    if (this.socket !== sock && this.recovery && !this.joinPromise) {
+      this.recovery.abort();
+      this.recovery = null;
+    }
     this.socket = sock;
     this.buf = "";
     sock.setEncoding("utf8");
-    sock.on("data", (chunk: string) => this._onData(chunk));
+    sock.on("data", (chunk: string) => {
+      if (this.socket === sock) this._onData(chunk);
+    });
     sock.on("close", () => this._onSocketClose(sock));
     sock.on("error", () => { /* close will follow */ });
   }
 
-  private _registerOver(sock: Socket): Promise<string> {
+  private _registerOver(sock: Socket, signal: AbortSignal): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       // The first inbound line MUST be the register_ack. Buffer-aware.
-      const wait = setTimeout(() => reject(new Error("register_ack timeout")), 5_000);
-      const onceListener = (raw: unknown) => {
+      const cleanup = () => {
         clearTimeout(wait);
+        sock.removeListener("close", onClose);
+        signal.removeEventListener("abort", onAbort);
+        if (this._preAckListener === onceListener) this._preAckListener = null;
+      };
+      const fail = (err: Error) => { cleanup(); sock.destroy(); reject(err); };
+      const onClose = () => fail(new Error("socket closed before register_ack"));
+      const onAbort = () => fail(new Error("registration cancelled"));
+      const wait = setTimeout(() => fail(new Error("register_ack timeout")), 5_000);
+      const onceListener = (raw: unknown) => {
         // plan/38: a new broker returns `address_assigned` (canonical key) +
         // `name_assigned` (clean leaf). Read both with cross-fallback so we work
         // against either a new broker OR a legacy one (only `name_assigned`,
@@ -359,13 +418,17 @@ export class SessionPeer {
         if (ack && ack.type === "register_ack" && typeof name === "string" && typeof address === "string") {
           this.assignedName = name;
           this.assignedAddress = address;
-          this._preAckListener = null;
+          this.hasEverRegistered = true;
+          cleanup();
           resolve(name);
         } else {
-          reject(new Error(`expected register_ack, got: ${JSON.stringify(raw)}`));
+          fail(new Error("expected register_ack"));
         }
       };
       this._preAckListener = onceListener;
+      sock.once("close", onClose);
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted || sock.destroyed) { onAbort(); return; }
       const req = JSON.stringify({
         type: "register",
         name: this.opts.name,
@@ -373,13 +436,12 @@ export class SessionPeer {
         // payload for callers that don't supply it (broker treats absent cwd
         // as "no take-over", i.e. the old #N behavior).
         ...(this.opts.cwd !== undefined ? { cwd: this.opts.cwd } : {}),
-        ...(this.opts.takeoverExisting === true ? { takeover: true } : {}),
+        ...(this.opts.takeoverExisting === true && !this.hasEverRegistered ? { takeover: true } : {}),
       }) + "\n";
       try {
         sock.write(req);
       } catch (e) {
-        clearTimeout(wait);
-        reject(e as Error);
+        fail(e as Error);
       }
     });
   }
@@ -502,10 +564,42 @@ export class SessionPeer {
   }
 
   private async _writeEnvelope(env: Envelope): Promise<void> {
-    if (!this.socket || this.socket.destroyed) {
+    const sock = this.socket;
+    if (!sock || sock.destroyed) {
       throw new Error("session peer not connected");
     }
-    this.socket.write(serialize(env));
+    if (drainingSockets.has(sock)) {
+      throw new MeshBackpressureError("outbound socket backpressure: already waiting for drain");
+    }
+    if (sock.writableLength > OUTBOUND_BUFFER_CAP_BYTES) {
+      throw new MeshBackpressureError(
+        `outbound socket backpressure: ${sock.writableLength} bytes buffered exceeds the ${OUTBOUND_BUFFER_CAP_BYTES} byte cap`,
+      );
+    }
+    if (!sock.write(serialize(env))) {
+      drainingSockets.add(sock);
+      // Socket signaled pressure: bounded drain wait so a stalled reader can
+      // never wedge the sender (plan/89). error/close reject immediately.
+      await new Promise<void>((resolve, reject) => {
+        const settle = (err?: Error) => {
+          sock.off("drain", onDrain);
+          sock.off("error", onFail);
+          sock.off("close", onFail);
+          clearTimeout(timer);
+          drainingSockets.delete(sock);
+          err ? reject(err) : resolve();
+        };
+        const onDrain = () => settle();
+        const onFail = () => settle(new MeshBackpressureError("outbound socket backpressure: closed during drain"));
+        const timer = setTimeout(
+          () => settle(new MeshBackpressureError(`outbound socket backpressure: no drain within ${OUTBOUND_DRAIN_TIMEOUT_MS}ms`)),
+          OUTBOUND_DRAIN_TIMEOUT_MS,
+        );
+        sock.once("drain", onDrain);
+        sock.once("error", onFail);
+        sock.once("close", onFail);
+      });
+    }
   }
 
   private async _onSocketClose(closedSock: Socket): Promise<void> {
@@ -519,21 +613,45 @@ export class SessionPeer {
     // `!== closedSock`, so we skip. Genuine leader death: `this.socket` is still
     // the (now-closed) follower socket → identity matches → we re-elect.
     if (this.socket !== closedSock) return;
-    // Attempt to re-elect once. New leader will bind sockPath; we either
-    // become leader ourselves or rejoin as follower.
-    await delay(FAILOVER_RETRY_MS);
-    if (this.leftFlag || this.socket !== closedSock) return;
+    // Handshake failure belongs to the active join, not a second recovery.
+    if (this.recovery || this.joinPromise) return;
+    const controller = new AbortController();
+    this.recovery = controller;
+    let backoff = FAILOVER_RETRY_MS;
+    let failures = 0;
     try {
-      await this._joinOrLead();
-      // The new broker's peers map starts fresh — consumers must re-query
-      // any cached state (peer count, etc.) that depended on the old broker.
-      for (const h of this.reconnectHandlers) {
-        try { h(); } catch { /* handler errors don't break peer */ }
+      while (!this.leftFlag && this.recovery === controller) {
+        await delay(Math.min(FAILOVER_MAX_MS, backoff + Math.random() * FAILOVER_JITTER_MS),
+          undefined, { signal: controller.signal });
+        if (controller.signal.aborted || this.recovery !== controller) return;
+        // A replacement connection owns the lifecycle now.
+        if (this.socket && this.socket !== closedSock && !this.socket.destroyed) return;
+        try {
+          await this._joinOrLead();
+          if (controller.signal.aborted || this.recovery !== controller) return;
+          for (const h of this.reconnectHandlers) {
+            try { h(); } catch { /* handler errors don't break peer */ }
+          }
+          return;
+        } catch {
+          if (controller.signal.aborted) return;
+          failures++;
+          // Log exponentially less often during extended outages, never payloads.
+          if (Number.isInteger(Math.log2(failures))) {
+            console.warn(`[remote-pi] mesh recovery retry (${failures} failed attempts)`);
+          }
+          backoff = Math.min(FAILOVER_MAX_MS, backoff * 2);
+        }
       }
-    } catch { /* election failed; peer stuck in disconnected state */ }
+    } catch { /* cancellable backoff */ }
+    finally { if (this.recovery === controller) this.recovery = null; }
   }
 
   private async _teardownConn(): Promise<void> {
+    this.recovery?.abort();
+    this.recovery = null;
+    this.joinController?.abort();
+    if (this.joinPromise) await this.joinPromise.catch(() => {});
     for (const [id, slot] of this.pending) {
       clearTimeout(slot.timer);
       this.pending.delete(id);
@@ -545,13 +663,17 @@ export class SessionPeer {
       slot.resolve({ status: "timeout", id });
     }
 
-    if (this.socket) {
-      try { this.socket.destroy(); } catch { /* ignored */ }
-      this.socket = null;
-    }
-    if (this.broker) {
-      try { await this.broker.close(); } catch { /* ignored */ }
-      this.broker = null;
+    await this._closeConn();
+  }
+
+  private async _closeConn(): Promise<void> {
+    const sock = this.socket;
+    const broker = this.broker;
+    this.socket = null;
+    this.broker = null;
+    sock?.destroy();
+    if (broker) {
+      try { await broker.close(); } catch { /* ignored */ }
     }
   }
 }

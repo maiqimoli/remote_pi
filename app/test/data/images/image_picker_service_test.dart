@@ -7,7 +7,8 @@ import 'package:app/data/images/image_picker_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeBackend implements ImagePickerBackend {
-  String? path = '/tmp/pic.jpg'; // null → user cancelled
+  String? path = '/tmp/picker-cache.jpg'; // null → user cancelled
+  String? name = r'C:\private\camera roll/Sunset Original.PNG';
   bool denied = false;
 
   /// Bytes returned per compress pass, in order. The last value repeats.
@@ -16,10 +17,11 @@ class _FakeBackend implements ImagePickerBackend {
   ImageSourceKind? pickedSource;
 
   @override
-  Future<String?> pick(ImageSourceKind source) async {
+  Future<({String path, String? name})?> pick(ImageSourceKind source) async {
     pickedSource = source;
     if (denied) throw const ImagePermissionDeniedException();
-    return path;
+    final pickedPath = path;
+    return pickedPath == null ? null : (path: pickedPath, name: name);
   }
 
   @override
@@ -44,11 +46,36 @@ void main() {
     expect(result, isNotNull);
     expect(result!.mime, 'image/jpeg');
     expect(result.bytes.length, 180 * 1024);
+    expect(result.filename, 'Sunset Original.PNG');
     expect(backend.pickedSource, ImageSourceKind.gallery);
     expect(backend.calls, hasLength(1));
     expect(backend.calls.first.side, 1568);
     expect(backend.calls.first.quality, 80);
   });
+
+  test(
+    'gallery does not infer a name from the compression source path',
+    () async {
+      final backend = _FakeBackend();
+      final service = ImagePickerService(backend);
+      for (final name in [
+        null,
+        '',
+        '..',
+        '/tmp/',
+        'image_picker.jpg',
+        'image_picker_ABC-123.png',
+        'line\nbreak.png',
+      ]) {
+        backend.name = name;
+        expect(
+          (await service.pickFromGallery())?.filename,
+          isNull,
+          reason: '$name',
+        );
+      }
+    },
+  );
 
   test('oversized result re-compresses with smaller side + quality', () async {
     final backend = _FakeBackend()
@@ -58,6 +85,7 @@ void main() {
 
     final result = await svc.pickFromCamera();
     expect(result!.bytes.length, 300 * 1024);
+    expect(result.filename, isNull);
     expect(backend.calls.length, 3);
     // Side + quality shrink monotonically across passes.
     expect(backend.calls[1].side, lessThan(backend.calls[0].side));

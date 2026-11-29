@@ -1,4 +1,5 @@
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/transport/relay_config.dart' show defaultRelayLabel;
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
@@ -9,13 +10,14 @@ import 'package:app/ui/chat/attachment/states/attachment_state.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/states/chat_state.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
-import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/widgets/attach_sheet.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
 import 'package:app/ui/chat/widgets/message_bubble.dart';
 import 'package:app/ui/chat/widgets/streaming_bubble.dart';
+import 'package:app/ui/chat/widgets/task_progress_panel.dart';
 import 'package:app/ui/chat/widgets/tool_request_card.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
+import 'package:app/ui/settings/settings_sheet.dart' show showRelaySwitchSheet;
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -31,11 +33,7 @@ class ChatPage extends StatelessWidget {
   /// arrives.
   final String? initialTitle;
 
-  /// Plan/32g — the paired-device (Mac) label Home already knows, passed via
-  /// `extra` / [SessionSelection]. Drives the AppBar's line 2 immediately so
-  /// it never flickers empty/room-title while the PeerRecord loads async.
-  /// When the PeerRecord arrives it resolves to the same string, so there's no
-  /// visible change.
+  /// Paired-device hint for the header tooltip before the PeerRecord loads.
   final String? initialDevice;
 
   /// Plan/32g — the live state of the tile Home tapped (its green dot). Seeds
@@ -62,22 +60,38 @@ class ChatPage extends StatelessWidget {
     final vm = context.watch<ChatViewModel>();
     final state = vm.state;
 
-    final scaffold = Scaffold(
-      backgroundColor: context.colors.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(context, state),
-            // Pairing revocation is the only banner kept — it's a hard
-            // failure (can't proceed without re-pairing), red, with an
-            // explicit action. Plain offline / Pi-gone / presence-off
-            // banners were removed: the AppBar status line already
-            // surfaces those, and stacking duplicates noise the surface.
-            if (state is ChatReady && state.pairingRevoked)
-              _RevokedBanner(onRePair: () => context.go('/pair')),
-            Expanded(child: _buildBody(context, state, vm)),
-            _buildInput(context, state, vm),
-          ],
+    // A local write warning must not follow the user into another chat.
+    final scaffold = ScaffoldMessenger(
+      key: ValueKey(vm),
+      child: Scaffold(
+        backgroundColor: context.colors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(context, state),
+              // Pairing revocation is the only banner kept — it's a hard
+              // failure (can't proceed without re-pairing), red, with an
+              // explicit action. Plain offline / Pi-gone / presence-off
+              // banners were removed: the AppBar status line already
+              // surfaces those, and stacking duplicates noise the surface.
+              if (state is ChatReady && state.pairingRevoked)
+                _RevokedBanner(onRePair: () => context.go('/pair')),
+              if (state is ChatReady)
+                ValueListenableBuilder(
+                  valueListenable: vm.taskProgress,
+                  builder: (context, progress, _) =>
+                      progress != null && vm.ownsTaskProgress(progress)
+                      ? TaskProgressPanel(
+                          key: ValueKey((progress.peer, progress.room)),
+                          runs: progress.runs,
+                          disconnected: progress.disconnected,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              Expanded(child: _buildBody(context, state, vm)),
+              Builder(builder: (context) => _buildInput(context, state, vm)),
+            ],
+          ),
         ),
       ),
     );
@@ -110,165 +124,183 @@ class ChatPage extends StatelessWidget {
   }
 
   Widget _buildTopBar(BuildContext context, ChatState state) {
-    // Plan-17 follow-up — two-line AppBar:
-    //   Line 1: ROOM name (cwd basename / room.name / fallback).
-    //   Line 2: peer (Mac nickname or sessionName) + presence dot.
-    // The dot reads from the ChatReady.peerPresence flag (which the
-    // ViewModel sources from `isRoomLive`).
     final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final vm = context.watch<ChatViewModel>();
-    final peer = vm.activePeer;
     final room = vm.activeRoom;
-    // Plan/32g — until the VM has read a real runtime, trust the `initialOnline`
-    // hint Home passed (the tile's live dot) so the status dot doesn't flash
-    // "reconnecting" on the default runtime. The live signal takes over once
-    // resolved.
+    final roomName = _roomDisplayName(room, state, initialTitle);
+    final peer = vm.activePeer;
+    final owner = peer == null && initialDevice == null
+        ? null
+        : _peerDisplayName(peer, initialDevice);
+    final model = room?.model;
+    final relaySwitcher = vm.relaySwitcher;
+    final relayUrl = relaySwitcher.currentUrl;
+    // The picker and fallback both write Preferences; listen to that same
+    // source even when the chat's connection status does not change.
+    final relayHistory = context.watch<Preferences>().relayHistory;
+    final defaultLabel = defaultRelayLabel(relayUrl);
+    final relayLabel =
+        relayHistory
+            .where((entry) => entry.url == relayUrl)
+            .firstOrNull
+            ?.label ??
+        defaultLabel;
+    final relayText = switch ((defaultLabel, relayLabel)) {
+      ('LAN', 'LAN') => 'L',
+      ('NET', 'NET') => 'N',
+      ('NETv6', 'NETv6' || 'NETV6') => 'N6',
+      _ => relayLabel,
+    };
+    final relayDescription = '${l10n.sectionRelay}: $relayLabel · $relayUrl';
+
+    // Trust the Home hint until the live room signal resolves. Preserve the
+    // priority of working > relay reconnecting > peer online/offline.
     final resolved = vm.connectionResolved;
     final isOnline = resolved ? vm.isRoomLive : initialOnline;
-    // Plan-18 follow-up — when the chat is "offline" (WS to relay
-    // down or retrying), prefer a "reconectando" amber pill so the
-    // user knows it's the relay, not the Pi cwd, that's gone.
-    final isReconnecting = resolved && state is ChatReady && (state).isOffline;
-    // Plan-18 follow-up — when the agent is currently producing a
-    // response, show "working…" instead of online/offline.
-    final isWorking = vm.isWorking;
+    final isReconnecting = resolved && state is ChatReady && state.isOffline;
+    final (statusColor, statusLabel) = vm.isWorking
+        ? (colors.working, l10n.statusWorking)
+        : isReconnecting
+        ? (colors.warning, l10n.statusReconnecting)
+        : isOnline
+        ? (colors.success, l10n.statusOnline)
+        : (colors.muted, l10n.statusOfflinePill);
 
-    // Plan/24-fix-title: pass the navigation hint into the helpers so
-    // either line of the AppBar (room or peer) shows it instead of
-    // the generic placeholders when the ViewModel hasn't finished
-    // bootstrapping yet.
-    final roomName = _roomDisplayName(room, state, initialTitle);
-    // Plan/32g — line 2 (device) falls back to `initialDevice` (the Mac name
-    // Home passed), NOT `initialTitle` (the room name) — so it shows the right
-    // device from frame 1 and doesn't flip when the PeerRecord loads.
-    final peerLabel = _peerDisplayName(peer, initialDevice);
+    final headerActionStyle = IconButton.styleFrom(
+      minimumSize: const Size.square(48),
+    );
 
     return Container(
-      height: 56,
+      height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: colors.bg,
+      color: colors.bg,
+      foregroundDecoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
         children: [
           if (showBack)
             IconButton(
+              style: headerActionStyle,
               icon: Icon(LucideIcons.chevronLeft, size: 18, color: colors.text),
-              tooltip: AppLocalizations.of(context)!.backTooltip,
+              tooltip: l10n.backTooltip,
               onPressed: () =>
                   context.canPop() ? context.pop() : context.go('/home'),
             )
           else
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _truncate(roomName, 28),
-                  style: TextStyle(
-                    fontFamily: kMonoFamily,
-                    fontSize: 13,
-                    color: colors.text,
-                    letterSpacing: -0.2,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Row(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final dense = constraints.maxWidth < 100;
+                final gap = dense ? 2.0 : 8.0;
+                // Leave space for the independent title, status and model.
+                final relayMaxWidth = (constraints.maxWidth / 3).clamp(
+                  24.0,
+                  72.0,
+                );
+                return Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        _truncate(peerLabel, 24),
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: kMonoFamily,
-                          fontSize: 10,
-                          color: colors.muted,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Builder(
-                      builder: (_) {
-                        // Plan-18 follow-up — 4-state pill:
-                        // working / reconnecting / online / offline.
-                        // Priority: working > reconnecting > online > offline.
-                        final color = isWorking
-                            ? colors.working
-                            : isReconnecting
-                            ? colors.warning
-                            : isOnline
-                            ? colors.success
-                            : colors.muted;
-                        final l10n = AppLocalizations.of(context)!;
-                        final label = isWorking
-                            ? l10n.statusWorking
-                            : isReconnecting
-                            ? l10n.statusReconnecting
-                            : isOnline
-                            ? l10n.statusOnline
-                            : l10n.statusOfflinePill;
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: color,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontFamily: kMonoFamily,
-                                fontSize: 10,
-                                color: color,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                    Builder(
-                      builder: (_) {
-                        final m = room?.model;
-                        if (m == null || m.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        final t = m.length <= 22 ? m : m.substring(0, 19) + '…';
-                        return Text(
-                          ' · ' + t,
+                      flex: 4,
+                      child: Tooltip(
+                        message: owner == null ? roomName : '$roomName · $owner',
+                        child: Text(
+                          roomName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: kMonoFamily,
-                            fontSize: 10,
-                            color: colors.accent,
+                            fontSize: 13,
+                            color: colors.text,
+                            fontWeight: FontWeight.w500,
                           ),
-                        );
-                      },
+                        ),
+                      ),
                     ),
+                    SizedBox(width: gap),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: statusColor,
+                      ),
+                    ),
+                    SizedBox(width: dense ? 2 : 4),
+                    Flexible(
+                      flex: 3,
+                      child: Tooltip(
+                        message: statusLabel,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          statusLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.typo.monoSmall.copyWith(
+                            color: statusColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: relayMaxWidth),
+                      child: Tooltip(
+                        message: relayDescription,
+                        excludeFromSemantics: true,
+                        child: TextButton(
+                          key: const Key('chat-current-relay'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(24, 48),
+                            padding: EdgeInsets.symmetric(horizontal: dense ? 1 : 4),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            foregroundColor: colors.accent,
+                            textStyle: context.typo.monoSmall,
+                          ),
+                          onPressed: () =>
+                              showRelaySwitchSheet(context, relaySwitcher),
+                          child: Text(
+                            relayText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            semanticsLabel: relayDescription,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (model != null && model.isNotEmpty) ...[
+                      SizedBox(width: gap),
+                      Flexible(
+                        flex: 4,
+                        child: Tooltip(
+                          message: model,
+                          excludeFromSemantics: true,
+                          child: Text(
+                            model,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.typo.monoSmall.copyWith(
+                              color: colors.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
-          // Plan/32g follow-up: ALWAYS render the info button. Gating it on the
-          // async PeerRecord made it pop in on load → an AppBar layout shift
-          // (the flicker the user saw). Title + device already render from the
-          // nav hints, so the bar is stable from frame 1. The dialog needs the
-          // loaded PeerRecord; we read it at tap time (loaded within ms of
-          // mount for the connection) and no-op in the unlikely pre-load tap.
+          if (state is ChatReady && state.historyTruncated)
+            const _HistoryTruncationButton(),
+          // Keep the info entry visible while the PeerRecord loads.
           IconButton(
+            style: headerActionStyle,
             icon: Icon(LucideIcons.info, size: 18, color: colors.muted2),
-            tooltip: AppLocalizations.of(context)!.sessionInfoTitle,
+            tooltip: l10n.sessionInfoTitle,
             onPressed: () {
               final p = vm.activePeer;
               if (p != null) {
@@ -304,6 +336,7 @@ class ChatPage extends StatelessWidget {
       builder: (dCtx) {
         final colors = dCtx.colors;
         return AlertDialog(
+          scrollable: true,
           backgroundColor: colors.bg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
@@ -401,9 +434,6 @@ class ChatPage extends StatelessWidget {
     return peer.remoteEpk.substring(0, 8);
   }
 
-  static String _truncate(String s, int max) =>
-      s.length <= max ? s : '${s.substring(0, max - 1)}…';
-
   Widget _buildBody(BuildContext context, ChatState state, ChatViewModel vm) {
     final hideToolCalls = context.watch<Preferences>().hideToolCalls;
     return switch (state) {
@@ -425,28 +455,30 @@ class ChatPage extends StatelessWidget {
         actionLabel: 'Re-pair',
         onAction: () => context.go('/pair'),
       ),
-      ChatReady(:final messages, :final streaming) => () {
-        final visible = hideToolCalls
-            ? messages.where((m) => m is! ToolEvent).toList()
-            : messages;
-        // Empty body → the default placeholder (Pi brand icon + "Nothing
-        // here"), shown whenever there's nothing to render — including while
-        // reconnecting (the reconnect handshake never swaps the body).
-        if (visible.isEmpty && streaming == null) {
-          return const _EmptyState(
-            icon: LucideIcons.terminal,
-            message: 'Nothing here',
+      ChatReady(
+        :final messages,
+        :final streaming,
+        :final currentProviderFailureId,
+      ) =>
+        () {
+          // Waiting for tokens is a header state, not a message or separator.
+          final isWorking = vm.isWorking;
+          final visibleStream =
+              streaming != null &&
+                  (streaming.buffer.isNotEmpty || streaming.thinking.isNotEmpty)
+              ? streaming
+              : null;
+          final peer = vm.activePeer;
+          return _MessageList(
+            key: ValueKey((peer?.remoteEpk, peer?.roomId)),
+            messages: messages,
+            hideToolCalls: hideToolCalls,
+            streaming: visibleStream,
+            currentProviderFailureId: currentProviderFailureId,
+            isWorking: isWorking,
+            onDecide: vm.approveTool,
           );
-        }
-        return _HistoryTruncationBanner(
-          visible: vm.historyTruncated,
-          child: _MessageList(
-            messages: visible,
-            streaming: streaming,
-            onDecide: (id, decision) => vm.approveTool(id, decision),
-          ),
-        );
-      }(),
+        }(),
     };
   }
 
@@ -474,7 +506,19 @@ class ChatPage extends StatelessWidget {
         !isPeerOffline &&
         !isPresenceOffline;
 
+    final retry = vm.retryCandidate;
+    final attachment = context.read<AttachmentViewModel>();
+    // Plan/117 — send-undo window comes straight from Preferences; the
+    // composer re-reads it per build so a settings change applies live.
+    final sendUndoSeconds = context.select<Preferences, int>(
+      (p) => p.sendUndoSeconds,
+    );
+    final peer = vm.activePeer;
     return InputBar(
+      key: ValueKey((peer?.remoteEpk, peer?.roomId)),
+      onRetryLastFailure: retry == null
+          ? null
+          : () => vm.retryLastFailure(retry),
       disabled:
           !isReady ||
           isOffline ||
@@ -482,6 +526,7 @@ class ChatPage extends StatelessWidget {
           isPeerOffline ||
           isPresenceOffline,
       streaming: isWorking,
+      sendUndoSeconds: sendUndoSeconds,
       onCancel: cancelId != null ? () => vm.cancel(cancelId) : null,
       onOpenQuickActions: actionsEnabled
           ? () => showQuickActionsSheet(context)
@@ -489,22 +534,37 @@ class ChatPage extends StatelessWidget {
       queuedMessages: isReady ? state.queuedMessages : const [],
       onSetQueued: vm.queueMessage,
       onClearQueued: vm.clearQueuedMessage,
-      // Plan/29 — hold-to-talk voice input. The VM is route-scoped (bound in
-      // app_router alongside ChatViewModel); InputBar listens to it directly,
-      // so a read() is enough here.
-      voice: context.read<VoiceInputViewModel>(),
-      onVoiceHint: (hint) => _handleVoiceHint(context, hint),
-      // Plan/30 — image attachments. takeImageForSend() reads + clears the
-      // attached image so the inline image rides along with the (optionally
-      // empty) caption. Attach-button gating by vision / already-attached is
-      // internal to InputBar; the host only gates by channel availability.
-      attachment: context.read<AttachmentViewModel>(),
+      attachment: attachment,
       onOpenAttach: actionsEnabled
-          ? () => _openAttach(context, context.read<AttachmentViewModel>())
+          ? () => _openAttach(context, attachment)
           : null,
-      onSend: (text) {
-        final image = context.read<AttachmentViewModel>().takeImageForSend();
-        vm.sendMessage(text, image: image);
+      onSend: (text) async {
+        final image = attachment.imageForSend;
+        final attachmentRevision = attachment.attachmentRevision;
+        try {
+          await vm.sendMessage(text, image: image);
+        } on DraftSendRejected catch (error) {
+          if (error.localWriteFailed &&
+              context.mounted &&
+              vm.composerSelected) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  AppLocalizations.of(context)!.draftLocalWriteFailed,
+                ),
+              ),
+            );
+          }
+          rethrow;
+        }
+        // Acceptance belongs to this widget's original draft, even if its
+        // route lost selection while saving. Replacements have their own VM;
+        // new picks made here have a different attachment revision.
+        if (context.mounted &&
+            image != null &&
+            attachment.attachmentRevision == attachmentRevision) {
+          attachment.removeImage();
+        }
       },
     );
   }
@@ -563,38 +623,6 @@ class ChatPage extends StatelessWidget {
     }
   }
 
-  /// Surfaces the InputBar's voice hints (decision #10 permission path +
-  /// the "hold to talk" nudge) as snackbars. Captures the messenger up front
-  /// so the settings deep-link is safe across the async permission round-trip.
-  static void _handleVoiceHint(BuildContext context, VoiceHint hint) {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    switch (hint) {
-      case VoiceHint.holdToTalk:
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Hold the mic to talk'),
-            duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      case VoiceHint.permissionDenied:
-        messenger.showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Microphone access is off — enable it in Settings to dictate.',
-            ),
-            duration: const Duration(seconds: 5),
-            behavior: SnackBarBehavior.floating,
-            action: SnackBarAction(
-              label: 'Settings',
-              onPressed: AppSettings.openAppSettings,
-            ),
-          ),
-        );
-    }
-  }
-
   static String _inferSessionName(List<ChatMessage> msgs) {
     for (final m in msgs) {
       if (m is UserMsg) return m.text.substring(0, m.text.length.clamp(0, 32));
@@ -603,74 +631,173 @@ class ChatPage extends StatelessWidget {
   }
 }
 
-/// LOCAL(20261113-5): quiet notice shown above the message list when the
-/// room's history was truncated by the Pi (only the most recent events were
-/// delivered; older ones remain on the desktop side). Invisible (renders
-/// [child] directly) while the flag is off so the list layout is unchanged.
-class _HistoryTruncationBanner extends StatelessWidget {
-  final bool visible;
-  final Widget child;
-
-  const _HistoryTruncationBanner({
-    required this.visible,
-    required this.child,
-  });
+/// Lives in the one-row header so truncation never takes space from the list.
+class _HistoryTruncationButton extends StatelessWidget {
+  const _HistoryTruncationButton();
 
   @override
   Widget build(BuildContext context) {
-    if (!visible) return child;
-    final colors = context.colors;
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(bottom: BorderSide(color: colors.border)),
-          ),
-          child: Text(
-            '历史已截断：仅加载最近的事件，更早的消息请在电脑端查看',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: colors.muted),
+    final l10n = AppLocalizations.of(context)!;
+    final label = l10n.historyTruncatedTitle;
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: IconButton(
+        style: IconButton.styleFrom(
+          minimumSize: const Size.square(48),
+          padding: EdgeInsets.zero,
+          visualDensity: VisualDensity.standard,
+          foregroundColor: context.colors.warning,
+        ),
+        icon: Icon(Icons.history, size: 14, semanticLabel: label),
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            scrollable: true,
+            title: Text(label),
+            content: Text(l10n.historyTruncatedBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(
+                  MaterialLocalizations.of(dialogContext).closeButtonLabel,
+                ),
+              ),
+            ],
           ),
         ),
-        Expanded(child: child),
-      ],
+      ),
     );
   }
 }
 
 // ---------------------------------------------------------------------------
 
-class _MessageList extends StatelessWidget {
+typedef _MessageRow = ({ChatMessage message, int count, bool historical});
+
+class _MessageList extends StatefulWidget {
   final List<ChatMessage> messages;
+  final bool hideToolCalls;
   final StreamingMessage? streaming;
+  final String? currentProviderFailureId;
+  final bool isWorking;
   final void Function(String, ApproveDecision) onDecide;
 
   const _MessageList({
+    super.key,
     required this.messages,
+    required this.hideToolCalls,
     required this.streaming,
+    required this.currentProviderFailureId,
+    required this.isWorking,
     required this.onDecide,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final itemCount = messages.length + (streaming != null ? 1 : 0);
+  List<_MessageRow> _visibleRows() {
+    // A historical detail belongs only to its explicitly identified prompt.
+    // Neither position, timestamps nor the working flag prove that ownership.
+    final promptIndices = <String, int?>{};
+    final promptEnd = <int, int>{};
+    int? nextPrompt;
+    for (var i = messages.length - 1; i >= 0; i--) {
+      if (messages[i] case UserMsg(
+        :final id,
+        status: UserMsgStatus.confirmed,
+        steering: false,
+      ) when id.isNotEmpty) {
+        promptIndices.update(id, (_) => null, ifAbsent: () => i);
+        promptEnd[i] = nextPrompt ?? messages.length;
+        nextPrompt = i;
+      }
+    }
 
-    // `reverse: true` anchors the viewport to the bottom (offset 0 = newest)
-    // and keeps it there as content arrives — no manual scroll-to-bottom is
-    // needed. The previous animateTo-on-every-rebuild fought this and caused
-    // overlapping animations (flicker / runaway scroll) during streaming.
+    bool isProviderNotice(ChatMessage message) =>
+        message is AssistantMsg &&
+        (message.failure == MessageFailure.providerError ||
+            message.failure == MessageFailure.providerRestriction);
+
+    final rows = <(int, _MessageRow)>[];
+    final lateBefore = <int, List<_MessageRow>>{};
+    _MessageRow? current;
+    var i = 0;
+    while (i < messages.length) {
+      final start = i++;
+      final message = messages[start];
+      if (hideToolCalls && message is ToolEvent) continue;
+      if (message is AssistantMsg && isProviderNotice(message)) {
+        if (message.id == currentProviderFailureId) {
+          current ??= (message: message, count: 1, historical: false);
+          continue;
+        }
+        final owner = promptIndices[message.retryUserId];
+        final hasDetails =
+            message.failure == MessageFailure.providerRestriction ||
+            (message.failureCode == MessageFailureCode.providerError &&
+                message.failureDetail?.isNotEmpty == true);
+        if (owner == null || !hasDetails) continue;
+        final row = (message: message, count: 1, historical: true);
+        final end = promptEnd[owner]!;
+        if (start > owner && start < end) {
+          rows.add((start, row));
+        } else {
+          lateBefore.putIfAbsent(end, () => []).add(row);
+        }
+        continue;
+      }
+      if (message is AssistantMsg && message.failure != null) {
+        // Only non-provider failure rows keep the existing run grouping.
+        while (i < messages.length) {
+          final next = messages[i];
+          if (next is! AssistantMsg ||
+              next.failure != message.failure ||
+              next.failureCode != message.failureCode ||
+              next.failureDetail != message.failureDetail) {
+            break;
+          }
+          i++;
+        }
+      }
+      rows.add((
+        start,
+        (message: messages[i - 1], count: i - start, historical: false),
+      ));
+    }
+    return [
+      for (final (index, row) in rows) ...[...?lateBefore[index], row],
+      ...?lateBefore[messages.length],
+      ?current,
+    ];
+  }
+
+  @override
+  State<_MessageList> createState() => _MessageListState();
+
+  Widget _buildList(
+    ScrollController controller,
+    List<_MessageRow> rows,
+    ValueNotifier<(StreamingMessage?, bool)> live,
+  ) {
+    final streamingOffset = streaming != null ? 1 : 0;
+    int rowIndex(int index) => rows.length - 1 - (index - streamingOffset);
+
+    // `reverse: true` anchors the viewport to the bottom as content arrives.
+    // Only the explicit jump action moves the reader back to the newest end.
     return ListView.separated(
+      controller: controller,
       reverse: true,
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-      itemCount: itemCount,
-      // Turn grouping — a tight 8px rhythm inside a turn (user → tools →
-      // reply reads as one block) and a wide 24px break above each new turn
-      // opener (user message / compaction marker).
-      separatorBuilder: (context, idx) => SizedBox(height: _gapAfter(idx)),
+      padding: const EdgeInsets.all(12),
+      itemCount: rows.length + streamingOffset,
+      // Keep rows in a turn close, with a larger gap above each opener
+      // (user message / compaction marker).
+      separatorBuilder: (_, index) {
+        // In a reversed list item index is the newer side of the separator.
+        final newer = index < streamingOffset
+            ? null
+            : rows[rowIndex(index)].message;
+        return SizedBox(
+          height: newer is UserMsg || newer is CompactionMsg ? 12 : 6,
+        );
+      },
       itemBuilder: (_, i) {
         // Index 0 = bottom = newest. Stable keys are REQUIRED here: when the
         // streaming bubble appears/disappears at index 0 every other item's
@@ -678,21 +805,29 @@ class _MessageList extends StatelessWidget {
         // position — briefly painting the wrong message at a slot (the
         // momentary C/B/A → B/C/A reorder). Keying by message id makes it
         // match by identity instead.
-        if (streaming != null && i == 0) {
+        if (i < streamingOffset) {
           return KeyedSubtree(
             key: const ValueKey('streaming'),
-            child: StreamingBubble(streaming!),
+            child: ValueListenableBuilder(
+              valueListenable: live,
+              builder: (_, turn, _) =>
+                  StreamingBubble(turn.$1, isWorking: turn.$2),
+            ),
           );
         }
-        final msgIdx = messages.length - 1 - (i - (streaming != null ? 1 : 0));
-        final msg = messages[msgIdx];
+        final index = rowIndex(i);
+        final (message: msg, :count, :historical) = rows[index];
         return KeyedSubtree(
           key: ValueKey(msg.id),
           child: switch (msg) {
             UserMsg() => UserBubble(msg),
             AssistantMsg() => AssistantBubble(
               msg,
-              showMeta: _isAssistantTurnStart(msgIdx),
+              // The run uses its newest message, but occupies the turn slot
+              // of its first visible message (before compaction).
+              showMeta: index == 0 || rows[index - 1].message is! AssistantMsg,
+              failureCount: count,
+              historicalFailure: historical,
             ),
             ToolEvent() => ToolRequestCard(tool: msg, onDecide: onDecide),
             CompactionMsg() => CompactionBubble(msg),
@@ -701,30 +836,129 @@ class _MessageList extends StatelessWidget {
       },
     );
   }
+}
 
-  /// Model index of the NEWER message beside visual separator [idx].
-  /// With `reverse: true`, separator idx separates item idx (newer) from
-  /// item idx+1 (older). Returns null when the newer side is the streaming
-  /// bubble (no message row there).
-  int? _newerMsgIdxOfSeparator(int idx) {
-    final offset = streaming != null ? 1 : 0;
-    final m = messages.length - 1 - (idx - offset);
-    return (m >= 0 && m < messages.length) ? m : null;
+class _MessageListState extends State<_MessageList> {
+  static const _jumpThreshold = 280.0;
+  static const _buttonSize = 48.0;
+  static const _inset = 12.0;
+
+  final _scroll = ScrollController(keepScrollOffset: false);
+  late final _live = ValueNotifier((widget.streaming, widget.isWorking));
+  List<_MessageRow>? _history;
+  bool? _hasVisibleHistory;
+  Widget? _list;
+  bool _showJump = false;
+
+  @override
+  void didUpdateWidget(covariant _MessageList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The VM replaces its message list for every committed history update,
+    // including in-place DB changes (e.g. a late ToolResult with the same id).
+    if (!identical(oldWidget.messages, widget.messages) ||
+        oldWidget.hideToolCalls != widget.hideToolCalls ||
+        oldWidget.currentProviderFailureId != widget.currentProviderFailureId) {
+      _history = null;
+      _hasVisibleHistory = null;
+      _list = null;
+    }
+    if ((oldWidget.streaming == null) != (widget.streaming == null) ||
+        oldWidget.onDecide != widget.onDecide) {
+      _list = null;
+    }
+    // On a pure chunk update the existing list and all completed children
+    // stay in place; only the live child observes this value.
+    _live.value = (widget.streaming, widget.isWorking);
   }
 
-  double _gapAfter(int sepIdx) {
-    final m = _newerMsgIdxOfSeparator(sepIdx);
-    if (m == null) return 8;
-    final msg = messages[m];
-    return (msg is UserMsg || msg is CompactionMsg) ? 24 : 8;
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateJumpVisibility);
   }
 
-  /// The first finalized assistant row of a turn (right after the user
-  /// message or tool cards) carries the source/time meta row; continuation
-  /// paragraphs stay clean.
-  bool _isAssistantTurnStart(int msgIdx) {
-    if (msgIdx <= 0) return true;
-    return messages[msgIdx - 1] is! AssistantMsg;
+  void _updateJumpVisibility() {
+    final position = _scroll.hasClients ? _scroll.position : null;
+    final show = position != null &&
+        position.hasContentDimensions &&
+        position.viewportDimension >= _buttonSize + _inset &&
+        position.maxScrollExtent - position.minScrollExtent > _jumpThreshold &&
+        position.extentBefore > _jumpThreshold;
+    if (_showJump != show) setState(() => _showJump = show);
+  }
+
+  Future<void> _jumpToLatest() async {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    await position.animateTo(
+      position.minScrollExtent,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _live.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasVisibleHistory = _hasVisibleHistory ??= widget.hideToolCalls
+        ? widget.messages.any((m) => m is! ToolEvent)
+        : widget.messages.isNotEmpty;
+    if (!hasVisibleHistory && widget.streaming == null && !widget.isWorking) {
+      _showJump = false;
+      return const _EmptyState(
+        icon: LucideIcons.terminal,
+        message: 'Nothing here',
+      );
+    }
+    final list = _list ??= widget._buildList(
+      _scroll,
+      _history ??= widget._visibleRows(),
+      _live,
+    );
+    final colors = context.colors;
+    final label = AppLocalizations.of(context)!.chatJumpToLatest;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0) _updateJumpVisibility();
+            return false;
+          },
+          child: list,
+        ),
+        if (_showJump)
+          PositionedDirectional(
+            end: _inset,
+            bottom: _inset,
+            child: Tooltip(
+              message: label,
+              excludeFromSemantics: true,
+              child: IconButton(
+                key: const ValueKey('chat-jump-to-latest'),
+                onPressed: _jumpToLatest,
+                icon: Icon(LucideIcons.arrowDown, size: 18, semanticLabel: label),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(_buttonSize),
+                  visualDensity: VisualDensity.standard,
+                  padding: EdgeInsets.zero,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  foregroundColor: colors.text,
+                  backgroundColor: colors.surface,
+                  side: BorderSide(color: colors.border),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 

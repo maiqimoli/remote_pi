@@ -14,9 +14,7 @@ import 'package:intl/intl.dart';
 
 /// A row in the Home list.
 ///
-/// Renders an inline presence dot (plano 12) driven by
-/// [ConnectionManager.presenceStream]: green = online, grey = offline,
-/// no dot = relay hasn't reported yet.
+/// Keeps the avatar/unread badge and a one-line name, presence and model.
 class SessionTile extends StatelessWidget {
   final PeerRecord peer;
   /// `true` when the room is announced live on the relay AND the
@@ -57,44 +55,46 @@ class SessionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: colors.bg,
-      child: InkWell(
-        onTap: onOpen,
-        onLongPress: onLongPress,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: isSelected ? colors.accent.withValues(alpha: 0.06) : colors.bg,
-            border: Border(
-              left: BorderSide(
-                color: isSelected ? colors.accent : Colors.transparent,
-                width: 3,
+    return Semantics(
+      selected: isSelected,
+      child: Material(
+        color: colors.bg,
+        child: InkWell(
+          onTap: onOpen,
+          onLongPress: onLongPress,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? colors.accent.withValues(alpha: 0.06)
+                  : colors.bg,
+              border: Border(
+                left: BorderSide(
+                  color: isSelected ? colors.accent : Colors.transparent,
+                  width: 3,
+                ),
               ),
             ),
-          ),
-          child: Padding(
-            // Trim the left inset by the 3px accent bar so content stays
-            // aligned whether selected or not.
-            padding: EdgeInsets.fromLTRB(isSelected ? 15 : 18, 14, 18, 14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // LOCAL(20261113-10): unread badge pinned to the avatar's
-                // top-right corner (WeChat-style) instead of a trailing pill.
-                _AvatarWithBadge(
-                  name: _avatarName(),
-                  unread: (unread != null && unread!.count > 0) ? unread : null,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: _TitleBlock(peer: peer, room: room),
-                ),
-                _PresenceDot(
-                  isLive: isLive,
-                  isReconnecting: isReconnecting,
-                  isWorking: isWorking,
-                ),
-              ],
+            child: Padding(
+              // Trim the left inset by the 3px accent bar so content stays
+              // aligned whether selected or not.
+              padding: EdgeInsets.fromLTRB(isSelected ? 15 : 18, 8, 18, 8),
+              child: Row(
+                children: [
+                  // Keep the unread badge pinned to the avatar.
+                  _AvatarWithBadge(
+                    name: _avatarName(),
+                    unread: (unread != null && unread!.count > 0) ? unread : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: _SessionLine(peer: peer, room: room)),
+                  const SizedBox(width: 8),
+                  _PresenceDot(
+                    isLive: isLive,
+                    isReconnecting: isReconnecting,
+                    isWorking: isWorking,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -202,33 +202,41 @@ class _PresenceDot extends StatelessWidget {
     //   live (relay up + announced) → green
     //   else (cached / offline)     → grey
     final colors = context.colors;
-    final Color color = isWorking
-        ? colors.working
+    final l10n = AppLocalizations.of(context)!;
+    final (color, label) = isWorking
+        ? (colors.working, l10n.statusWorking)
         : isReconnecting
-            ? colors.warning
-            : isLive
-                ? colors.success
-                : colors.muted;
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+        ? (colors.warning, l10n.statusReconnecting)
+        : isLive
+        ? (colors.success, l10n.statusOnline)
+        : (colors.muted, l10n.statusOfflinePill);
+    return Semantics(
+      label: label,
+      child: Tooltip(
+        message: label,
+        triggerMode: TooltipTriggerMode.manual,
+        excludeFromSemantics: true,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+        ),
+      ),
     );
   }
 }
 
-class _TitleBlock extends StatelessWidget {
+class _SessionLine extends StatelessWidget {
   final PeerRecord peer;
   final RoomInfo? room;
-  const _TitleBlock({required this.peer, required this.room});
+  const _SessionLine({required this.peer, required this.room});
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final r = room;
     // Title preference: explicit room.name → cwd basename → peer
-    // nickname → session name. The cwd path line was dropped on purpose
-    // — the tile now shows just title + subtitle (model / paired date).
+    // nickname → session name.
     final String title;
     if (r != null) {
       if (r.name != null && r.name!.isNotEmpty) {
@@ -246,54 +254,59 @@ class _TitleBlock extends StatelessWidget {
           peer.nickname?.isNotEmpty == true ? peer.nickname! : peer.sessionName;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    final l10n = AppLocalizations.of(context)!;
+    final model = r?.model;
+    final instance = r?.instance;
+    final quota = quotaSuffix(l10n, r?.quota);
+    final details = [
+      if (model != null && model.isNotEmpty) ...[
+        model,
+        if (instance != null && instance.isNotEmpty) 'P$instance',
+      ],
+      ?quota,
+    ];
+    final label = details.join(' · ');
+
+    return Row(
       children: [
-        Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: colors.text,
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          flex: 3,
+          child: Tooltip(
+            message: label.isEmpty
+                ? '$title\n${l10n.lastPaired(_relativeTime(l10n, peer.pairedAt))}'
+                : title,
+            // Hover exposes the full value without intercepting the row menu.
+            triggerMode: TooltipTriggerMode.manual,
+            excludeFromSemantics: true,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.typo.sansBody.copyWith(
+                color: colors.text,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 3),
-        // Subtitle = the Pi-extension's model (when surfaced via
-        // `room_announced` / `room_meta_updated`), else the legacy
-        // "Last paired" timestamp so the row keeps a stable height.
-        Builder(builder: (_) {
-          final model = room?.model;
-          final hasModel = model != null && model.isNotEmpty;
-          final inst = room?.instance;
-          final qSuffix = quotaSuffix(
-            AppLocalizations.of(context)!,
-            room?.quota,
-          );
-          final label = hasModel
-              ? _truncateModel(model) +
-                  ((inst != null && inst.isNotEmpty)
-                      ? ' · P$inst'
-                      : '') +
-                  (qSuffix != null ? ' · $qSuffix' : '')
-              : qSuffix;
-          return Text(
-            label != null
-                ? label
-                : AppLocalizations.of(context)!.lastPaired(
-                    _relativeTime(AppLocalizations.of(context)!, peer.pairedAt),
-                  ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: label != null ? colors.accent : colors.muted,
-              fontSize: 12,
-              fontFamily: kMonoFamily,
+        if (label.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 2,
+            child: Tooltip(
+              message: label,
+              triggerMode: TooltipTriggerMode.manual,
+              excludeFromSemantics: true,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.typo.monoSmall.copyWith(color: colors.accent),
+              ),
             ),
-          );
-        }),
+          ),
+        ],
       ],
     );
   }
@@ -323,9 +336,6 @@ String? quotaSuffix(AppLocalizations l10n, QuotaSnapshot? q) {
   return l10n.quotaLabel(value, window);
 }
 
-String _truncateModel(String name) =>
-    name.length <= 24 ? name : '${name.substring(0, 21)}…';
-
 class _Avatar extends StatelessWidget {
   final String name;
   const _Avatar({required this.name});
@@ -335,8 +345,8 @@ class _Avatar extends StatelessWidget {
     final colors = context.colors;
     final initial = _initial(name);
     return Container(
-      width: 40,
-      height: 40,
+      width: 32,
+      height: 32,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: colors.surface,

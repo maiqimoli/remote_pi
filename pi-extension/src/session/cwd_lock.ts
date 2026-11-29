@@ -5,6 +5,7 @@ import type { Server } from "node:net";
 import { roomIdFor } from "../rooms.js";
 import { removeStaleSock, tryBind, tryConnect } from "./leader_election.js";
 import { ipcAddress, usesNamedPipe } from "./ipc.js";
+import { acquireElectionLock } from "./election_lock.js";
 
 /**
  * Per-cwd singleton lock for `/remote-pi`. At most one Pi process per
@@ -16,8 +17,8 @@ import { ipcAddress, usesNamedPipe } from "./ipc.js";
  *   - The next Pi to try in the same cwd detects the dead socket via
  *     `ECONNREFUSED` on `tryConnect`, unlinks the leftover file, and
  *     binds successfully. Fully self-healing.
- *   - Kernel-enforced — there is no race window between "check if held"
- *     and "claim", which an explicit PID file would have.
+ *   - Cooperative POSIX contenders serialize bind/probe/orphan recovery
+ *     using the shared election guard; the retained server owns the endpoint.
  *
  * Lock files live in `<root>/.pi/remote/locks/<roomId>.sock` (where `roomId`
  * is `sha256(realpath(cwd))[:12]` and `<root>` is `$REMOTE_PI_HOME` or the
@@ -104,12 +105,27 @@ export async function acquireCwdLock(cwd: string, name?: string): Promise<CwdLoc
   // Windows: lockPath is a named pipe (`\\.\pipe\…`) — no parent dir to create.
   if (!usesNamedPipe()) mkdirSync(dirname(lockPath), { recursive: true });
 
+  // Serialize the entire POSIX decision, not just unlink: an old refused
+  // probe must never authorize deleting a newer cooperating owner's socket.
+  // Named pipes have no filesystem orphan and retain their separate path.
+  const releaseElection = usesNamedPipe() ? undefined : await acquireElectionLock(lockPath);
+  try {
+    return await acquireAtPath(lockPath);
+  } finally {
+    releaseElection?.();
+  }
+}
+
+async function acquireAtPath(lockPath: string): Promise<CwdLockResult> {
   // First attempt: bind directly.
   let server: Server | null = await tryBind(lockPath);
   if (server) return _acquired(server, lockPath);
 
   // Bind failed — check whether the existing socket has a live listener.
-  const probe = await tryConnect(lockPath);
+  let stale = false;
+  const probe = await tryConnect(lockPath, undefined, error => {
+    stale = error.code === "ECONNREFUSED" || error.code === "ENOENT";
+  });
   if (probe) {
     probe.destroy();
     return { ok: false, lockPath };
@@ -118,7 +134,11 @@ export async function acquireCwdLock(cwd: string, name?: string): Promise<CwdLoc
   // POSIX: a leftover stale `.sock` file blocks the bind → clean it + retry.
   // Windows: a named pipe auto-disappears when its owner exits, so there is
   // never a stale pipe to remove.
-  if (!usesNamedPipe()) removeStaleSock(lockPath);
+  if (!usesNamedPipe()) {
+    // Timeout/permission/other uncertainty is not evidence of a dead owner.
+    if (!stale) return { ok: false, lockPath };
+    removeStaleSock(lockPath);
+  }
   server = await tryBind(lockPath);
   if (server) return _acquired(server, lockPath);
 

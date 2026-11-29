@@ -7,13 +7,64 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::Message;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
+use tracing::warn;
 
 use crate::metrics::FirehoseMetrics;
 use crate::presence::PresenceManager;
 use crate::rooms::{RoomManager, RoomMeta, RoomMetaPatch};
 
 type RoomKey = (String, String); // (peer_id, room_id)
-type ConnEntry = (u64, RoomMeta, mpsc::UnboundedSender<Message>);
+/// Frames one connection may have waiting in its outbound queue before the
+/// relay stops buffering for it. The queue only backs up while that peer's
+/// socket write is stuck, and a stuck write is already reaped by the write
+/// deadline in the peer handler; this cap is the backstop against floods. It
+/// is sized above what a streaming session produces during one stall window
+/// (~100 frames/s for 10 s), so a slow-but-alive peer is the deadline's call
+/// and the cap only trips on true floods. Count-bounded, not byte-bounded:
+/// worst case is `cap × largest frame`.
+pub(crate) const OUTBOUND_QUEUE_CAP: usize = 1024;
+
+type ConnEntry = (u64, RoomMeta, mpsc::Sender<Message>);
+
+/// A sender whose receiver is already gone, so every `try_send` fails Closed.
+fn closed_sender() -> mpsc::Sender<Message> {
+    let (tx, rx) = mpsc::channel(1);
+    drop(rx);
+    tx
+}
+
+/// Enqueues one frame for a connection without ever blocking the caller.
+/// The relay forwards rather than buffers: a full queue means that peer
+/// stopped draining, so it is evicted instead of silently losing frames.
+/// Eviction swaps in a closed sender and leaves the entry in place; that
+/// connection's routing task drains, sees the channel closed and leaves
+/// through `unregister`, which is what keeps `room_ended` / `peer_offline`
+/// firing exactly as for any other disconnect.
+fn enqueue(
+    metrics: &FirehoseMetrics,
+    conn_id: u64,
+    tx: &mut mpsc::Sender<Message>,
+    msg: &Message,
+) -> bool {
+    match tx.try_send(msg.clone()) {
+        Ok(()) => {
+            metrics.inc_queued();
+            true
+        }
+        Err(TrySendError::Full(_)) => {
+            warn!(
+                conn_id,
+                cap = OUTBOUND_QUEUE_CAP,
+                "outbound queue full, closing slow connection"
+            );
+            metrics.inc_queue_full_eviction();
+            *tx = closed_sender();
+            false
+        }
+        Err(TrySendError::Closed(_)) => false,
+    }
+}
 
 /// Maps `(peer_id, room_id)` pairs to a *list* of live connections.
 ///
@@ -84,7 +135,7 @@ impl PeerRegistry {
         &self,
         peer_id: String,
         room_meta: RoomMeta,
-        tx: mpsc::UnboundedSender<Message>,
+        tx: mpsc::Sender<Message>,
         lan_addr: Option<String>,
     ) -> u64 {
         let room_id = room_meta.room_id.clone();
@@ -259,17 +310,17 @@ impl PeerRegistry {
         msg: Message,
         from_conn_id: u64,
     ) -> bool {
-        let lock = self.senders.lock().unwrap();
+        let mut lock = self.senders.lock().unwrap();
         let key = (dest_peer.to_string(), dest_room.to_string());
-        let Some(v) = lock.get(&key) else {
+        let Some(v) = lock.get_mut(&key) else {
             return false;
         };
         let mut delivered = false;
-        for (cid, _, tx) in v.iter() {
+        for (cid, _, tx) in v.iter_mut() {
             if *cid == from_conn_id {
                 continue;
             }
-            if tx.send(msg.clone()).is_ok() {
+            if enqueue(&self.metrics, *cid, tx, &msg) {
                 delivered = true;
             }
         }
@@ -381,11 +432,11 @@ impl PeerRegistry {
     /// `room_announced`/`room_ended`, `room_meta_updated`) where the
     /// subscriber's room isn't known in advance.
     fn forward_to_all_rooms_of(&self, peer_id: &str, msg: Message) {
-        let lock = self.senders.lock().unwrap();
-        for ((p, _), v) in lock.iter() {
+        let mut lock = self.senders.lock().unwrap();
+        for ((p, _), v) in lock.iter_mut() {
             if p == peer_id {
-                for (_, _, tx) in v.iter() {
-                    let _ = tx.send(msg.clone());
+                for (cid, _, tx) in v.iter_mut() {
+                    enqueue(&self.metrics, *cid, tx, &msg);
                 }
             }
         }
@@ -438,12 +489,12 @@ impl PeerRegistry {
     }
 
     pub fn forward_to_peer(&self, peer_id: &str, msg: Message) -> bool {
-        let lock = self.senders.lock().unwrap();
+        let mut lock = self.senders.lock().unwrap();
         let mut delivered = false;
-        for ((p, _), v) in lock.iter() {
+        for ((p, _), v) in lock.iter_mut() {
             if p == peer_id {
-                for (_, _, tx) in v.iter() {
-                    if tx.send(msg.clone()).is_ok() {
+                for (cid, _, tx) in v.iter_mut() {
+                    if enqueue(&self.metrics, *cid, tx, &msg) {
                         delivered = true;
                     }
                 }
@@ -489,8 +540,8 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx_main, mut rx_main) = mpsc::unbounded_channel::<Message>();
-        let (tx_work, mut rx_work) = mpsc::unbounded_channel::<Message>();
+        let (tx_main, mut rx_main) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx_work, mut rx_work) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
 
         let conn_main = reg
             .register(peer.clone(), make_meta("main"), tx_main, None)
@@ -520,8 +571,8 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx1, mut rx1) = mpsc::unbounded_channel::<Message>();
-        let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
+        let (tx1, mut rx1) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx2, mut rx2) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
 
         let conn1 = reg
             .register(peer.clone(), make_meta("main"), tx1, None)
@@ -549,9 +600,9 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx1, mut rx1) = mpsc::unbounded_channel::<Message>();
-        let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
-        let (tx3, mut rx3) = mpsc::unbounded_channel::<Message>();
+        let (tx1, mut rx1) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx2, mut rx2) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx3, mut rx3) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
 
         let _conn1 = reg
             .register(peer.clone(), make_meta("main"), tx1, None)
@@ -581,8 +632,8 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx1, mut rx1) = mpsc::unbounded_channel::<Message>();
-        let (tx2, mut rx2) = mpsc::unbounded_channel::<Message>();
+        let (tx1, mut rx1) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx2, mut rx2) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
 
         let _ = reg
             .register(peer.clone(), make_meta("main"), tx1, None)
@@ -603,7 +654,7 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+        let (tx, mut rx) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let conn = reg
             .register(peer.clone(), make_meta("main"), tx, None)
             .await;
@@ -622,8 +673,8 @@ mod tests {
         let reg = make_registry();
         let peer = "peer_a".to_string();
 
-        let (tx_a, _) = mpsc::unbounded_channel::<Message>();
-        let (tx_b, mut rx_b) = mpsc::unbounded_channel::<Message>();
+        let (tx_a, _) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx_b, mut rx_b) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
 
         let conn_a = reg
             .register(peer.clone(), make_meta("main"), tx_a, None)
@@ -658,14 +709,14 @@ mod tests {
         let app = "app".to_string();
 
         // App is online and subscribes to Pi's presence.
-        let (tx_app, mut rx_app) = mpsc::unbounded_channel::<Message>();
+        let (tx_app, mut rx_app) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let _ = reg
             .register(app.clone(), make_meta("main"), tx_app, None)
             .await;
         presence.subscribe(app.clone(), vec![pi.clone()]).await;
 
         // First Pi conn → real offline→online → app receives peer_online.
-        let (tx_pi_1, _) = mpsc::unbounded_channel::<Message>();
+        let (tx_pi_1, _) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let _ = reg
             .register(pi.clone(), make_meta("main"), tx_pi_1, None)
             .await;
@@ -675,7 +726,7 @@ mod tests {
         assert_eq!(v1["peer"], pi.clone());
 
         // Second conn from the same Pi (no transition) → no extra peer_online.
-        let (tx_pi_2, _) = mpsc::unbounded_channel::<Message>();
+        let (tx_pi_2, _) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let _ = reg
             .register(pi.clone(), make_meta("work"), tx_pi_2, None)
             .await;
@@ -693,7 +744,7 @@ mod tests {
     /// Helper: a Pi with one `main` room plus an `app` subscribed to that
     /// peer's room events. Returns the registry, the shared `rooms` handle,
     /// the peer ids, and the app's receiver (drained of any backfill).
-    async fn meta_fixture() -> (PeerRegistry, String, mpsc::UnboundedReceiver<Message>) {
+    async fn meta_fixture() -> (PeerRegistry, String, mpsc::Receiver<Message>) {
         let presence = Arc::new(PresenceManager::new());
         let rooms = Arc::new(RoomManager::new());
         let metrics = Arc::new(FirehoseMetrics::new());
@@ -705,12 +756,12 @@ mod tests {
         // Pi registers first, *before* the app subscribes — so the app gets no
         // `room_announced` backfill and its channel only carries the
         // `room_meta_updated` pushes the tests assert on.
-        let (tx_pi, _rx_pi) = mpsc::unbounded_channel::<Message>();
+        let (tx_pi, _rx_pi) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let _ = reg
             .register(pi.clone(), make_meta("main"), tx_pi, None)
             .await;
 
-        let (tx_app, rx_app) = mpsc::unbounded_channel::<Message>();
+        let (tx_app, rx_app) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
         let _ = reg
             .register(app.clone(), make_meta("main"), tx_app, None)
             .await;
@@ -719,7 +770,7 @@ mod tests {
         (reg, pi, rx_app)
     }
 
-    fn recv_meta(rx: &mut mpsc::UnboundedReceiver<Message>) -> serde_json::Value {
+    fn recv_meta(rx: &mut mpsc::Receiver<Message>) -> serde_json::Value {
         let msg = rx
             .try_recv()
             .expect("subscriber must receive room_meta_updated");
@@ -934,5 +985,69 @@ mod tests {
             .await;
         let v = recv_meta(&mut rx_app);
         assert!(v["meta"].get("quota").is_none());
+    }
+
+    fn text(s: &str) -> Message {
+        Message::Text(s.to_string())
+    }
+
+    #[tokio::test]
+    async fn queue_full_evicts_only_that_conn_and_leaves_offline_to_unregister() {
+        let reg = make_registry();
+        let slow = "slow".to_string();
+        let healthy = "healthy".to_string();
+        let (tx_slow, mut rx_slow) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx_ok, _rx_ok) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let slow_conn = reg
+            .register(slow.clone(), make_meta("main"), tx_slow, None)
+            .await;
+        let _ = reg
+            .register(healthy.clone(), make_meta("main"), tx_ok, None)
+            .await;
+
+        // The slow conn never drains: the cap-th frame still fits, the next
+        // one evicts it and nothing is accepted afterwards.
+        for i in 0..OUTBOUND_QUEUE_CAP {
+            assert!(reg.forward_to_peer(&slow, text(&i.to_string())));
+        }
+        assert!(!reg.forward_to_peer(&slow, text("overflow")));
+        assert!(!reg.forward_to_peer(&slow, text("after eviction")));
+
+        // Every other connection keeps working.
+        assert!(reg.forward_to_peer(&healthy, text("still fine")));
+
+        // Neither a zombie nor a silent drop: the entry stays so that the
+        // routing task's own `unregister` still runs the offline transition.
+        assert!(reg.is_online(&slow));
+        for i in 0..OUTBOUND_QUEUE_CAP {
+            match rx_slow.recv().await {
+                Some(Message::Text(t)) => assert_eq!(t, i.to_string()),
+                other => panic!("expected frame {i} in order, got {other:?}"),
+            }
+        }
+        assert!(rx_slow.recv().await.is_none());
+        reg.unregister(&slow, "main", slow_conn).await;
+        assert!(!reg.is_online(&slow));
+        assert!(reg.is_online(&healthy));
+    }
+
+    #[tokio::test]
+    async fn queue_full_eviction_increments_the_backpressure_counter() {
+        let metrics = Arc::new(FirehoseMetrics::new());
+        let reg = PeerRegistry::new(
+            Arc::new(PresenceManager::new()),
+            Arc::new(RoomManager::new()),
+            metrics.clone(),
+        );
+        let slow = "slow".to_string();
+        let (tx_slow, _rx_slow) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        reg.register(slow.clone(), make_meta("main"), tx_slow, None)
+            .await;
+
+        for i in 0..OUTBOUND_QUEUE_CAP {
+            assert!(reg.forward_to_peer(&slow, text(&i.to_string())));
+        }
+        assert!(!reg.forward_to_peer(&slow, text("overflow")));
+        assert_eq!(metrics.backpressure_snapshot(), (1, 0));
     }
 }

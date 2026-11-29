@@ -9,6 +9,82 @@ import {
   MAX_PEERS_UPDATE_ENTRIES,
 } from "./peer_limits.js";
 
+
+/** Per-socket outbound admission gate (plan/90). One drain waiter per socket:
+ *  while a socket's write() returned false and the drain has not settled, any
+ *  further admission attempt is refused outright — no queueing, no retry. */
+const drainingSockets = new WeakSet<Socket>();
+
+/** plan/89 alignment: max bytes the broker will let one socket buffer. */
+const OUTBOUND_BUFFER_CAP_BYTES = 4 * 1024 * 1024;
+/** plan/89 alignment: max time a write(false) waits for drain before the
+ *  stalled connection is closed (it is provably unhealthy at that point). */
+const OUTBOUND_DRAIN_TIMEOUT_MS = 10_000;
+
+/**
+ * plan/90 — the single admission path every broker outbound write goes
+ *  through. Deliberately SYNCHRONOUS up to the write: refusals (socket gone,
+ *  gate busy, over-cap) throw synchronously so callers' try/catch sees them
+ *  without racing a promise. Rules:
+ *  - cap is checked BEFORE the write; over-cap refuses admission (the caller
+ *    treats the frame as undelivered) and the connection is destroyed —
+ *    a peer that lets 4 MiB+ pile up is stalled by construction.
+ *  - `write()` returning false means the kernel ACCEPTED the frame: the
+ *    transport-level receipt stands and the frame is never re-sent. Receipt
+ *    is admission on transport — the caller may claim delivery right away.
+ *  - when write() returns false, exactly ONE drain watcher + ONE watchdog
+ *    timer is armed in the background (`drainingSockets`): while it is
+ *    pending the gate refuses every further admission for that socket, so a
+ *    blocked socket never receives a second frame and no waiter/timer
+ *    pile-up is possible. No queue, no retry.
+ *  - drain settles the gate silently; error/close/timeout settle it AND
+ *    destroy only that socket via its own (identity-safe) lifecycle.
+ */
+function writeWithBackpressure(sock: Socket, data: string): Promise<void> {
+  if (!sock || sock.destroyed) {
+    throw new Error("socket not connected");
+  }
+  if (drainingSockets.has(sock)) {
+    throw new Error("outbound socket backpressure: socket is already waiting for drain");
+  }
+  if (sock.writableLength > OUTBOUND_BUFFER_CAP_BYTES) {
+    sock.destroy();
+    throw new Error(
+      `outbound socket backpressure: ${sock.writableLength} bytes buffered exceeds the ${OUTBOUND_BUFFER_CAP_BYTES}-byte cap`,
+    );
+  }
+  if (!sock.write(data)) {
+    armDrainWatcher(sock);
+  }
+  return Promise.resolve();
+}
+
+/** The one-per-socket drain watcher (plan/90). Never rejects — its failure
+ *  modes (close/error/timeout) destroy the socket and let the broker's own
+ *  close handler do the identity-safe roster cleanup. */
+function armDrainWatcher(sock: Socket): void {
+  drainingSockets.add(sock);
+  const settle = () => {
+    sock.off("drain", onDrain);
+    sock.off("error", onFail);
+    sock.off("close", onFail);
+    clearTimeout(timer);
+    drainingSockets.delete(sock);
+  };
+  const onDrain = () => settle();
+  const onFail = () => {
+    settle();
+    sock.destroy();
+  };
+  const timer = setTimeout(() => {
+    settle();
+    sock.destroy();
+  }, OUTBOUND_DRAIN_TIMEOUT_MS);
+  sock.once("drain", onDrain);
+  sock.once("error", onFail);
+  sock.once("close", onFail);
+}
+
 /**
  * Structured view of one mesh peer (plan/38). The `address` is the canonical
  * routing key; the other fields let a client group/label peers WITHOUT parsing
@@ -126,7 +202,7 @@ export interface ConditionalRemoteRouterHost {
 /** Local outcome of a cross-PC envelope injection. broker_remote uses this
  *  to construct the ACK envelope it sends back via the relay. plan/34: `busy`
  *  is gone — injection always delivers when the peer exists. */
-export type RemoteInjectStatus = "received" | "denied";
+export type RemoteInjectStatus = "received" | "denied" | "unknown";
 
 interface PeerConn {
   /** Clean leaf name (may carry a `#N` on a same-(cwd,name) collision). */
@@ -265,10 +341,14 @@ export class Broker {
     if (!peer) return "denied";
 
     const line = serialize(validated);
+    // plan/90: admission-refused (gate busy / over-cap / write threw) is NOT
+    // absence -- the frame simply was not admitted, so the honest outcome is
+    // UNKNOWN: the remote sender observes it via its existing timeout. Only
+    // proven absence or invalid targets keep returning DENIED.
     try {
-      peer.socket.write(line);
+      writeWithBackpressure(peer.socket, line);
     } catch {
-      return "denied";
+      return "unknown";
     }
     void this._appendAudit(validated, [targetName], "received", "relay");
     this.onRouted?.(validated, [targetName]);
@@ -385,8 +465,12 @@ export class Broker {
       address_assigned: conn.address,
       name_assigned: conn.name,
     };
+    // plan/90 site 2: register_ack goes through the same admission gate.
+    // Control frames are fire-and-forget: a refused admission destroys the
+    // candidate (a handshake that cannot complete is useless) and no
+    // retry/queue ever happens.
     try {
-      conn.socket.write(JSON.stringify(ack) + "\n");
+      void writeWithBackpressure(conn.socket, JSON.stringify(ack) + "\n").catch(() => {});
     } catch { /* peer hung up */ }
 
     // Notify others (peer_joined broadcast). The field carries the ADDRESS.
@@ -425,7 +509,10 @@ export class Broker {
         peers_detailed: this._allPeerInfos(),
       } as SystemBody,
     };
-    try { conn.socket.write(serialize(reply)); } catch { /* probe hung up */ }
+    // plan/90 site 3: observer probe reply through the same admission gate.
+    try {
+      void writeWithBackpressure(conn.socket, serialize(reply)).catch(() => {});
+    } catch { /* probe hung up */ }
     return true;
   }
 
@@ -541,7 +628,7 @@ export class Broker {
       if (!peer) continue;  // unknown peer: silent drop (sender times out)
 
       try {
-        peer.socket.write(line);
+        await writeWithBackpressure(peer.socket, line);
         delivered.push(targetName);
         if (isUnicast) {
           ackStatus = "received";
@@ -596,8 +683,11 @@ export class Broker {
       re: env.id,
       body,
     };
+    // plan/90 site 5: ACK-to-sender through the same admission gate. A refused
+    // admission silently drops this control frame (the sender re-observes
+    // delivery via its own timeout path); never retried, never queued.
     try {
-      sender.socket.write(serialize(ackEnv));
+      void writeWithBackpressure(sender.socket, serialize(ackEnv)).catch(() => {});
     } catch { /* sender dropped; close handler will fire */ }
   }
 
@@ -618,7 +708,10 @@ export class Broker {
       };
       const peer = this.peers.get(env.from);
       if (peer) {
-        try { peer.socket.write(serialize(reply)); } catch { /* ignored */ }
+        // plan/90 site 6: broker reply through the same admission gate.
+        try {
+          void writeWithBackpressure(peer.socket, serialize(reply)).catch(() => {});
+        } catch { /* ignored */ }
       }
       return;
     }
@@ -637,8 +730,10 @@ export class Broker {
         re: null,
         body,
       };
+      // plan/90 site 7: fanout through the same admission gate; a gated peer
+      // simply misses this best-effort system broadcast (no retry/queue).
       try {
-        peer.socket.write(serialize(env));
+        void writeWithBackpressure(peer.socket, serialize(env)).catch(() => {});
       } catch { /* ignored */ }
     }
   }

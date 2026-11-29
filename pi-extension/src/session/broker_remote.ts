@@ -85,7 +85,9 @@ interface PeersRequestBody {
 
 interface AckBody {
   type: "ack";
-  status: RemoteInjectStatus;
+  /** Wire-representable outcomes only: internal-only "unknown" is never
+   *  transmitted (see the suppression branch in _onEnvelope). */
+  status: Exclude<RemoteInjectStatus, "unknown">;
   target: string;
 }
 
@@ -592,6 +594,13 @@ export class BrokerRemote implements RemoteRouter, BrokerRemoteLifecycle {
 
     const status = this.broker.injectFromRemote(normalized);
     if (bodyType === "ack") return;
+    if (status === "unknown") {
+      // plan/90: backpressure/exception without absence proof — the local
+      // broker could not admit the frame, so there is no honest receipt to
+      // send. Suppressed entirely (no new wire status is ever transmitted);
+      // the remote sender observes the uncertainty via its existing timeout.
+      return;
+    }
 
     const ackBody: AckBody = {
       type: "ack",

@@ -6,7 +6,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::response::Response;
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use tokio::sync::mpsc;
 use tokio::time::{self, Duration};
 use tracing::{info, warn};
@@ -15,8 +15,52 @@ use crate::AppState;
 use crate::auth::challenge::{
     HELLO_TIMEOUT_MS, challenge_line, gen_nonce, parse_hello, verify_auth,
 };
+use crate::metrics::FirehoseMetrics;
+use crate::peers::registry::OUTBOUND_QUEUE_CAP;
 use crate::protocol::outer::{OuterEnvelope, parse_line};
 use crate::rooms::{QuotaInfo, RoomMeta, RoomMetaPatch};
+
+/// How long a socket write may stall before the peer peer is considered gone.
+/// `sink.send` only resolves once the whole frame is in the kernel socket, so
+/// a peer that stops reading parks the routing task here — and with it the
+/// heartbeat, which only fires from the same `select!`.
+const WRITE_STALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Slowest link a peer is assumed to have. Large frames legitimately take
+/// longer than the stall timeout to leave on a slow link (4 MiB at 32 KiB/s is
+/// ~2 min), so the deadline grows with the frame instead of cutting them off.
+const MIN_LINK_BYTES_PER_SEC: usize = 32 * 1024;
+
+fn write_deadline(msg: &Message) -> Duration {
+    let bytes = match msg {
+        Message::Text(t) => t.len(),
+        Message::Binary(b) => b.len(),
+        _ => 0,
+    };
+    WRITE_STALL_TIMEOUT + Duration::from_secs((bytes / MIN_LINK_BYTES_PER_SEC) as u64)
+}
+
+/// Sends one frame, giving up when the peer stops reading. Returns `false` on
+/// error or deadline, so callers treat a stalled peer exactly like a failed
+/// write.
+async fn send_within_deadline(
+    metrics: &FirehoseMetrics,
+    sink: &mut SplitSink<WebSocket, Message>,
+    msg: Message,
+) -> bool {
+    match time::timeout(write_deadline(&msg), sink.send(msg)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            warn!(error = %e, "socket write failed, closing connection");
+            false
+        }
+        Err(_) => {
+            warn!("socket write stalled past its deadline, closing connection");
+            metrics.inc_write_deadline_stall();
+            false
+        }
+    }
+}
 
 /// Axum route handler: validates the WebSocket upgrade and hands the upgraded
 /// socket to `handle_peer`, which owns the connection for its lifetime.
@@ -73,7 +117,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
 
     if let Err(e) = verify_auth(&nonce, &vk, &auth_text) {
         warn!(addr = %peer_addr, err = %e, "auth failed, closing");
-        let _ = sink.send(Message::Close(None)).await;
+        let _ = send_within_deadline(&state.metrics, &mut sink, Message::Close(None)).await;
         return;
     }
 
@@ -153,7 +197,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     let mesh_auth = state.mesh_auth.clone();
     let metrics = state.metrics.clone();
 
-    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
+    let (tx, mut rx) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
     let conn_id = registry
         .register(peer_id.clone(), room_meta, tx, lan_addr)
         .await;
@@ -237,7 +281,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                         metrics.inc_presence_suppressed(1);
                                     } else {
                                         last_presence_resp = Some(resp.clone());
-                                        if sink.send(Message::Text(resp)).await.is_err() {
+                                        if !send_within_deadline(&state.metrics, &mut sink, Message::Text(resp)).await {
                                             break;
                                         }
                                         metrics.inc_presence_emitted(1);
@@ -268,7 +312,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                             continue;
                                         }
                                         last_rooms_resp.insert(target_peer.clone(), resp.clone());
-                                        if sink.send(Message::Text(resp)).await.is_err() {
+                                        if !send_within_deadline(&state.metrics, &mut sink, Message::Text(resp)).await {
                                             break 'routing;
                                         }
                                         metrics.inc_rooms_emitted(1);
@@ -345,7 +389,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     {
                                         PiForwardResult::Forwarded => {}
                                         PiForwardResult::TransportError(err_msg) => {
-                                            if sink.send(err_msg).await.is_err() {
+                                            if !send_within_deadline(&state.metrics, &mut sink, err_msg).await {
                                                 break;
                                             }
                                         }
@@ -406,22 +450,59 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             result = rx.recv() => {
                 match result {
                     Some(msg) => {
-                        if sink.send(msg).await.is_err() {
+                        state.metrics.dec_queued();
+                        if !send_within_deadline(&state.metrics, &mut sink, msg).await {
                             break;
                         }
                     }
-                    None => break,
+                    None => {
+                        // Closed server-side (slow-consumer eviction): say
+                        // goodbye, then let the normal disconnect path run.
+                        let _ =
+                            send_within_deadline(&state.metrics, &mut sink, Message::Close(None)).await;
+                        break;
+                    }
                 }
             }
             _ = heartbeat.tick() => {
-                if sink.send(Message::Ping(Vec::new())).await.is_err() {
+                if !send_within_deadline(&state.metrics, &mut sink, Message::Ping(Vec::new())).await {
                     break;
                 }
             }
         }
     }
 
+    // Flush the undelivered outbound backlog of this dying connection so
+    // the /stats queued_frames gauge does not leak upward.
+    state.metrics.sub_queued(rx.len() as u64);
+
     registry.unregister(&peer_id, &room_id, conn_id).await;
     rooms.unsubscribe_all(&peer_id).await;
     info!(peer = %peer_short, room = %room_id, addr = %peer_addr, "disconnected");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_frames_get_the_flat_stall_timeout() {
+        assert_eq!(
+            write_deadline(&Message::Ping(Vec::new())),
+            WRITE_STALL_TIMEOUT
+        );
+        assert_eq!(
+            write_deadline(&Message::Text("x".repeat(2048))),
+            WRITE_STALL_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn deadline_grows_with_frame_size_for_slow_links() {
+        let four_mib = Message::Binary(vec![0u8; 4 * 1024 * 1024]);
+        assert_eq!(
+            write_deadline(&four_mib),
+            WRITE_STALL_TIMEOUT + Duration::from_secs(128)
+        );
+    }
 }

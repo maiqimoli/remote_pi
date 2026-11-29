@@ -1,10 +1,18 @@
+import 'dart:async';
+
+import 'package:app/data/platform/device_display_name.dart';
+import 'package:app/data/preferences/preferences.dart';
 import 'package:app/domain/session_state.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/image_bubble.dart';
 import 'package:app/ui/chat/widgets/thinking_card.dart';
 import 'package:app/ui/core/themes/themes.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
 
 // ---------------------------------------------------------------------------
 // UserBubble — right-aligned dark card
@@ -20,11 +28,16 @@ class UserBubble extends StatelessWidget {
     // the bubble. `pending` (sent over WS, Pi hasn't echoed yet) gets
     // reduced opacity + a small spinner; `failed` (no echo in 15s) gets
     // a red exclamation badge so the user knows to retry.
+    // Plan/93: a send the Pi never confirmed keeps its text instead of
+    // vanishing — `notSent` (no channel at send time, nothing left the
+    // device) and `unconfirmed` (transport was called, no echo in time)
+    // get a labelled row whose only action is copying the text back.
     final isPending = message.status == UserMsgStatus.pending;
     final isFailed = message.status == UserMsgStatus.failed;
     final isSteering = message.steering;
-    // Plan/30 — when an image is attached the bubble becomes an ImageBubble
-    // (thumbnail + caption); otherwise the existing text card.
+    final isUnconfirmed = message.status == UserMsgStatus.unconfirmed;
+    final needsCopy = message.status == UserMsgStatus.notSent || isUnconfirmed;
+    // An attached image uses a preview link and its own caption.
     final image = message.image;
     final colors = context.colors;
     final typo = context.typo;
@@ -63,63 +76,240 @@ class UserBubble extends StatelessWidget {
                       ),
                     ),
             ),
-            if (isPending || isSteering || isFailed || message.ts != null)
+            if (isPending ||
+                isSteering ||
+                isFailed ||
+                needsCopy ||
+                message.ts != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4, right: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (message.ts != null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: Text(
-                          '${message.ts!.hour.toString().padLeft(2, '0')}:${message.ts!.minute.toString().padLeft(2, '0')}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colors.muted,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Plan/93 — messages sent from this App say which
+                        // device sent them. The name is Flexible and the time
+                        // is not, so a long name can never push the time out.
+                        if (message.localOrigin && message.ts != null) ...[
+                          const Flexible(child: _DeviceName()),
+                          Text(
+                            ' · ',
+                            style: TextStyle(fontSize: 11, color: colors.muted),
                           ),
-                        ),
+                        ],
+                        if (message.ts != null)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Text(
+                              '${message.ts!.hour.toString().padLeft(2, '0')}:${message.ts!.minute.toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                        if (isPending || isSteering) ...[
+                          SizedBox(
+                            width: 10,
+                            height: 10,
+                            child: CircularProgressIndicator(
+                              color: colors.muted,
+                              strokeWidth: 1.2,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isSteering ? 'steering…' : 'sending…',
+                            style: typo.sansBody.copyWith(
+                              color: colors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ] else if (isFailed) ...[
+                          //LOCAL(fix): confirmed messages carry `ts` now, which
+                          //falls into this else when only the timestamp is
+                          //requested — render the red badge for genuine failures
+                          //only, never for delivered messages.
+                          Icon(
+                            LucideIcons.circleAlert,
+                            size: 12,
+                            color: colors.error,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'not delivered',
+                            style: typo.sansBody.copyWith(
+                              color: colors.error,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (needsCopy)
+                      _SendOutcomeRow(
+                        unconfirmed: isUnconfirmed,
+                        text: message.text,
                       ),
-                    if (isPending || isSteering) ...[
-                      SizedBox(
-                        width: 10,
-                        height: 10,
-                        child: CircularProgressIndicator(
-                          color: colors.muted,
-                          strokeWidth: 1.2,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isSteering ? 'steering…' : 'sending…',
-                        style: typo.sansBody.copyWith(
-                          color: colors.muted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ] else if (isFailed) ...[
-                      //LOCAL(fix): confirmed messages carry `ts` now, which
-                      //falls into this else when only the timestamp is
-                      //requested — render the red badge for genuine failures
-                      //only, never for delivered messages.
-                      Icon(
-                        LucideIcons.circleAlert,
-                        size: 12,
-                        color: colors.error,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'not delivered',
-                        style: typo.sansBody.copyWith(
-                          color: colors.error,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The local preference overrides the platform name only in this label.
+/// Single line: the surrounding Row ellipsizes it before it could push the
+/// time out.
+class _DeviceName extends StatefulWidget {
+  const _DeviceName();
+
+  @override
+  State<_DeviceName> createState() => _DeviceNameState();
+}
+
+class _DeviceNameState extends State<_DeviceName> {
+  @override
+  void initState() {
+    super.initState();
+    // Idempotent: every bubble shares the first read.
+    unawaited(DeviceDisplayName.resolve());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final label = context.select<Preferences, String?>(
+      (prefs) => prefs.chatDeviceLabel,
+    );
+    return ValueListenableBuilder<String?>(
+      valueListenable: DeviceDisplayName.name,
+      builder: (context, name, _) => Text(
+        label ?? name ?? _platformLabel(l),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 11, color: context.colors.muted),
+      ),
+    );
+  }
+}
+
+String _platformLabel(AppLocalizations l) {
+  if (kIsWeb) return l.msgDeviceGeneric;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => l.msgDeviceAndroid,
+    TargetPlatform.iOS => l.msgDeviceIos,
+    _ => l.msgDeviceGeneric,
+  };
+}
+
+/// Plan/93 — labelled outcome of a send the Pi never confirmed, plus its only
+/// recovery: copying the exact text back. Nothing here sends anything or
+/// touches the draft — whether to try again stays with the user.
+class _SendOutcomeRow extends StatelessWidget {
+  const _SendOutcomeRow({required this.unconfirmed, required this.text});
+
+  /// True when the transport was called (the Pi may have received the
+  /// message); false when the message is known not to have left the device.
+  final bool unconfirmed;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final colors = context.colors;
+    final tint = unconfirmed ? colors.warning : colors.error;
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.08),
+        border: Border.all(color: tint),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Icon(LucideIcons.circleAlert, size: 12, color: tint),
+          Text(
+            unconfirmed ? l.msgDeliveryUnconfirmed : l.msgNotSent,
+            style: context.typo.sansBody.copyWith(
+              color: colors.text,
+              fontSize: 11,
+            ),
+          ),
+          // Image-only send: nothing to copy, the bubble keeps the attachment.
+          if (text.trim().isNotEmpty) _CopyTextButton(text),
+        ],
+      ),
+    );
+  }
+}
+
+class _CopyTextButton extends StatefulWidget {
+  const _CopyTextButton(this.text);
+
+  final String text;
+
+  @override
+  State<_CopyTextButton> createState() => _CopyTextButtonState();
+}
+
+class _CopyTextButtonState extends State<_CopyTextButton> {
+  bool _copied = false;
+  Timer? _reset;
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _reset?.cancel();
+    _reset = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final tint = context.colors.accent;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _copy,
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: _copied ? l.msgCopied : l.msgCopyText,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _copied ? LucideIcons.check : LucideIcons.copy,
+                size: 12,
+                color: tint,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                _copied ? l.msgCopied : l.msgCopyText,
+                style: TextStyle(fontSize: 11, color: tint),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -148,9 +338,12 @@ class CompactionBubble extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: Color.alphaBlend(
+              colors.success.withValues(alpha: 0.08),
+              colors.surface,
+            ),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.border),
+            border: Border.all(color: colors.success),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -210,7 +403,17 @@ class AssistantBubble extends StatelessWidget {
 
   /// Show the "Pi · HH:mm" source row (first assistant row of a turn).
   final bool showMeta;
-  const AssistantBubble(this.message, {super.key, this.showMeta = false});
+
+  /// Number of consecutive identical failure notices represented by this row.
+  final int failureCount;
+  final bool historicalFailure;
+  const AssistantBubble(
+    this.message, {
+    super.key,
+    this.showMeta = false,
+    this.failureCount = 1,
+    this.historicalFailure = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -222,8 +425,22 @@ class AssistantBubble extends StatelessWidget {
     // sync layer) render as the dark ThinkingCard so history matches the
     // live streaming presentation instead of blending into the body.
     final text = message.text;
+    final colors = context.colors;
     final Widget content;
-    if (text.startsWith('💭')) {
+    if (message.failure case final failure?) {
+      content = _FailureNotice(
+        key: ValueKey((message.id, historicalFailure)),
+        historical: historicalFailure,
+        failure: failure,
+        code: message.failureCode,
+        detail:
+            message.failureCode == MessageFailureCode.providerError &&
+                failure == MessageFailure.providerError
+            ? message.failureDetail
+            : null,
+        count: failureCount,
+      );
+    } else if (text.startsWith('💭')) {
       content = ThinkingCard(text.replaceFirst(RegExp('^💭\\s*'), ''));
     } else {
       content = AgentMarkdown(text, selectable: true);
@@ -233,7 +450,6 @@ class AssistantBubble extends StatelessWidget {
     }
     // Source identity row — labels who produced this turn so foreign
     // content (e.g. cross-session bleed) is easier to tell apart.
-    final colors = context.colors;
     final ts = message.ts;
     return SizedBox(
       width: double.infinity,
@@ -273,6 +489,112 @@ class AssistantBubble extends StatelessWidget {
           content,
         ],
       ),
+    );
+  }
+}
+
+class _FailureNotice extends StatefulWidget {
+  const _FailureNotice({
+    super.key,
+    required this.failure,
+    required this.code,
+    required this.detail,
+    required this.count,
+    required this.historical,
+  });
+
+  final bool historical;
+  final MessageFailure failure;
+  final MessageFailureCode? code;
+  final String? detail;
+  final int count;
+
+  @override
+  State<_FailureNotice> createState() => _FailureNoticeState();
+}
+
+class _FailureNoticeState extends State<_FailureNotice> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l = AppLocalizations.of(context)!;
+    final genericProvider = widget.failure == MessageFailure.providerError;
+    final provider = widget.failure != MessageFailure.chatError;
+    final alertLabel = provider
+        ? l.providerGenericFailure
+        : l.chatOperationFailure;
+    final code = widget.code?.code;
+    final reason = switch (widget.failure) {
+      MessageFailure.providerRestriction => l.providerRestrictionFailure,
+      MessageFailure.providerError =>
+        widget.detail ?? l.providerFailureNoReason,
+      MessageFailure.chatError => null,
+    };
+    // Archived details stay expandable but are not an active failure alert.
+    final label = widget.historical ? reason ?? alertLabel : alertLabel;
+    final summary = switch (widget.failure) {
+      MessageFailure.providerRestriction when widget.historical => label,
+      MessageFailure.providerRestriction => '$label — $reason',
+      MessageFailure.providerError => widget.detail ?? label,
+      MessageFailure.chatError when code != null => '$label — $code',
+      _ => label,
+    };
+    final prefix = genericProvider && !widget.historical ? '❗ ' : '';
+    final count = widget.count > 1 ? '×${widget.count}' : null;
+    final header = Semantics(
+      container: true,
+      button: true,
+      expanded: _expanded,
+      label: count == null ? label : '$label $count',
+      child: InkWell(
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: ExcludeSemantics(
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$prefix${_expanded ? label : summary}',
+                  maxLines: _expanded ? null : 1,
+                  overflow: _expanded ? null : TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: widget.historical
+                        ? colors.muted
+                        : genericProvider
+                        ? colors.error
+                        : colors.text,
+                  ),
+                ),
+              ),
+              if (count != null) ...[
+                const SizedBox(width: 8),
+                Text(count, style: context.typo.monoSmall),
+              ],
+              const SizedBox(width: 4),
+              Icon(
+                _expanded ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: colors.muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!_expanded) return header;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        header,
+        for (final line in [?code, ?reason])
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(line, style: context.typo.monoSmall),
+            ),
+          ),
+      ],
     );
   }
 }

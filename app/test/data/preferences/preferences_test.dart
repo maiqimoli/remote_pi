@@ -203,6 +203,73 @@ void main() {
       expect(calls, 1);
     });
 
+    test('sendUndoSeconds defaults to 3', () async {
+      final store = _FakeSecureStorage();
+      final p = Preferences(store);
+      expect(p.sendUndoSeconds, 3);
+      await p.load();
+      expect(p.sendUndoSeconds, 3);
+    });
+
+    test('sendUndoSeconds round-trips 0/5/10 through storage', () async {
+      final store = _FakeSecureStorage();
+      final p = Preferences(store);
+      await p.load();
+      for (final seconds in const [0, 5, 10]) {
+        await p.setSendUndoSeconds(seconds);
+        expect(p.sendUndoSeconds, seconds);
+        expect(
+          await store.read(key: 'prefs.send_undo_seconds'),
+          seconds.toString(),
+        );
+        final reloaded = Preferences(store);
+        await reloaded.load();
+        expect(reloaded.sendUndoSeconds, seconds);
+      }
+    });
+
+    test('invalid sendUndoSeconds falls back to the 3s default', () async {
+      final store = _FakeSecureStorage();
+      // A stale/corrupt persisted value must never break the composer.
+      await store.write(key: 'prefs.send_undo_seconds', value: '7');
+      final p = Preferences(store);
+      await p.load();
+      expect(p.sendUndoSeconds, 3);
+
+      await p.setSendUndoSeconds(2);
+      expect(p.sendUndoSeconds, 3);
+      expect(await store.read(key: 'prefs.send_undo_seconds'), '3');
+    });
+
+    test('chat device label trims, persists, and clears', () async {
+      final store = _FakeSecureStorage();
+      final p = Preferences(store);
+      var notifications = 0;
+      p.addListener(() => notifications++);
+      await p.load();
+      expect(p.chatDeviceLabel, isNull);
+
+      await p.setChatDeviceLabel('  荣耀手机  ');
+      expect(p.chatDeviceLabel, '荣耀手机');
+      expect(notifications, 1);
+      await p.setChatDeviceLabel('荣耀手机');
+      expect(notifications, 1);
+
+      final reloaded = Preferences(store);
+      await reloaded.load();
+      expect(reloaded.chatDeviceLabel, '荣耀手机');
+
+      for (final clearValue in [null, '', '   ']) {
+        await p.setChatDeviceLabel('My phone');
+        await p.setChatDeviceLabel(clearValue);
+        expect(p.chatDeviceLabel, isNull);
+        expect(await store.read(key: 'prefs.chat_device_label'), isNull);
+        await reloaded.load();
+        expect(reloaded.chatDeviceLabel, isNull);
+      }
+      expect(notifications, 7);
+    });
+
     test('setSelectedRoom with null epk clears the selection', () async {
       final store = _FakeSecureStorage();
       final p = Preferences(store);

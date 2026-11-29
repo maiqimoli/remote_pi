@@ -52,6 +52,9 @@ class _FakeActions implements IActionsRepository {
   }
 
   @override
+  ModelsCatalogue? get cachedModels => null;
+
+  @override
   ActiveRoomMeta get activeRoomMeta => meta;
 
   @override
@@ -91,6 +94,7 @@ void main() {
       ..next = PickedImage(
         bytes: Uint8List.fromList([10, 20, 30]),
         mime: 'image/jpeg',
+        filename: 'chosen.png',
       );
     final vm = AttachmentViewModel(picker, _FakeActions());
     await vm.pickFromGallery();
@@ -98,6 +102,7 @@ void main() {
     final msg = vm.takeImageForSend();
     expect(msg, isNotNull);
     expect(msg!.mime, 'image/jpeg');
+    expect(msg.filename, 'chosen.png');
     expect(base64Decode(msg.data), [10, 20, 30]);
     expect(vm.state, isA<AttachmentEmpty>());
     expect(vm.takeImageForSend(), isNull); // nothing left

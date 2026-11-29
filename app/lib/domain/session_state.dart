@@ -15,6 +15,13 @@ sealed class ChatMessage {
   const ChatMessage({required this.id, this.ts});
 }
 
+/// The composer still owns this draft; it need not discard text or images.
+class DraftSendRejected implements Exception {
+  final bool localWriteFailed;
+  const DraftSendRejected.localWrite() : localWriteFailed = true;
+  const DraftSendRejected.sessionChanged() : localWriteFailed = false;
+}
+
 /// Plan/24-fix-app-source-of-truth: every UserMsg is tagged with the
 /// lifecycle stage of its rebroadcast. `pending` = sent over WS but Pi
 /// hasn't echoed it back yet; `confirmed` = Pi rebroadcast it (or it
@@ -25,7 +32,19 @@ sealed class ChatMessage {
 /// from before this fix was effectively confirmed (the Pi wasn't
 /// rebroadcasting then, but the local cache treated it as
 /// authoritative).
-enum UserMsgStatus { pending, confirmed, failed }
+enum UserMsgStatus {
+  pending,
+  confirmed,
+  failed,
+
+  /// Plan/93 — this App never called transport (e.g. offline or the original
+  /// send target changed while saving), so the message did not leave it.
+  notSent,
+
+  /// Plan/93 — the transport was called but the Pi never echoed the id. The
+  /// Pi may or may not have received it; the App cannot tell.
+  unconfirmed,
+}
 
 /// Plan/30 — an image attached to a user message. Carries the JPEG bytes
 /// base64-encoded plus its mime type, mirroring the SDK's `ImageContent`.
@@ -38,14 +57,35 @@ class MessageImage {
   /// Mime type, e.g. `image/jpeg`.
   final String mime;
 
-  const MessageImage({required this.data, required this.mime});
+  /// Original picker basename, when known on the sending device. Local only.
+  final String? filename;
+
+  const MessageImage({required this.data, required this.mime, this.filename});
+
+  /// Never retain a directory or a basename that could disrupt the UI.
+  static String? safeFilename(String? value) {
+    final name = value?.split(RegExp(r'[/\\]')).last.trim();
+    if (name == null ||
+        name.isEmpty ||
+        name == '.' ||
+        name == '..' ||
+        RegExp(
+          r'[\x00-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]',
+        ).hasMatch(name)) {
+      return null;
+    }
+    return name;
+  }
 
   @override
   bool operator ==(Object other) =>
-      other is MessageImage && other.data == data && other.mime == mime;
+      other is MessageImage &&
+      other.data == data &&
+      other.mime == mime &&
+      other.filename == filename;
 
   @override
-  int get hashCode => Object.hash(data, mime);
+  int get hashCode => Object.hash(data, mime, filename);
 }
 
 /// Android-owned queued follow-up shown above the composer. Protocol-free
@@ -84,21 +124,31 @@ class UserMsg extends ChatMessage {
   /// messages, which is every message before this feature.
   final MessageImage? image;
 
+  /// Plan/93 — sent from this App on this device. Drives the local
+  /// `<device> · HH:mm` label only; it is never serialized to the wire.
+  final bool localOrigin;
+
   const UserMsg({
     required super.id,
     required this.text,
     this.status = UserMsgStatus.confirmed,
     this.steering = false,
     this.image,
+    this.localOrigin = false,
     super.ts,
   });
 
-  UserMsg copyWith({UserMsgStatus? status, bool? steering}) => UserMsg(
+  UserMsg copyWith({
+    UserMsgStatus? status,
+    bool? steering,
+    bool? localOrigin,
+  }) => UserMsg(
     id: id,
     text: text,
     status: status ?? this.status,
     steering: steering ?? this.steering,
     image: image,
+    localOrigin: localOrigin ?? this.localOrigin,
   );
 
   @override
@@ -114,16 +164,94 @@ class UserMsg extends ChatMessage {
   int get hashCode => Object.hash(id, text, status, steering, image);
 }
 
+enum MessageFailure { providerRestriction, providerError, chatError }
+
+/// Safe diagnostic values for persisted chat notices, never raw error details.
+enum MessageFailureCode {
+  providerError('provider_error'),
+  internalError('internal_error'),
+  contentBlocked('content_blocked'),
+  contentRestricted('content_restricted'),
+  contentFilter('content_filter'),
+  toolApprovalRequired('tool_approval_required'),
+  invalidMessage('invalid_message'),
+  unsupportedType('unsupported_type'),
+  tooLarge('too_large'),
+  rateLimited('rate_limited'),
+  timeout('timeout');
+
+  const MessageFailureCode(this.code);
+  final String code;
+
+  static MessageFailureCode? fromCode(Object? code) {
+    for (final value in values) {
+      if (value.code == code) return value;
+    }
+    return null;
+  }
+}
+
 class AssistantMsg extends ChatMessage {
   final String text;
-  const AssistantMsg({required super.id, required this.text, super.ts});
+  final MessageFailure? failure;
+  final MessageFailureCode? failureCode;
+  final String? failureDetail;
+
+  /// Explicitly correlated failed prompt; null for inferred or legacy notices.
+  final String? retryUserId;
+  const AssistantMsg({
+    required super.id,
+    required this.text,
+    this.failure,
+    this.failureCode,
+    this.failureDetail,
+    this.retryUserId,
+    super.ts,
+  });
 
   @override
   bool operator ==(Object other) =>
-      other is AssistantMsg && other.id == id && other.text == text;
+      other is AssistantMsg &&
+      other.id == id &&
+      other.text == text &&
+      other.failure == failure &&
+      other.failureCode == failureCode &&
+      other.failureDetail == failureDetail &&
+      other.retryUserId == retryUserId;
 
   @override
-  int get hashCode => Object.hash(id, text);
+  int get hashCode =>
+      Object.hash(id, text, failure, failureCode, failureDetail, retryUserId);
+}
+
+/// Only retry the latest prompt in the room, without guessing from adjacency.
+UserMsg? retryableLastUserMessage(List<ChatMessage> messages) {
+  AssistantMsg? lastResponse;
+  for (final message in messages.reversed) {
+    if (message is CompactionMsg) return null;
+    if (message is AssistantMsg) lastResponse ??= message;
+    if (message is! UserMsg) continue;
+    if (message.id.isEmpty ||
+        message.steering ||
+        (message.text.trim().isEmpty && message.image == null) ||
+        messages.whereType<UserMsg>().where((m) => m.id == message.id).length !=
+            1) {
+      return null;
+    }
+    if (message.status == UserMsgStatus.notSent &&
+        message.localOrigin &&
+        lastResponse == null) {
+      return message;
+    }
+    if (message.status == UserMsgStatus.confirmed &&
+        (lastResponse?.failure == MessageFailure.providerError ||
+            lastResponse?.failure == MessageFailure.providerRestriction) &&
+        lastResponse?.retryUserId == message.id) {
+      return message;
+    }
+    return null;
+  }
+  return null;
 }
 
 class ToolEvent extends ChatMessage {
@@ -206,6 +334,7 @@ class CompactionMsg extends ChatMessage {
 class StreamingMessage {
   final String inReplyTo; // id of the UserMsg being answered
   final String buffer;
+
   ///LOCAL(patch): accumulated reasoning deltas (kind:'thinking' chunks).
   /// Rendered as a distinct muted section above [buffer]; finalized as a
   /// "💭 "-prefixed assistant row so history styling matches replay.

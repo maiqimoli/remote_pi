@@ -30,6 +30,10 @@ pub struct Stats {
     pub peers: usize,
     /// (peer_id, room_id) keys with at least one live connection.
     pub rooms: usize,
+    pub queue_full_evictions: u64,
+    pub write_deadline_stalls: u64,
+    /// Live outbound queue depth across all connections (gauge).
+    pub queued_frames: u64,
     /// Top connected peers, descending by conns.
     pub peers_detail: Vec<PeerStat>,
 }
@@ -70,6 +74,7 @@ pub async fn get_stats(
         Some(t) if t == want => {}
         _ => return Err(StatusCode::UNAUTHORIZED),
     }
+    let (queue_full_evictions, write_deadline_stalls) = state.metrics.backpressure_snapshot();
     Ok(Json(Stats {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
@@ -77,6 +82,9 @@ pub async fn get_stats(
         conns: state.registry.online_count(),
         peers: state.registry.online_peers(),
         rooms: state.registry.active_rooms(),
+        queue_full_evictions,
+        write_deadline_stalls,
+        queued_frames: state.metrics.queued_frames(),
         peers_detail: state
             .registry
             .peer_detail(8)

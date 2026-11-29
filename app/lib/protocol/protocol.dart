@@ -40,13 +40,13 @@ sealed class ControlInbound {
         // or nested under `meta.working`; read both for forward-compat.
         final rawWorking =
             (j['working'] as bool?) ?? (metaJson?['working'] as bool?);
-        final rawQuota =
-            j['quota'] is Map<String, dynamic>
-                ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
-                : (metaJson?['quota'] is Map<String, dynamic>
-                    ? QuotaSnapshot.fromJson(
-                        metaJson!['quota'] as Map<String, dynamic>)
-                    : null);
+        final rawQuota = j['quota'] is Map<String, dynamic>
+            ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
+            : (metaJson?['quota'] is Map<String, dynamic>
+                  ? QuotaSnapshot.fromJson(
+                      metaJson!['quota'] as Map<String, dynamic>,
+                    )
+                  : null);
         return RoomAnnounced(
           peer: j['peer'] as String,
           roomId: j['room_id'] as String,
@@ -221,9 +221,7 @@ class QuotaTrend {
       other is QuotaTrend &&
       other.span == span &&
       other.pct.length == pct.length &&
-      Iterable<int>.generate(
-        pct.length,
-      ).every((i) => other.pct[i] == pct[i]);
+      Iterable<int>.generate(pct.length).every((i) => other.pct[i] == pct[i]);
 
   @override
   int get hashCode => Object.hash(span, Object.hashAll(pct));
@@ -399,7 +397,9 @@ class RoomInfo {
         : thinking as ThinkingLevel?,
     working: working ?? this.working,
     instance: instance ?? this.instance,
-    quota: identical(quota, _kRoomInfoUnset) ? this.quota : quota as QuotaSnapshot?,
+    quota: identical(quota, _kRoomInfoUnset)
+        ? this.quota
+        : quota as QuotaSnapshot?,
   );
 
   @override
@@ -416,8 +416,17 @@ class RoomInfo {
       other.instance == instance;
 
   @override
-  int get hashCode =>
-      Object.hash(roomId, name, cwd, startedAt, model, thinking, working, quota, instance);
+  int get hashCode => Object.hash(
+    roomId,
+    name,
+    cwd,
+    startedAt,
+    model,
+    thinking,
+    working,
+    quota,
+    instance,
+  );
 }
 
 class RoomAnnounced extends ControlInbound {
@@ -720,6 +729,7 @@ class Cancel extends ClientMessage {
 
 class Ping extends ClientMessage {
   final String id;
+
   ///LOCAL(patch room scoping): the room the app is currently viewing.
   ///The heartbeat carries it so each session can decide whether the
   ///device is still attached to *its* room (attach refresh) or moved
@@ -761,13 +771,15 @@ class PairRequest extends ClientMessage {
 class SessionSync extends ClientMessage {
   final String id;
   final int? limit;
-  SessionSync({required this.id, this.limit});
+  final String? taskProgressRoom;
+  SessionSync({required this.id, this.limit, this.taskProgressRoom});
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'session_sync',
     'id': id,
     if (limit != null) 'limit': limit,
+    if (taskProgressRoom != null) 'task_progress_room': taskProgressRoom,
   };
 }
 
@@ -970,6 +982,7 @@ sealed class ServerMessage {
       // Plan/32 — Pi-extension emits this when a context compaction finishes.
       'compaction' => Compaction.fromJson(json),
       'session_history' => SessionHistory.fromJson(json),
+      'task_progress' => TaskProgressSnapshot.fromJson(json),
       'bye' => Bye.fromJson(json),
       'action_ok' => ActionOk.fromJson(json),
       'action_error' => ActionError.fromJson(json),
@@ -987,9 +1000,11 @@ sealed class ServerMessage {
 class AgentChunk extends ServerMessage {
   final String inReplyTo;
   final String delta;
+
   ///LOCAL(patch): delta kind — 'thinking' for reasoning deltas (remote-pi
   /// bridge emits them during PC-initiated turns). Null/other = body text.
   final String? kind;
+
   ///LOCAL(patch room scoping): session room id the chunk belongs to. Null
   ///on old extensions → treated as current room (back-compat).
   final String? room;
@@ -1011,6 +1026,7 @@ class AgentChunk extends ServerMessage {
 class AgentDone extends ServerMessage {
   final String inReplyTo;
   final Usage? usage;
+
   ///LOCAL(patch room scoping): session room id; null = old extension.
   final String? room;
   AgentDone({required this.inReplyTo, this.usage, this.room});
@@ -1062,7 +1078,7 @@ class ErrorMessage extends ServerMessage {
 
   factory ErrorMessage.fromJson(Map<String, dynamic> j) => ErrorMessage(
     inReplyTo: j['in_reply_to'] as String?,
-    code: j['code'] as String,
+    code: j['code'] is String ? j['code'] as String : '',
     message: j['message'] as String,
   );
 }
@@ -1323,6 +1339,112 @@ class Compaction extends ServerMessage {
 }
 
 // ---------------------------------------------------------------------------
+// Task progress is a full, session-scoped replacement, separate from history.
+enum TaskProgressStatus {
+  queued,
+  running,
+  complete,
+  failed,
+  paused,
+  stopped,
+  rejected,
+  unknown;
+
+  bool get isTerminal => switch (this) {
+    complete || failed || stopped || rejected => true,
+    _ => false,
+  };
+
+  static TaskProgressStatus _decode(Object? value) => switch (value) {
+    'queued' => queued,
+    'running' => running,
+    'complete' => complete,
+    'failed' => failed,
+    'paused' => paused,
+    'stopped' => stopped,
+    'rejected' => rejected,
+    _ => unknown,
+  };
+}
+
+typedef TaskProgressStage = ({
+  String id,
+  TaskProgressStatus status,
+  int? number,
+});
+typedef TaskProgressRun = ({
+  String id,
+  TaskProgressStatus status,
+  List<TaskProgressStage> stages,
+});
+
+class TaskProgressSnapshot extends ServerMessage {
+  final String room;
+  final String sessionId;
+  final String? inReplyTo;
+  final List<TaskProgressRun> runs;
+
+  const TaskProgressSnapshot._(
+    this.room,
+    this.sessionId,
+    this.inReplyTo,
+    this.runs,
+  );
+
+  factory TaskProgressSnapshot.fromJson(Map<String, dynamic> json) {
+    return TaskProgressSnapshot._(
+      _id(json['room']),
+      _id(json['session_id']),
+      json.containsKey('in_reply_to') ? _id(json['in_reply_to']) : null,
+      _rows(
+        json['runs'],
+        (run, id) => (
+          id: id,
+          status: TaskProgressStatus._decode(run['state']),
+          stages: run.containsKey('stages')
+              ? _rows(
+                  run['stages'],
+                  (stage, id) => (
+                    id: id,
+                    status: TaskProgressStatus._decode(stage['state']),
+                    number: _stageNumber(stage['label']),
+                  ),
+                )
+              : const <TaskProgressStage>[],
+        ),
+      ),
+    );
+  }
+
+  static String _id(Object? value) {
+    if (value is String && value.isNotEmpty) return value;
+    throw const FormatException('Invalid task progress identifier');
+  }
+
+  static List<T> _rows<T>(
+    Object? raw,
+    T Function(Map<String, dynamic>, String) decode,
+  ) {
+    if (raw is! List) throw const FormatException('Invalid task progress list');
+    final seen = <String>{};
+    return List.unmodifiable([
+      for (final row in raw.take(16))
+        if (row case final Map<String, dynamic> map)
+          if (seen.add(_id(map['id'])))
+            decode(map, map['id'] as String)
+          else
+            ...<T>[]
+        else
+          throw const FormatException('Invalid task progress row'),
+    ]);
+  }
+
+  static final _safeStage = RegExp(r'^Stage ([1-9]|1[0-6])$');
+  static int? _stageNumber(Object? label) => label is String
+      ? int.tryParse(_safeStage.firstMatch(label)?.group(1) ?? '')
+      : null;
+}
+
 // SessionHistory + embedded event types
 // ---------------------------------------------------------------------------
 
@@ -1383,6 +1505,7 @@ sealed class SessionHistoryEvent {
       ),
       'agent_message' => AgentMessageEvt(
         ts: ts,
+        id: j['id'] as String?,
         inReplyTo: j['in_reply_to'] as String,
         text: j['text'] as String,
       ),
@@ -1439,10 +1562,13 @@ class ToolResultEvt extends SessionHistoryEvent {
 }
 
 class AgentMessageEvt extends SessionHistoryEvent {
+  /// Existing optional opaque history ID; absent in legacy multi-block frames.
+  final String? id;
   final String inReplyTo;
   final String text;
   const AgentMessageEvt({
     required super.ts,
+    this.id,
     required this.inReplyTo,
     required this.text,
   });
@@ -1684,21 +1810,20 @@ class AskQuestionWire {
   });
 
   factory AskQuestionWire.fromJson(Map<String, dynamic> j) => AskQuestionWire(
-        id: j['id'] as String? ?? '',
-        label: (j['label'] as String?) ?? (j['prompt'] as String?) ?? '',
-        prompt: j['prompt'] as String? ?? '',
-        type: AskQuestionWireType.fromWire(j['type'] as String?) ??
-            AskQuestionWireType.single,
-        required: (j['required'] as bool?) ?? false,
-        presentedType:
-            AskQuestionWireType.fromWire(j['presentedType'] as String?),
-        requestedType:
-            AskQuestionWireType.fromWire(j['requestedType'] as String?),
-        options: (j['options'] as List<dynamic>? ?? const <dynamic>[])
-            .whereType<Map>()
-            .map((m) => AskOptionWire.fromJson(m.cast<String, dynamic>()))
-            .toList(growable: false),
-      );
+    id: j['id'] as String? ?? '',
+    label: (j['label'] as String?) ?? (j['prompt'] as String?) ?? '',
+    prompt: j['prompt'] as String? ?? '',
+    type:
+        AskQuestionWireType.fromWire(j['type'] as String?) ??
+        AskQuestionWireType.single,
+    required: (j['required'] as bool?) ?? false,
+    presentedType: AskQuestionWireType.fromWire(j['presentedType'] as String?),
+    requestedType: AskQuestionWireType.fromWire(j['requestedType'] as String?),
+    options: (j['options'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map>()
+        .map((m) => AskOptionWire.fromJson(m.cast<String, dynamic>()))
+        .toList(growable: false),
+  );
 }
 
 /// Optional pi-ask enrichment on an `extension_ui_request`. When present, the
@@ -1719,7 +1844,8 @@ class AskEnrichmentWire {
     this.questions = const <AskQuestionWire>[],
   });
 
-  factory AskEnrichmentWire.fromJson(Map<String, dynamic> j) => AskEnrichmentWire(
+  factory AskEnrichmentWire.fromJson(Map<String, dynamic> j) =>
+      AskEnrichmentWire(
         flowId: j['flow_id'] as String? ?? '',
         toolCallId: j['tool_call_id'] as String?,
         source: (j['source'] as String?) ?? 'tool',
@@ -1759,7 +1885,8 @@ class ExtensionUiRequest extends ServerMessage {
   factory ExtensionUiRequest.fromJson(Map<String, dynamic> j) =>
       ExtensionUiRequest(
         id: j['id'] as String? ?? '',
-        method: ExtensionUiMethod.fromWire(j['method'] as String?) ??
+        method:
+            ExtensionUiMethod.fromWire(j['method'] as String?) ??
             ExtensionUiMethod.select,
         title: j['title'] as String?,
         message: j['message'] as String?,
@@ -1792,7 +1919,9 @@ class AskAnswerWire {
   Map<String, dynamic> toJson() {
     final m = <String, dynamic>{};
     if (values.isNotEmpty) m['values'] = values;
-    if (customText != null && customText!.isNotEmpty) m['customText'] = customText;
+    if (customText != null && customText!.isNotEmpty) {
+      m['customText'] = customText;
+    }
     if (note != null && note!.isNotEmpty) m['note'] = note;
     if (optionNotes.isNotEmpty) m['optionNotes'] = optionNotes;
     return m;
@@ -1804,6 +1933,7 @@ class AskAnswerWire {
 class AskResponseEnrichmentWire {
   final String flowId;
   final bool isCancel;
+
   /// 'submit' | 'elaborate' (null when cancel). Raw string for forward-compat.
   final String? mode;
   final Map<String, AskAnswerWire> answers;

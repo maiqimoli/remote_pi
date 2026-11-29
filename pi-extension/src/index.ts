@@ -78,6 +78,7 @@ import {
   createExtensionUiBridge,
   type ExtensionUiBridge,
 } from "./extension_ui_bridge.js";
+import { SessionTaskProgress } from "./task_progress.js";
 import { roomIdFor } from "./rooms.js";
 import { policyConfirmer } from "./policy/confirmation.js";
 import { registerAgentTools, type QuotaReadout } from "./session/tools.js";
@@ -107,6 +108,7 @@ import { installService, uninstallService, linkCliBinaries, unlinkCliBinaries, L
 import {
   defaultAgentName,
   effectiveAutoStartRelay,
+  effectiveRegisterTakeover,
   loadLocalConfig,
   localConfigExists,
   saveLocalConfig,
@@ -776,12 +778,15 @@ async function _deliverImageUserMessage(
   const seededTurnId = !shouldSteer || _currentTurnId === null;
   if (seededTurnId) _currentTurnId = msg.id;
 
+  if (shouldSteer) _pendingSteerIds.add(msg.id);
   const wake = _wakeAgent(
     _contentFromUserMessage(msg),
     `app user_message id=${msg.id} (+${msg.images?.length ?? 0} image)`,
     "steer",
+    msg.id,
   );
   if (!wake.ok) {
+    if (shouldSteer) _pendingSteerIds.delete(msg.id);
     if (seededTurnId) _currentTurnId = previousTurnId;
     sender.send({
       type: "error",
@@ -792,7 +797,6 @@ async function _deliverImageUserMessage(
     return;
   }
 
-  if (shouldSteer) _trackPendingSteer(msg.id, msg.text);
   _echoUserMessage(msg, shouldSteer);
 }
 
@@ -907,24 +911,70 @@ function _refreshFooter(ctx?: { ui?: { setStatus?: unknown; setTitle?: unknown }
 // replay). Cleared on _goIdle.
 let _sessionStartedAt: number | null = null;
 
-// Snapshot of agent messages, captured on every agent_end event. Used to
-// answer session_sync. Cleared on _goIdle.
+// Transcript mirror fed by message_end and rebuilt from the persisted active branch.
 type BufferMsg = {
   role: "user" | "assistant" | "toolResult" | string;
   content?: unknown;
   timestamp?: number;
+  clientMessageId?: string;
+  replyTo?: string;
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
+  /** Internal SDK outcome retained for replay; never added to the wire schema. */
+  stopReason?: string;
+  errorMessage?: string;
+  /** Existing live turn correlation, captured before agent_end clears it. */
+  failureTurnId?: string;
   usage?: { input?: number; output?: number };
   /** Plan/32: pre-compaction token count, set on the synthetic
    *  `role:"compaction"` marker pushed in `session_compact`. */
   tokensBefore?: number;
 };
 let _messageBuffer: BufferMsg[] = [];
-type PendingSteer = { id: string; text: string };
-let _pendingSteers: PendingSteer[] = [];
-let _lastConsumedSteerText: string | null = null;
+const _pendingSteerIds = new Set<string>();
+let _historyRunUserId: string | undefined;
+let _historySteerReplyTo: string | undefined;
+const HISTORY_REPLY = "remote-pi:history-reply";
+
+function _historyUserId(message: BufferMsg): string {
+  return typeof message.clientMessageId === "string" && message.clientMessageId !== ""
+    ? message.clientMessageId
+    : `sync_${typeof message.timestamp === "number" ? message.timestamp : 0}`;
+}
+
+function _rebuildMessageBuffer(ctx: ExtensionContext): void {
+  const branch = ctx.sessionManager?.getBranch();
+  if (!branch) return;
+  const replyOverrides = new Map<string, Pick<BufferMsg, "replyTo" | "failureTurnId">>();
+  // A tree selection can stop at the assistant entry, before its metadata.
+  // Only apply metadata by its exact entry ID to messages on the active branch.
+  for (const entry of ctx.sessionManager.getEntries?.() ?? branch) {
+    if (entry.type !== "custom" || entry.customType !== HISTORY_REPLY) continue;
+    const data = entry.data as { entryId?: unknown; replyTo?: unknown; failureTurnId?: unknown } | undefined;
+    if (typeof data?.entryId === "string") {
+      replyOverrides.set(data.entryId, {
+        ...(typeof data.replyTo === "string" ? { replyTo: data.replyTo } : {}),
+        ...(typeof data.failureTurnId === "string" ? { failureTurnId: data.failureTurnId } : {}),
+      });
+    }
+  }
+  _messageBuffer = [];
+  for (const entry of branch) {
+    if (entry.type === "compaction") {
+      _messageBuffer.push({
+        role: "compaction", content: entry.summary,
+        timestamp: Date.parse(entry.timestamp) || 0, tokensBefore: entry.tokensBefore,
+      });
+    } else if (entry.type === "message") {
+      const m = entry.message as BufferMsg;
+      if (m.role === "user" || m.role === "assistant" || m.role === "toolResult") {
+        const override = m.role === "assistant" ? replyOverrides.get(entry.id) : undefined;
+        _messageBuffer.push(override ? { ...m, ...override } : m);
+      }
+    }
+  }
+}
 
 type AndroidQueuedItem = QueuedMessageItem & { editable: true };
 let _queuedItems: AndroidQueuedItem[] = [];
@@ -982,34 +1032,13 @@ function _isBusyForQueueDrain(): boolean {
   return _currentTurnId !== null || _myRoomMeta?.working === true;
 }
 
-function _normalizeSteerText(text: string): string {
-  return text.trim();
-}
-
-function _trackPendingSteer(id: string, text: string): void {
-  const key = _normalizeSteerText(text);
-  if (!key) return;
-  _pendingSteers.push({ id, text: key });
-}
-
-function _consumePendingSteerForStartedUser(text: string): string | null {
-  if (_pendingSteers.length === 0) return null;
-  const key = _normalizeSteerText(text);
-  const index = key ? _pendingSteers.findIndex((item) => item.text === key) : -1;
-  const [item] = _pendingSteers.splice(index >= 0 ? index : 0, 1);
-  return item?.id ?? null;
-}
-
-function _broadcastConsumedSteerForUserContent(content: unknown): void {
-  const text = _stringifyContent(content);
-  if (_lastConsumedSteerText === text) {
-    _lastConsumedSteerText = null;
-    return;
+function _broadcastConsumedSteer(message: BufferMsg): void {
+  // On old SDKs the ID is absent. Never acknowledge a different input by
+  // guessing from text or queue order. Deleting by ID also dedupes start/end.
+  const id = message.clientMessageId;
+  if (typeof id === "string" && _pendingSteerIds.delete(id)) {
+    _broadcastToActive({ type: "steer_consumed", id });
   }
-  const id = _consumePendingSteerForStartedUser(text);
-  if (!id) return;
-  _lastConsumedSteerText = text;
-  _broadcastToActive({ type: "steer_consumed", id });
 }
 
 function _maybeDrainQueuedItem(): void {
@@ -1021,7 +1050,7 @@ function _maybeDrainQueuedItem(): void {
   const previousTurnId = _currentTurnId;
   _currentTurnId = item.id;
   const msg: ClientUserMessage = { type: "user_message", id: item.id, text: item.text };
-  const wake = _wakeAgent(item.text, `queued app user_message id=${item.id}`, "steer");
+  const wake = _wakeAgent(item.text, `queued app user_message id=${item.id}`, "steer", item.id);
   if (!wake.ok) {
     _currentTurnId = previousTurnId;
     _queuedItems = [item, ..._queuedItems];
@@ -1130,9 +1159,8 @@ export function _getCurrentTurnIdForTest(): string | null {
   return _currentTurnId;
 }
 
-export function _getPendingSteerIdsForTest(text: string): string[] {
-  const key = _normalizeSteerText(text);
-  return _pendingSteers.filter((item) => item.text === key).map((item) => item.id);
+export function _getPendingSteerIdsForTest(): string[] {
+  return [..._pendingSteerIds];
 }
 
 /** Test-only: override the bound AgentSession so a spy can capture the
@@ -1322,6 +1350,7 @@ function _detachPeerChannel(appPeerId: string): void {
   if (!ch) return;
   try { ch.detach(); } catch { /* best-effort */ }
   _activePeers.delete(appPeerId);
+  _taskProgress?.remove(ch);
   if (_peerShort === appPeerId.slice(0, 8)) {
     // Pick a different remaining peer for the UX hint, or clear when none.
     const next = _activePeers.keys().next().value;
@@ -1512,11 +1541,11 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
     try { ch.detach(); } catch { /* best-effort */ }
   }
   _activePeers.clear();
+  _taskProgress?.clearPeers();
   _peerShort = "";
   _currentTurnId = null;
   _pendingReceivedImagePreviews.length = 0;
-  _pendingSteers = [];
-  _lastConsumedSteerText = null;
+  _pendingSteerIds.clear();
   _resetQueuedItems();
 
   // Invalidate async producers and bridge ownership before closing the host
@@ -1538,8 +1567,8 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
   // Preserve _sessionStartedAt + _messageBuffer across stop/start cycles.
   // The Pi agent session outlives the relay connection — `message_end` keeps
   // firing for terminal turns even while idle, and the buffer must survive
-  // so those turns appear in the next session_sync. Only a Pi process
-  // restart resets these (init-time values).
+  // so those turns appear in the next session_sync. On session_start, the
+  // active persisted branch replaces the buffer.
 
   _state = "idle";
   _refreshFooter();
@@ -1572,10 +1601,10 @@ function _onRelayClose(closedRelay: RelayClient): void {
   }
   if (_queuedItems.length > 0) _resetQueuedItems({ broadcast: true });
   _activePeers.clear();
+  _taskProgress?.clearPeers();
   _peerShort = "";
   _currentTurnId = null;
-  _pendingSteers = [];
-  _lastConsumedSteerText = null;
+  _pendingSteerIds.clear();
   _resetQueuedItems();
 
   _relay = null;  // _relayUrl preserved for retry
@@ -2052,13 +2081,28 @@ function _installAutoListener(relay: MessageSource): () => void {
       (_relay === relay &&
        _relayLifecycleGeneration === listenerGeneration));
   const onMsg = async (line: string) => {
-    let outer: { peer?: string; ct?: string };
-    try { outer = JSON.parse(line) as { peer?: string; ct?: string }; }
+    let outer: { peer?: string; ct?: string; type?: string; states?: unknown };
+    try { outer = JSON.parse(line) as typeof outer; }
     catch { return; }
 
-    if (!outer.peer || !outer.ct) return;
+    if (!outer || !hasListenerAuthority()) return;
 
-    if (!hasListenerAuthority()) return;
+    // Presence is transport control, not a client payload. An owner socket
+    // ending (or missed before the subscription arrived) ends its opt-in.
+    const detachOffline = (peer: string) => {
+      if (_activePeers.get(peer)?.usesSource(relay)) _detachPeerChannel(peer);
+    };
+    if (outer.ct === undefined) {
+      if (outer.type === "peer_offline" && typeof outer.peer === "string") {
+        detachOffline(outer.peer);
+      } else if (outer.type === "presence" && Array.isArray(outer.states)) {
+        for (const state of outer.states) {
+          if (state?.online === false && typeof state.peer === "string") detachOffline(state.peer);
+        }
+      }
+      return;
+    }
+    if (!outer.peer || !outer.ct) return;
     // Decode inner envelope (base64 JSON) — LOCAL PATCH: moved above the
     // active-peer check so a heartbeat ping from an attached peer can
     // refresh a stale channel (see ping branch below).
@@ -2077,25 +2121,28 @@ function _installAutoListener(relay: MessageSource): () => void {
     const appPeerId = outer.peer;
 
     // Already-attached owners: their PlainPeerChannel handles routing.
-    if (_activePeers.has(appPeerId)) {
-      // LOCAL PATCH: heartbeat ping from an attached owner → refresh the
-      // outbound channel. After the app process restarts, the extension may
-      // keep broadcasting through the pre-restart channel object; swapping it
-      // on every liveness ping self-heals within one heartbeat interval. The
-      // old channel's listener (registered earlier on the shared relay ws)
-      // answers this ping; the fresh channel takes over outbound sends.
+    const attached = _activePeers.get(appPeerId);
+    if (attached) {
       if (inner.type === "ping") {
-        // LOCAL PATCH (room scoping): the heartbeat ping carries the room the
-        // app is viewing. A ping for ANOTHER room means the device moved on —
-        // detach so this session stops streaming chunks to it. Ping without
-        // room (old app) keeps the old always-refresh behavior.
+        // A heartbeat explicitly naming another room means the app moved on.
+        // Roomless pings probe Pi liveness, not the active chat room.
         if (typeof inner.room === "string" && _myRoomId && inner.room !== _myRoomId) {
           _detachPeerChannel(appPeerId);
           return;
         }
+        const sameSource = attached.usesSource(relay);
+        if (sameSource && (inner.room === undefined || (_myRoomId && inner.room === _myRoomId))) {
+          // The channel holds no app socket: outbound sends are already routed
+          // by this source and peer ID. Reinstall the listener for heartbeat
+          // self-heal without ending this room's existing opt-in. The listener
+          // already in the emitter's dispatch still answers the current ping.
+          attached.refreshListener();
+          return;
+        }
         const knownPing = await _findKnownPeer(appPeerId);
-        if (!hasListenerAuthority()) return;
-        _attachOwner(relay, appPeerId, knownPing?.name ?? "Android device", undefined, true);
+        if (!hasListenerAuthority() || _activePeers.get(appPeerId) !== attached) return;
+        const refreshed = _attachOwner(relay, appPeerId, knownPing?.name ?? "Android device", undefined, true);
+        if (!sameSource) _routeClientMessageFrom(refreshed, inner, (_liveCtx() as typeof _noopCtx) ?? _noopCtx);
       }
       return;
     }
@@ -2279,6 +2326,7 @@ let _lastCtx: Pick<ExtensionContext, "ui" | "abort" | "cwd"> | null = null;
 // base-ctx methods (no newSession — that's command-ctx only), so command ops
 // keep using `_lastCtx`.
 let _lastEventCtx: Pick<ExtensionContext, "compact" | "abort" | "ui"> | null = null;
+let _taskProgress: SessionTaskProgress<PlainPeerChannel> | undefined;
 const _noopCtx = { ui: { notify: () => undefined }, abort: () => undefined };
 
 // A single Pi process can load this extension TWICE in the SAME session:
@@ -2313,6 +2361,8 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   applied.add(pi);
 
   _pi = pi;
+  _taskProgress?.dispose();
+  _taskProgress = undefined;
 
   // Plan/57 — bridge @eko24ive/pi-ask clarification flows to the paired app.
   // Inert when pi-ask isn't installed (no events fire) or the SDK exposes no
@@ -2418,13 +2468,15 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   pi.on("agent_start", () => {
     _agentRunActive = true;
     _agentRunGeneration += 1;
+    _historyRunUserId = undefined;
+    _historySteerReplyTo = undefined;
     _thinkingChunkOpen = false; // LOCAL PATCH: reset 💭 header state per run
   });
 
   pi.on("message_start", (event) => {
     const message = event?.message as BufferMsg | undefined;
     if (!_anyPeerActive() || message?.role !== "user") return;
-    _broadcastConsumedSteerForUserContent(message.content);
+    _broadcastConsumedSteer(message);
   });
 
   pi.on("message_update", (event) => {
@@ -2491,21 +2543,34 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     _broadcastToActive(msg);
   });
 
-  // Cumulative session buffer fed via `message_end`, which fires once per
-  // persisted message (user, assistant, toolResult) — same hook the SDK uses
-  // to persist to sessionManager (see agent-session.js:298-309). Pushing here
-  // accumulates the whole session over time, so session_sync can replay every
-  // turn — including turns initiated from the Pi terminal (source:"interactive")
-  // or RPC. Previous impl overwrote on `agent_end` and lost everything but the
-  // last turn (see diagnostics 14, 15).
+  // Cumulative session buffer fed via `message_end`, which supplies the
+  // native message the SDK is about to persist (user, assistant, toolResult).
+  // Pushing here accumulates the whole session over time, so session_sync
+  // can replay every turn, including from the Pi terminal or RPC. Replacing
+  // the buffer on agent_end would lose everything but the last turn.
   pi.on("message_end", (event) => {
-    const m = event?.message as { role?: string; content?: unknown; stopReason?: string; errorMessage?: string } | undefined;
+    const m = event?.message as BufferMsg | undefined;
     if (!m) return;
-    if (m.role === "user" && _anyPeerActive()) {
-      _broadcastConsumedSteerForUserContent(m.content);
-    }
-    if (m.role === "user" || m.role === "assistant" || m.role === "toolResult") {
-      _messageBuffer.push(m as unknown as BufferMsg);
+    if (m.role === "user") {
+      if (_anyPeerActive()) _broadcastConsumedSteer(m);
+      if (_agentRunActive) {
+        const id = _historyUserId(m);
+        _historyRunUserId ??= id;
+        // A consumed native steer is a separate user row, not a new reply target.
+        _historySteerReplyTo = _historyRunUserId !== id && m.clientMessageId
+          ? _historyRunUserId : undefined;
+      }
+      _messageBuffer.push(m);
+    } else if (m.role === "assistant") {
+      const failureTurnId = m.stopReason === "error" ? _currentTurnId : null;
+      const replyTo = _historySteerReplyTo;
+      _messageBuffer.push({
+        ...m,
+        ...(failureTurnId ? { failureTurnId } : {}),
+        ...(replyTo === undefined ? {} : { replyTo }),
+      });
+    } else if (m.role === "toolResult") {
+      _messageBuffer.push(m);
     }
     // Forward a failed turn to connected owners. Without this the app just
     // hangs with no response when the provider errors (e.g. the TUI's
@@ -2532,7 +2597,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       _currentTurnId = null;
     }
     _flushPendingReceivedImagePreviews();
-    _lastConsumedSteerText = null;
+    _pendingSteerIds.clear();
+    _historyRunUserId = undefined;
+    _historySteerReplyTo = undefined;
     _maybeDrainQueuedItem();
     void _quotaPublisher?.refresh();
 
@@ -2571,7 +2638,18 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working: true } });
     }
   });
-  pi.on("turn_end", () => {
+  pi.on("turn_end", (event) => {
+    // The 1.6.1 boundary supplies the persisted assistant entry ID. Record an
+    // override for a steer or to keep a correlated failure's identity.
+    const entryId = (event as typeof event & { messageEntryId?: string }).messageEntryId;
+    if (entryId) {
+      const replyTo = _historySteerReplyTo;
+      const failureTurnId = event.message?.role === "assistant" && event.message.stopReason === "error"
+        ? _currentTurnId : null;
+      if (replyTo !== undefined || failureTurnId) {
+        pi.appendEntry(HISTORY_REPLY, { entryId, replyTo, failureTurnId: failureTurnId ?? undefined });
+      }
+    }
     // Plan/32 Part B: publish working=false as room_meta (raw, no debounce).
     if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working: false };
     if (_relay && _myRoomId) {
@@ -2610,6 +2688,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     _maybeDrainQueuedItem();
   });
 
+  // A tree navigation keeps the same SDK session but selects a new history path.
+  pi.on("session_tree", (_event, ctx) => _rebuildMessageBuffer(ctx));
+
   // Re-capture the freshest base ctx on every session replacement so compact
   // never operates on a stale captured ctx — this is the fix for the
   // "stale after session replacement" crash when the app taps Compact after a
@@ -2617,6 +2698,18 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // bound to the current session.
   pi.on("session_start", (_event, ctx) => {
     _lastEventCtx = ctx;
+    if (_pi === pi) {
+      _taskProgress?.dispose();
+      const sessionId = ctx.sessionManager?.getSessionId?.();
+      _taskProgress = sessionId && typeof pi.events?.on === "function" && typeof pi.events?.emit === "function"
+        ? new SessionTaskProgress(pi.events, sessionId, () =>
+          _pi === pi && ctx.sessionManager.getSessionId() === sessionId)
+        : undefined;
+    }
+    _pendingSteerIds.clear();
+    _historyRunUserId = undefined;
+    _historySteerReplyTo = undefined;
+    _rebuildMessageBuffer(ctx);
     // session_shutdown disposes per-session pi-ask subscriptions. A host that
     // reuses this module instance does NOT re-run the factory, so rebind the
     // bridge here; fresh-module hosts already created theirs in the factory.
@@ -2714,6 +2807,10 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // best-effort: every step is guarded so a partially-initialised instance
   // (e.g. shutdown lands mid-`_cmdRoot`) tears down without throwing.
   pi.on("session_shutdown", async () => {
+    if (_pi === pi) {
+      _taskProgress?.dispose();
+      _taskProgress = undefined;
+    }
     // Revoke async authority synchronously, before any teardown await. `_disposed`
     // blocks the outgoing continuation immediately; the root and candidate
     // generations keep queued work stale even if a same-module session_start
@@ -4391,6 +4488,7 @@ function _deployAgentNetworkSkill(): void {
  */
 type SendUserMessageOptions =
   NonNullable<Parameters<ExtensionAPI["sendUserMessage"]>[1]>;
+type NativeSendOptions = SendUserMessageOptions & { clientMessageId?: string };
 
 type WakeAgentResult =
   | { ok: true }
@@ -4400,6 +4498,7 @@ function _wakeAgent(
   content: Parameters<ExtensionAPI["sendUserMessage"]>[0],
   label: string,
   steeringBehavior?: SendUserMessageOptions["deliverAs"],
+  clientMessageId?: string,
 ): WakeAgentResult {
   if (!_pi) {
     const detail = "agent session not bound yet";
@@ -4407,10 +4506,11 @@ function _wakeAgent(
     return { ok: false, detail };
   }
   try {
-    const options = steeringBehavior
-      ? ({ deliverAs: steeringBehavior })
-      : undefined;
-    _pi.sendUserMessage(content, options);
+    // The 1.6.1 candidate carries clientMessageId into the native user message;
+    // the pinned SDK types predate the field.
+    _pi.sendUserMessage(content, steeringBehavior !== undefined || clientMessageId !== undefined
+      ? { deliverAs: steeringBehavior, clientMessageId } as NativeSendOptions
+      : undefined);
     return { ok: true };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -4549,7 +4649,7 @@ async function _cmdJoin(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<void
     name: agentName,
     cwd: canonCwd,
     auditPath: audit,
-    takeoverExisting: process.env["REMOTE_PI_DAEMON"] === "1",
+    takeoverExisting: process.env["REMOTE_PI_DAEMON"] === "1" || effectiveRegisterTakeover(local),
   });
 
   peer.onMessage((env) => {
@@ -4807,12 +4907,15 @@ export function _routeClientMessageFrom(
       // The SDK ignores `deliverAs` when idle, but requires it when a turn is
       // already running. This avoids a race where Remote Pi's mirror has not
       // seen turn_start/currentTurnId yet but the SDK is already busy.
+      if (shouldSteer) _pendingSteerIds.add(msg.id);
       const wake = _wakeAgent(
         msg.text,
         `app user_message id=${msg.id}`,
         "steer",
+        msg.id,
       );
       if (!wake.ok) {
+        if (shouldSteer) _pendingSteerIds.delete(msg.id);
         if (seededTurnId) _currentTurnId = previousTurnId;
         sender.send({
           type: "error",
@@ -4822,7 +4925,6 @@ export function _routeClientMessageFrom(
         });
         break;
       }
-      if (shouldSteer) _trackPendingSteer(msg.id, msg.text);
       _echoUserMessage(msg, shouldSteer);
       break;
     }
@@ -5021,6 +5123,18 @@ function _handleSessionSync(
   for (const req of policyConfirmer().pendingFrames()) {
     sender.send(req);
   }
+
+  // Separate opt-in snapshot after history; never broadcast one peer's reply.
+  const room = msg.task_progress_room;
+  const attached = () => [..._activePeers.values()].includes(sender);
+  if (room && room === _myRoomId && attached()) {
+    if (_taskProgress) sender.watchRemotePresence();
+    _taskProgress?.sync(sender, msg.id, (progress) => {
+      if (_myRoomId === room && attached()) sender.send({ type: "task_progress", room, ...progress });
+    });
+  } else {
+    _taskProgress?.remove(sender);
+  }
 }
 
 /**
@@ -5040,8 +5154,9 @@ function _handleSessionSync(
  */
 function _resetSessionForNew(inReplyTo: string): void {
   _messageBuffer = [];
-  _pendingSteers = [];
-  _lastConsumedSteerText = null;
+  _pendingSteerIds.clear();
+  _historyRunUserId = undefined;
+  _historySteerReplyTo = undefined;
   _resetQueuedItems({ broadcast: true });
   _sessionStartedAt = Date.now();
   _broadcastToActive({
@@ -5260,10 +5375,9 @@ function _imagesFromContent(content: unknown): WireImage[] {
  * Maps SDK AgentMessage[] (UserMessage / AssistantMessage / ToolResultMessage)
  * into the flat SessionHistoryEvent[] shape consumed by the app.
  *
- * Caveats (see report): in_reply_to of agent_message is the *last* user_input
- * id seen in a linear scan — fine for typical conversational flow but not
- * a perfect reconstruction of multi-turn ordering when tools interleave.
- * Stable id for user_input is `sync_<timestamp>`.
+ * User inputs use the persisted native App ID, or `sync_<timestamp>` for
+ * legacy/terminal input. Associate assistant output with the last user input
+ * unless we observed a steer consumed in the same active run.
  */
 export function _mapAgentMessagesToEvents(
   messages: BufferMsg[],
@@ -5283,7 +5397,7 @@ export function _mapAgentMessagesToEvents(
         tokens_before: typeof m.tokensBefore === "number" ? m.tokensBefore : 0,
       });
     } else if (m.role === "user") {
-      const id = `sync_${ts}`;
+      const id = _historyUserId(m);
       lastUserId = id;
       // Plan/30: keep any image blocks so a re-sync rebuilds the bubble. The
       // bytes are already in _messageBuffer; only attach `images` when present
@@ -5298,6 +5412,7 @@ export function _mapAgentMessagesToEvents(
       if (images.length > 0) ev.images = images;
       events.push(ev);
     } else if (m.role === "assistant") {
+      const replyTo = m.replyTo ?? lastUserId ?? `sync_${ts}`;
       const content = Array.isArray(m.content) ? m.content : [];
       const usage = m.usage
         ? { input_tokens: m.usage.input ?? 0, output_tokens: m.usage.output ?? 0 }
@@ -5311,7 +5426,7 @@ export function _mapAgentMessagesToEvents(
           const ev: SessionHistoryEvent = {
             ts,
             type: "agent_message",
-            in_reply_to: lastUserId ?? `sync_${ts}`,
+            in_reply_to: replyTo,
             text,
             ...(usage ? { usage } : {}),
           };
@@ -5325,7 +5440,7 @@ export function _mapAgentMessagesToEvents(
           events.push({
             ts,
             type: "agent_message",
-            in_reply_to: lastUserId ?? `sync_${ts}`,
+            in_reply_to: replyTo,
             text: `💭 ${think}`,
             kind: "thinking",
             ...(usage ? { usage } : {}),
@@ -5339,6 +5454,26 @@ export function _mapAgentMessagesToEvents(
             args: (block.arguments as Record<string, unknown>) ?? {},
           });
         }
+      }
+      if (m.stopReason === "error") {
+        // Replay an explicit failure using the existing text event. Keep useful
+        // content above, but never expose raw provider payloads or request IDs.
+        // Only an explicit restriction marker justifies the content-blocked
+        // wording; HTTP status or a generic router error alone does not.
+        const contentBlocked = /\bcontent[-_ ]blocked\b/i.test(
+          m.errorMessage ?? "",
+        );
+        events.push({
+          ts,
+          type: "agent_message",
+          // Match the App's already-established local error identity verbatim;
+          // this opaque ID is not a marker and does not encode wire state.
+          ...(m.failureTurnId ? { id: `error_${m.failureTurnId}` } : {}),
+          in_reply_to: replyTo,
+          text: contentBlocked
+            ? "Provider rejected this request (content blocked)."
+            : "Provider request failed.",
+        });
       }
     } else if (m.role === "toolResult") {
       // Same helper as the live `tool_execution_end` broadcast → live == re-sync.

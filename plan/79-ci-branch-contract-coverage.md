@@ -1,6 +1,6 @@
 # Plan 79 — CI da branch de trabalho e cobertura dos contratos compartilhados
 
-**Status**: planejado; diagnóstico verificado em 2026-11-23. Implementação e execução remota ainda pendentes.
+**Status**: implementação local concluída e revisada em 2026-11-26 por worker isolado autorizado, após o Cockpit permanecer sem cliente conectado. Os dois workflows foram atualizados e a matriz local passou em 66/66; publicação/execução remota continuam pendentes de autorização explícita. Plan/80 e plan/89 seguem aceitos independentemente no escopo local.
 
 ## Contexto
 
@@ -118,6 +118,35 @@ Não rodar builds/testes dos subprojetos a partir da sessão raiz.
 para o código publicado; documentação distingue claramente essa evidência das
 execuções locais históricas (app 574 testes; extensão 910 passed/3 skipped).
 
+## Revalidação read-only do dispatch (2026-11-26)
+
+- `/home/moli/.cockpit/server/bin/cockpit` existe; `command -v cockpit` e `command -v cmux` não resolveram um executável no PATH desta sessão. Ausência no PATH não significa ausência do CLI.
+- `cockpit list-panes --json` pelo caminho absoluto saiu 3 sem status socket explícito: `cockpit: no Cockpit app to talk to (COCKPIT_STATUS_SOCK is unset and no socket found in ~/.cockpit). Is the app running?`.
+- Repetido com `COCKPIT_STATUS_SOCK=/home/moli/.cockpit/cockpit-server.sock.status`, saiu 1: `cockpit: no Cockpit client attached to this host`. O processo `cockpit-server` está ativo; backend ativo não comprova disponibilidade dos panes de execução.
+- A descoberta mesh desta sessão não encontrou executor deste monorepo. Nenhuma tarefa foi enviada ao peer de outro projeto. A recuperação segue sendo conectar o app/pane existente e disponibilizar o contexto Infra/CI autorizado; nenhuma criação/reinicialização de sessão, mudança de YAML, push, CI hospedado ou novo build/test foi realizado.
+- Plan/89 está concluído com aceite independente `accepted-with-limits`; não repetir sua implementação nem tratar sua validação local como fechamento deste plano. Os triggers Extension/Relay ainda usam `branches: [main]` no checkout atual.
+
+## Revalidação read-only do bloqueio (2026-11-24)
+
+- `.github/workflows/pi-extension-ci.yml` continua com push em `[main]`,
+  paths apenas `pi-extension/**` e o próprio workflow em push/PR. Fixtures
+  compartilhadas e `tools/protocol-contract-check.mjs` continuam sem cobertura.
+- `.github/workflows/relay-ci.yml` continua com push em `[main]`, paths
+  `relay/**`, schema TS e o próprio workflow; fixtures continuam ausentes.
+- Executável existente `/home/moli/.cockpit/server/bin/cockpit` foi consultado
+  sem criar/reiniciar cliente. `list-panes --json` com
+  `COCKPIT_STATUS_SOCK=/home/moli/.cockpit/cockpit-server.sock.status` saiu 1:
+  `cockpit: no Cockpit client attached to this host`.
+- A tentativa sem status socket explícito saiu 3:
+  `cockpit: no Cockpit app to talk to (COCKPIT_STATUS_SOCK is unset and no socket found in ~/.cockpit). Is the app running?`.
+  A consulta explícita confirma que não basta ajustar PATH/default discovery.
+- Nada foi despachado a Infra/CI e nenhum YAML foi modificado. O fallback
+  nativo Extension já usado em plan/80 não concede silenciosamente um novo
+  escopo de escrita em `.github/`. Sem panes novos, push ou CI hospedado.
+- Plan/80 terminou com DoD 6/6 e relatório independente; esse aceite não
+  resolve os triggers deste plano. Não repetir seus testes como substituto
+  para publicar ou observar execução real no runner hospedado.
+
 ## Registro de validação local (2026-11-23)
 
 Diagnóstico realizado sobre os workflows do código de `48472223`, sem alterar
@@ -159,12 +188,30 @@ Este resultado valida a proposta de filtros, **não** a implementação, o runne
 hospedado, ações/permissões ou as suítes de Extension/Relay. O aceite do passo 3
 permanece pendente até os workflows serem implementados e verificados pelos donos.
 
+## Encerramento local da implementação (2026-11-26)
+
+Com o cliente Cockpit ainda ausente, a implementação foi executada por worker
+isolado autorizado, limitada aos dois workflows. O baseline real falhou em
+**15 cenários distintos** (**51/66**) e o patch mínimo passou em **66/66** antes
+e depois das suítes dos donos. Extension passou em `pnpm typecheck`; o checker
+validou 35 fixtures/41 linhas; Relay passou em fmt, clippy e 130 testes. O
+`pnpm test` da Extension teve 1034 passed/3 skipped/5 timeouts somente no
+`mesh_stability.test.ts` preexistente do plan/80, sem nexo causal com YAML.
+
+Revisão independente read-only terminou em **PASS**, sem Blocker/High/Medium,
+após reconstruir a matriz 66/66, repetir os gates focados e fechar a lacuna de
+leitura M-1. Evidência completa:
+`.orchestration/results/79-ci-branch-contract-coverage.md`.
+
+Não houve commit, push ou dispatch hospedado. Autorização de destino e os três
+runs verdes com URLs/SHAs continuam pendentes.
+
 ## Definition of Done
 
 - [x] Plan/77 e vínculos plan/74/76 versionados; plan/78 sem afirmações inválidas.
-- [ ] Dois workflows cobrem `main` e `clawedu` sem alterar release triggers.
-- [ ] Fixtures compartilhados acionam Extension e Relay; checker JS aciona Extension.
-- [ ] Matriz de branch/path validada localmente e suítes verificadas pelos donos.
+- [x] Dois workflows cobrem `main` e `clawedu` sem alterar release triggers.
+- [x] Fixtures compartilhados acionam Extension e Relay; checker JS aciona Extension.
+- [x] Matriz de branch/path validada localmente e suítes verificadas pelos donos.
 - [ ] Destino de publicação e push/disparo remoto explicitamente autorizados.
 - [ ] Três runs hospedados verdes, com URLs e SHAs registrados.
 

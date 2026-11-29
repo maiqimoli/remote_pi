@@ -67,7 +67,7 @@ class PeerListItem extends StatelessWidget {
       ),
       confirmDismiss: (_) => onRevokeRequested(),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(18, 14, 6, 14),
+        padding: const EdgeInsets.fromLTRB(18, 10, 6, 10),
         decoration: BoxDecoration(
           color: colors.bg,
           border: Border(bottom: BorderSide(color: colors.border)),

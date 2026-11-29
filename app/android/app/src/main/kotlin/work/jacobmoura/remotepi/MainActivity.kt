@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -96,5 +97,22 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // Plan 93 — display name of this device, for the label under messages
+        // sent from this App. Never forwarded to the Relay or Pi. Needs no
+        // permission; null when the OS exposes no name.
+        val device = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/device")
+        device.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "displayName" -> result.success(currentDeviceName())
+                else -> result.notImplemented()
+            }
+        }
     }
+
+    /// Read on every call so a rename in system settings is picked up without
+    /// restarting the App. Null whenever the platform refuses or has no name.
+    private fun currentDeviceName(): String? = runCatching {
+        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 }

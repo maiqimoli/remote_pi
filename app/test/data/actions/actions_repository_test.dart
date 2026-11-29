@@ -6,6 +6,8 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
+
 import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
@@ -78,6 +80,261 @@ _setup({Duration timeout = const Duration(seconds: 5)}) async {
 }
 
 void main() {
+  group('catalogue freshness controlled clock', () {
+    test(
+      '30s expiry and failures do not renew freshness; timeout releases flight',
+      () {
+        fakeAsync((time) {
+          final ch = _FakeChannel();
+          final cm = ConnectionManager(
+            factory: (_, _) async => ch,
+            storage: _FakeStorage(),
+            emitDebounce: Duration.zero,
+          );
+          cm.adopt(
+            ch,
+            const PeerRecord(
+              remoteEpk: 'A',
+              sessionName: 'pi',
+              relayUrl: 'ws://localhost',
+              pairedAt: '2026-01-01',
+            ),
+          );
+          time.flushMicrotasks();
+          final repo = ActionsRepository(
+            cm,
+            now: time.getClock(DateTime(2026)).now,
+          );
+          const a = WireModel(
+            id: 'a',
+            provider: 'p',
+            name: 'Alpha',
+            reasoning: false,
+            contextWindow: 100,
+          );
+          ModelsCatalogue? result;
+          repo.listModels().then((cat) {
+            result = cat;
+          });
+          time.flushMicrotasks();
+          ch.push(
+            ModelsList(
+              inReplyTo: ch.sent.whereType<ListModels>().last.id,
+              models: const [a],
+              current: a,
+            ),
+          );
+          time.flushMicrotasks();
+          time.elapse(const Duration(seconds: 29));
+          repo.listModels().then((cat) => expect(cat, same(result)));
+          time.flushMicrotasks();
+          expect(ch.sent.whereType<ListModels>(), hasLength(1));
+          time.elapse(const Duration(seconds: 1));
+          Object? failure;
+          repo.listModels().then(
+            (_) {},
+            onError: (Object e) {
+              failure = e;
+            },
+          );
+          time.flushMicrotasks();
+          time.elapse(const Duration(seconds: 15));
+          time.flushMicrotasks();
+          expect(failure, isA<ActionFailure>());
+          expect(repo.cachedModels, same(result));
+          repo.listModels().then(
+            (_) {},
+            onError: (Object e) {
+              failure = e;
+            },
+          );
+          time.flushMicrotasks();
+          expect(ch.sent.whereType<ListModels>(), hasLength(3));
+          time.elapse(const Duration(seconds: 15));
+          expect((failure as ActionFailure).message, 'timeout');
+          repo.listModels().then((_) {});
+          time.flushMicrotasks();
+          final retry = ch.sent.whereType<ListModels>().last;
+          ch.push(ModelsList(inReplyTo: retry.id, models: const []));
+          time.flushMicrotasks();
+          expect(repo.cachedModels!.models, isEmpty);
+          repo.dispose();
+          cm.dispose();
+          time.flushMicrotasks();
+          expect(time.pendingTimers, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'peer and same-peer connection epochs reject old replies; offline cannot use cache as fresh',
+      () {
+        fakeAsync((time) {
+          final ch = _FakeChannel();
+          final cm = ConnectionManager(
+            factory: (_, _) async => ch,
+            storage: _FakeStorage(),
+            emitDebounce: Duration.zero,
+          );
+          const peer = PeerRecord(
+            remoteEpk: 'A',
+            sessionName: 'pi',
+            relayUrl: 'ws://localhost',
+            pairedAt: '2026-01-01',
+          );
+          cm.adopt(ch, peer);
+          time.flushMicrotasks();
+          final repo = ActionsRepository(cm);
+          Object? failure;
+          repo.listModels().then(
+            (_) {},
+            onError: (Object e) {
+              failure = e;
+            },
+          );
+          time.flushMicrotasks();
+          final old = ch.sent.whereType<ListModels>().last;
+          final nextChannel = _FakeChannel();
+          cm.adopt(nextChannel, peer);
+          time.flushMicrotasks();
+          expect(failure, isA<ActionFailure>());
+          expect(repo.cachedModels, isNull);
+          // The old channel has been closed by the real adopt ordering, so no
+          // impossible old-channel push. Correlation rejects the stale id even
+          // if replayed on the newly subscribed channel.
+          nextChannel.push(ModelsList(inReplyTo: old.id, models: const []));
+          time.flushMicrotasks();
+          expect(repo.cachedModels, isNull);
+          repo.listModels().then((_) {});
+          time.flushMicrotasks();
+          nextChannel.push(
+            ModelsList(
+              inReplyTo: nextChannel.sent.whereType<ListModels>().last.id,
+              models: const [],
+            ),
+          );
+          time.flushMicrotasks();
+          expect(repo.cachedModels, isNotNull);
+          final third = _FakeChannel();
+          cm.adopt(
+            third,
+            const PeerRecord(
+              remoteEpk: 'B',
+              sessionName: 'pi',
+              relayUrl: 'ws://localhost',
+              pairedAt: '2026-01-01',
+            ),
+          );
+          time.flushMicrotasks();
+          expect(repo.cachedModels, isNull);
+          repo.listModels().then(
+            (_) {},
+            onError: (Object e) {
+              failure = e;
+            },
+          );
+          time.flushMicrotasks();
+          unawaited(cm.disconnect());
+          time.flushMicrotasks();
+          repo.listModels().then(
+            (_) {},
+            onError: (Object e) {
+              failure = e;
+            },
+          );
+          time.flushMicrotasks();
+          expect((failure as ActionFailure).message, 'offline');
+          repo.dispose();
+          cm.dispose();
+          time.elapse(Duration.zero);
+          time.flushMicrotasks();
+          expect(time.pendingTimers, isEmpty);
+        });
+      },
+    );
+  });
+  group('catalogue ownership regressions', () {
+    test('forced requests share one flight', () {
+      fakeAsync((time) {
+        final ch = _FakeChannel();
+        final cm = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: _FakeStorage(),
+          emitDebounce: Duration.zero,
+        );
+        cm.adopt(
+          ch,
+          const PeerRecord(
+            remoteEpk: 'A',
+            sessionName: 'pi',
+            relayUrl: 'ws://localhost',
+            pairedAt: '2026-01-01',
+          ),
+        );
+        time.flushMicrotasks();
+        final repo = ActionsRepository(cm);
+        final first = repo.listModels(forceRefresh: true);
+        final second = repo.listModels(forceRefresh: true);
+        time.flushMicrotasks();
+        final requests = ch.sent.whereType<ListModels>().toList();
+        expect(requests, hasLength(1));
+        ch.push(ModelsList(inReplyTo: requests.first.id, models: const []));
+        first.then((cat) => expect(cat.models, isEmpty));
+        second.then((cat) => expect(cat.models, isEmpty));
+        time.flushMicrotasks();
+        repo.dispose();
+        cm.dispose();
+        time.flushMicrotasks();
+        expect(time.pendingTimers, isEmpty);
+      });
+    });
+    test('same-channel room switch rejects late catalogue', () {
+      fakeAsync((time) {
+        final ch = _FakeChannel();
+        final cm = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: _FakeStorage(),
+          emitDebounce: Duration.zero,
+        );
+        cm.adopt(
+          ch,
+          const PeerRecord(
+            remoteEpk: 'A',
+            sessionName: 'pi',
+            relayUrl: 'ws://localhost',
+            pairedAt: '2026-01-01',
+          ),
+        );
+        time.flushMicrotasks();
+        final repo = ActionsRepository(cm);
+        Object? failure;
+        repo.listModels().then(
+          (_) {},
+          onError: (Object e) {
+            failure = e;
+          },
+        );
+        time.flushMicrotasks();
+        final old = ch.sent.whereType<ListModels>().single;
+        cm.switchRoom('other');
+        time.flushMicrotasks();
+        ch.push(ModelsList(inReplyTo: old.id, models: const []));
+        time.flushMicrotasks();
+        expect(failure, isA<ActionFailure>());
+        final next = repo.listModels();
+        time.flushMicrotasks();
+        final requests = ch.sent.whereType<ListModels>().toList();
+        expect(requests, hasLength(2));
+        ch.push(ModelsList(inReplyTo: requests.last.id, models: const []));
+        next.then((_) {});
+        time.flushMicrotasks();
+        repo.dispose();
+        cm.dispose();
+        time.flushMicrotasks();
+        expect(time.pendingTimers, isEmpty);
+      });
+    });
+  });
   group('ActionsRepository — typed action dispatch', () {
     test('compact() resolves on action_ok with matching id', () async {
       final s = await _setup();

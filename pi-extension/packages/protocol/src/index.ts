@@ -21,7 +21,7 @@
 import { z } from "zod";
 
 /** Bump on wire-visible changes. Optional field on every frame. */
-export const PROTOCOL_SCHEMA_VERSION = 1;
+export const PROTOCOL_SCHEMA_VERSION = 2;
 
 const frame = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) =>
   z.object({
@@ -259,7 +259,12 @@ export const ClientMessageVariants = [
   frame("cancel", { id: z.string(), target_id: z.string() }),
   // LOCAL PATCH (room scoping): the room the app is currently viewing.
   frame("ping", { id: z.string(), room: z.string().optional() }),
-  frame("session_sync", { id: z.string(), limit: z.number().int().optional() }),
+  frame("session_sync", {
+    id: z.string(),
+    limit: z.number().int().optional(),
+    // Plan/115 — opt in to task progress only for this exact room.
+    task_progress_room: z.string().min(1).optional(),
+  }),
   // Plan/28 — typed app actions on the paired Pi session.
   frame("session_new", { id: z.string() }),
   frame("session_compact", { id: z.string() }),
@@ -299,6 +304,25 @@ export const SessionHistoryEventVariants = [
 ];
 
 export const SessionHistoryEventSchema = z.union(SessionHistoryEventVariants);
+
+// Plan/115 — bounded replacement snapshots, not chat history or session state.
+export const TASK_PROGRESS_MAX_RUNS = 16;
+export const TASK_PROGRESS_MAX_STAGES = 16;
+const TaskProgressIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+const TaskProgressStateSchema = z.enum([
+  "queued", "running", "complete", "failed", "paused", "stopped", "rejected", "unknown",
+]);
+const TaskProgressStageSchema = z.object({
+  id: TaskProgressIdSchema,
+  state: TaskProgressStateSchema,
+  label: z.string().max(16),
+});
+const TaskProgressRunSchema = z.object({
+  id: TaskProgressIdSchema,
+  state: TaskProgressStateSchema,
+  label: z.string().max(16),
+  stages: z.array(TaskProgressStageSchema).max(TASK_PROGRESS_MAX_STAGES),
+});
 
 // ── ServerMessage (pi → app / cockpit) ───────────────────────────────────
 
@@ -355,6 +379,12 @@ export const ServerMessageVariants = [
     events: z.array(SessionHistoryEventSchema),
     eos: z.boolean(),
     truncated: z.boolean(),
+  }),
+  frame("task_progress", {
+    room: z.string().min(1),
+    session_id: TaskProgressIdSchema,
+    in_reply_to: z.string().optional(),
+    runs: z.array(TaskProgressRunSchema).max(TASK_PROGRESS_MAX_RUNS),
   }),
   // Plan/28 — replies for typed app actions.
   frame("action_ok", { in_reply_to: z.string(), action: ActionNameSchema }),
@@ -508,6 +538,7 @@ export type KnownErrorCode = z.infer<typeof KnownErrorCodeSchema>;
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 export type SessionHistoryEvent = z.infer<typeof SessionHistoryEventSchema>;
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
+export type TaskProgressMessage = Extract<ServerMessage, { type: "task_progress" }>;
 export type ActionName = z.infer<typeof ActionNameSchema>;
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 export type WireModel = z.infer<typeof WireModelSchema>;

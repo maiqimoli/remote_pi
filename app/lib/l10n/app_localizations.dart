@@ -98,6 +98,48 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  /// No description provided for @providerRestrictionFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Content restricted'**
+  String get providerRestrictionFailure;
+
+  /// No description provided for @providerGenericFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply failed'**
+  String get providerGenericFailure;
+
+  /// No description provided for @providerFailureNoReason.
+  ///
+  /// In en, this message translates to:
+  /// **'No specific reason was recorded.'**
+  String get providerFailureNoReason;
+
+  /// No description provided for @chatOperationFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'An error occurred in this chat.'**
+  String get chatOperationFailure;
+
+  /// No description provided for @draftLocalWriteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the message on this device. It wasn\'t sent.'**
+  String get draftLocalWriteFailed;
+
+  /// No description provided for @composerSending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending…'**
+  String get composerSending;
+
+  /// No description provided for @composerUndoSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get composerUndoSend;
+
   /// No description provided for @languageLabel.
   ///
   /// In en, this message translates to:
@@ -217,6 +259,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Steer current response…'**
   String get steerHint;
+
+  /// No description provided for @stopResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get stopResponse;
 
   /// No description provided for @addCaptionHint.
   ///
@@ -344,6 +392,30 @@ abstract class AppLocalizations {
   /// **'Pairings'**
   String get sectionPairings;
 
+  /// No description provided for @sectionConversation.
+  ///
+  /// In en, this message translates to:
+  /// **'Conversation'**
+  String get sectionConversation;
+
+  /// No description provided for @themeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the system or pin light/dark'**
+  String get themeHint;
+
+  /// No description provided for @textSizeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust text size across the app'**
+  String get textSizeHint;
+
+  /// No description provided for @languageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the system or pin the UI language'**
+  String get languageHint;
+
   /// No description provided for @addNewPairing.
   ///
   /// In en, this message translates to:
@@ -463,6 +535,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only show your messages and the assistant replies.'**
   String get hideToolCallsSubtitle;
+
+  /// No description provided for @chatDeviceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Name on messages'**
+  String get chatDeviceLabel;
+
+  /// No description provided for @chatDeviceLabelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only changes the name on messages sent from this app.'**
+  String get chatDeviceLabelHint;
+
+  /// No description provided for @chatDeviceLabelDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Device name (default)'**
+  String get chatDeviceLabelDefault;
+
+  /// No description provided for @chatDeviceLabelReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Use device name'**
+  String get chatDeviceLabelReset;
+
+  /// No description provided for @sendUndoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Send undo duration'**
+  String get sendUndoLabel;
+
+  /// No description provided for @sendUndoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How long a just-sent message can still be undone. 0 sends immediately.'**
+  String get sendUndoHint;
+
+  /// No description provided for @sendUndoNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No undo'**
+  String get sendUndoNone;
+
+  /// No description provided for @sendUndoSecondsValue.
+  ///
+  /// In en, this message translates to:
+  /// **'{n}s'**
+  String sendUndoSecondsValue(int n);
 
   /// No description provided for @nicknameLabel.
   ///
@@ -926,6 +1046,24 @@ abstract class AppLocalizations {
   /// **'Session info'**
   String get sessionInfoTitle;
 
+  /// No description provided for @historyTruncatedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'History truncated'**
+  String get historyTruncatedTitle;
+
+  /// No description provided for @chatJumpToLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to latest'**
+  String get chatJumpToLatest;
+
+  /// No description provided for @historyTruncatedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the most recent events were loaded. For earlier messages, open this session on your computer.'**
+  String get historyTruncatedBody;
+
   /// No description provided for @infoName.
   ///
   /// In en, this message translates to:
@@ -1052,11 +1190,23 @@ abstract class AppLocalizations {
   /// **'Start new'**
   String get qaStartNew;
 
+  /// No description provided for @modelsLastKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'Last known catalogue'**
+  String get modelsLastKnown;
+
   /// No description provided for @modelsLoadFailed.
   ///
   /// In en, this message translates to:
   /// **'Failed to load models'**
   String get modelsLoadFailed;
+
+  /// No description provided for @qaResendFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend failed message'**
+  String get qaResendFailed;
 
   /// No description provided for @chooseModel.
   ///
@@ -1142,6 +1292,12 @@ abstract class AppLocalizations {
   /// **'Image failed to load'**
   String get attachmentLoadFailed;
 
+  /// No description provided for @chatImageLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get chatImageLabel;
+
   /// No description provided for @pairErrRelayMismatch.
   ///
   /// In en, this message translates to:
@@ -1201,6 +1357,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count}s'**
   String quotaTrendSpanSeconds(String count);
+
+  /// No description provided for @msgNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent'**
+  String get msgNotSent;
+
+  /// No description provided for @msgDeliveryUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery unconfirmed. Pi may have received it.'**
+  String get msgDeliveryUnconfirmed;
+
+  /// No description provided for @msgCopyText.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy text'**
+  String get msgCopyText;
+
+  /// No description provided for @msgCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get msgCopied;
+
+  /// No description provided for @msgDeviceAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Android'**
+  String get msgDeviceAndroid;
+
+  /// No description provided for @msgDeviceIos.
+  ///
+  /// In en, this message translates to:
+  /// **'iPhone'**
+  String get msgDeviceIos;
+
+  /// No description provided for @msgDeviceGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile'**
+  String get msgDeviceGeneric;
+
+  /// No description provided for @taskProgressTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Background task'**
+  String get taskProgressTask;
+
+  /// No description provided for @taskProgressQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get taskProgressQueued;
+
+  /// No description provided for @taskProgressRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get taskProgressRunning;
+
+  /// No description provided for @taskProgressComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete'**
+  String get taskProgressComplete;
+
+  /// No description provided for @taskProgressFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Task failed'**
+  String get taskProgressFailed;
+
+  /// No description provided for @taskProgressPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get taskProgressPaused;
+
+  /// No description provided for @taskProgressStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get taskProgressStopped;
+
+  /// No description provided for @taskProgressRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get taskProgressRejected;
+
+  /// No description provided for @taskProgressUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown status'**
+  String get taskProgressUnknown;
+
+  /// No description provided for @taskProgressDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get taskProgressDisconnected;
+
+  /// No description provided for @taskProgressLastKnown.
+  ///
+  /// In en, this message translates to:
+  /// **'Last known status: {status}'**
+  String taskProgressLastKnown(String status);
+
+  /// No description provided for @taskProgressStage.
+  ///
+  /// In en, this message translates to:
+  /// **'Stage {number}: {status}'**
+  String taskProgressStage(int number, String status);
 }
 
 class _AppLocalizationsDelegate

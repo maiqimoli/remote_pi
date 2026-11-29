@@ -127,12 +127,26 @@ class ConnectionManager extends Service {
   final Map<String, Set<String>> _liveRoomIds = <String, Set<String>>{};
   final _roomsController =
       StreamController<Map<String, List<RoomInfo>>>.broadcast();
+  final _roomWorkingUpdates =
+      StreamController<({String peer, String roomId, bool working})>.broadcast(
+        sync: true,
+      );
+  final _roomModelChanges =
+      StreamController<({String peer, String roomId, int before})>.broadcast(
+        sync: true,
+      );
+  final _liveModels = <(String, String), String>{};
+  final _localModelHints =
+      <(String, String), ({int order, Set<String> labels})>{};
+  int _chatEventOrder = 0;
   bool _roomsRestored = false;
   ConnectionStatus _status = const StatusNoPeer();
   PeerRecord? _activePeer;
   // Plan 17 — active room on the destination Pi. 'main' is the implicit
   // default and matches the per-cwd room a Pi opens.
   String _activeRoomId = 'main';
+  int _chatTargetRevision = 0;
+  bool _chatTransportClosing = false;
 
   Timer? _retryTimer;
   Timer? _pingTimer;
@@ -238,6 +252,48 @@ class ConnectionManager extends Service {
 
   Map<String, List<RoomInfo>> get roomsSnapshot => _roomsSnapshot();
 
+  /// Explicit working updates for live rooms. Unlike the debounced room
+  /// view, these exclude snapshots and local corrections and keep both edges
+  /// of a short turn, even when the cached display value did not change.
+  Stream<({String peer, String roomId, bool working})> get roomWorkingUpdates =>
+      _roomWorkingUpdates.stream;
+
+  /// Order live chat evidence and model confirmations on this device only.
+  int nextChatEventOrder() => ++_chatEventOrder;
+
+  Stream<({String peer, String roomId, int before})> get roomModelChanges =>
+      _roomModelChanges.stream;
+
+  /// The same local switch may produce both an ACK and a metadata update.
+  /// Only the ACK confirms it for chat; a matching display label lets us
+  /// avoid treating the second signal as an independent external switch.
+  void trackModelSet(
+    String peer,
+    String roomId,
+    int order,
+    Iterable<String> labels,
+  ) {
+    _localModelHints[(toStandardB64(peer), roomId)] = (
+      order: order,
+      labels: labels.map(_cleanModel).nonNulls.toSet(),
+    );
+  }
+
+  void forgetModelSet(String peer, String roomId, int order) {
+    final key = (toStandardB64(peer), roomId);
+    if (_localModelHints[key]?.order == order) _localModelHints.remove(key);
+  }
+
+  void confirmModelSet(String peer, String roomId, int requestedAt) {
+    if (!_roomModelChanges.isClosed) {
+      _roomModelChanges.add((
+        peer: toStandardB64(peer),
+        roomId: roomId,
+        before: requestedAt,
+      ));
+    }
+  }
+
   /// Rooms for a single peer (or empty list if none known yet). Accepts
   /// url-safe or standard base64.
   List<RoomInfo> roomsFor(String epk) =>
@@ -245,6 +301,17 @@ class ConnectionManager extends Service {
 
   /// Active destination room (the Pi-side room id). 'main' = default.
   String get activeRoomId => _activeRoomId;
+
+  /// Changes synchronously with the destination, including A → B → A on
+  /// the same socket. Status/room streams alone cannot fence a pending send.
+  int get chatTargetRevision => _chatTargetRevision;
+  IChannel? get chatChannel => _chatTransportClosing ? null : channel;
+
+  void _setRoomTarget(String room) {
+    if (_activeRoomId == room) return;
+    _activeRoomId = room;
+    _chatTargetRevision++;
+  }
 
   /// App-level ping — an inner `ping` frame the Pi extension answers `pong`.
   ///
@@ -271,7 +338,7 @@ class ConnectionManager extends Service {
     if (roomId == _activeRoomId) {
       return;
     }
-    _activeRoomId = roomId;
+    _setRoomTarget(roomId);
     final active = _activePeer;
     if (active != null) {
       _activePeer = active.copyWith(roomId: roomId);
@@ -468,7 +535,9 @@ class ConnectionManager extends Service {
     }
     _retryAttempt = 0;
     _missedPings = 0;
+    if (_activePeer?.remoteEpk != peer.remoteEpk) _chatTargetRevision++;
     _activePeer = peer;
+    _propagateActiveRoom(_activeRoomId, channel);
     _emit(StatusOnline(channel));
     _startPing(peer, channel);
     _watchChannel(peer, channel);
@@ -485,6 +554,8 @@ class ConnectionManager extends Service {
   /// avoiding the visible Online → NoPeer → Connecting flicker that used
   /// to trip up `ChatViewModel._bootstrap`.
   Future<void> _teardownActive({required bool emitNoPeer}) async {
+    _chatTransportClosing = true;
+    _chatTargetRevision++;
     _cancelRetry();
     _cancelPing();
     _connectCancel?.cancel();
@@ -533,6 +604,8 @@ class ConnectionManager extends Service {
     _controlSub = null;
     _statusController.close();
     _presenceController.close();
+    _roomWorkingUpdates.close();
+    _roomModelChanges.close();
   }
 
   // ---------------------------------------------------------------------------
@@ -571,9 +644,7 @@ class ConnectionManager extends Service {
       // `_maybeAdoptLegacyRoom` treat it as already bound.
       _activePeer = peer;
       final boundRoom = peer.roomId ?? 'main';
-      if (boundRoom != _activeRoomId) {
-        _activeRoomId = boundRoom;
-      }
+      _setRoomTarget(boundRoom);
     }
     _emit(const StatusConnecting());
 
@@ -704,6 +775,8 @@ class ConnectionManager extends Service {
           instance: instance,
           quota: quota ?? preservedQuota,
         );
+        final announcedModel = next.model;
+        if (announcedModel != null) _liveModels[(key, roomId)] = announcedModel;
         final liveAlready = _liveRoomIds[key]?.contains(roomId) ?? false;
         final identicalEntry = existingIdx >= 0 && list[existingIdx] == next;
         if (identicalEntry && liveAlready) {
@@ -731,6 +804,8 @@ class ConnectionManager extends Service {
         // Mark the room offline but KEEP it in the cached set so the
         // tile stays in Home (now grey). Removing from _liveRoomIds
         // is enough.
+        _liveModels.remove((key, roomId));
+        _localModelHints.remove((key, roomId));
         final removed = _liveRoomIds[key]?.remove(roomId) ?? false;
         if (_liveRoomIds[key]?.isEmpty ?? false) {
           _liveRoomIds.remove(key);
@@ -767,21 +842,39 @@ class ConnectionManager extends Service {
         // turn_start/turn_end broadcast to the Home dot for EVERY room.
         final nextWorking = working ?? current.working;
         final nextQuota = hasQuota ? quota : current.quota;
-        if (current.model == nextModel &&
-            current.thinking == nextThinking &&
-            current.working == nextWorking &&
-            current.quota == nextQuota) {
-          break; // dedup: nothing actually changed
+        if (current.model != nextModel ||
+            current.thinking != nextThinking ||
+            current.working != nextWorking ||
+            current.quota != nextQuota) {
+          list[idx] = current.copyWith(
+            model: nextModel,
+            thinking: nextThinking,
+            working: nextWorking,
+            quota: nextQuota,
+          );
+          roomsDirty = true;
+          // ignore: unawaited_futures
+          _persistRoomsForPeer(key);
         }
-        list[idx] = current.copyWith(
-          model: nextModel,
-          thinking: nextThinking,
-          working: nextWorking,
-          quota: nextQuota,
-        );
-        roomsDirty = true;
-        // ignore: unawaited_futures
-        _persistRoomsForPeer(key);
+        if (hasModel && isRoomLive(key, roomId)) {
+          final room = (key, roomId);
+          final previous = _liveModels[room];
+          final next = _cleanModel(model);
+          if (next == null) {
+            _liveModels.remove(room);
+          } else {
+            _liveModels[room] = next;
+            if (previous != next) {
+              final local = _localModelHints.remove(room);
+              if (previous != null && local?.labels.contains(next) != true) {
+                confirmModelSet(key, roomId, nextChatEventOrder());
+              }
+            }
+          }
+        }
+        if (working != null && isRoomLive(key, roomId)) {
+          _roomWorkingUpdates.add((peer: key, roomId: roomId, working: working));
+        }
       case RoomsSnapshot(:final peer, :final rooms):
         final key = toStandardB64(peer);
         // Merge snapshot into cache: add unknown rooms, refresh
@@ -789,7 +882,15 @@ class ConnectionManager extends Service {
         // the snapshot omits it), update live set.
         final existing = _roomsByPeer[key] ?? <RoomInfo>[];
         final byId = {for (final r in existing) r.roomId: r};
+        final listedRooms = rooms.map((r) => r.roomId).toSet();
+        _liveModels.removeWhere(
+          (k, _) => k.$1 == key && !listedRooms.contains(k.$2),
+        );
         for (final r in rooms) {
+          final reportedModel = _cleanModel(r.model);
+          if (reportedModel != null) {
+            _liveModels[(key, r.roomId)] = reportedModel;
+          }
           final preservedName = byId[r.roomId]?.name ?? r.name;
           final preservedModel = r.model ?? byId[r.roomId]?.model;
           // Plan/28 Wave D — same convention as model: keep the
@@ -1201,7 +1302,7 @@ class ConnectionManager extends Service {
     if (active.roomId != null) {
       return; // explicit room selection — discovery must not override it
     }
-    _activeRoomId = discoveredRoom;
+    _setRoomTarget(discoveredRoom);
     final cur = _status;
     if (cur is StatusOnline) {
       _propagateActiveRoom(discoveredRoom, cur.channel);
@@ -1353,6 +1454,13 @@ class ConnectionManager extends Service {
     // waiting for the relay's next push.
     final wasOnline = _status is StatusOnline;
     final nowOnline = s is StatusOnline;
+    final nextChannel = s is StatusOnline ? s.channel : null;
+    if (!identical(channel, nextChannel)) _chatTargetRevision++;
+    if (nowOnline) _chatTransportClosing = false;
+    if (s is! StatusOnline || !wasOnline || !identical(channel, s.channel)) {
+      _liveModels.clear();
+      _localModelHints.clear();
+    }
     _status = s;
     if (!_statusController.isClosed) _statusController.add(s);
     if (wasOnline != nowOnline && !_roomsController.isClosed) {

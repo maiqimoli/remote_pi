@@ -1,8 +1,43 @@
 # 80 — Remote-pi mesh: estabilidade, interação e latência
 
-**Status:** planejamento concreto; implementação ainda não executada.
+**Status:** concluído e aceito independentemente no escopo local Linux/Node26 (2026-11-24). W0/W0a/W1/W2 aceitos; W3 aceito somente para as medições locais registradas. Node22, Windows e runtime/latência cross-PC reais continuam sem medição. Sem commit/push/publicação.
+**Revisão inicial (histórica):** reviewer nativo Pi, run
+`03958da0-29a8-42cc-be43-30fc0ba59184`; relatório em
+`.orchestration/results/80-mesh-sit-review.md` e `/tmp/rp-plan80-review.md`.
+**Executor concluído:** worker nativo Pi isolado em `pi-extension/`, run
+`495f9b4b-e811-47f2-b8b4-b166aac8279b`, task
+`80-w0-ownership-fix`; resultado gravado em
+`.orchestration/results/80-w0-ownership-fix.md`.
+**Revisão final concluída:** contexto independente preservado, cwd `pi-extension/`,
+run de retomada `30c1c143-88de-4a73-800f-47be4c7401aa`, task
+`80-w0-ownership-review`; relatório final gravado em
+`.orchestration/results/80-w0-ownership-review.md`.
+W0/W0a/W1/W2 aceitos e W3 aceito no escopo local medido; nenhum blocker
+in-scope encontrado. O revisor não alterou source.
+O run inicial `0841947a-cc15-4aee-86d8-47cb683516a1` expirou com
+`Subagent timed out after 1800000ms.` sem relatório final. Retomada via
+`resume`, na mesma sessão, para salvar checkpoint e completar somente as
+verificações faltantes; nenhuma aprovação final é inferida do timeout.
+Evidência do executor: 965 testes passed / 3 skipped, 50 arquivos;
+16 processos: 1 leader / 15 followers / roster compartilhado;
+build e typecheck passaram. Não substitui a revisão independente.
+O run anterior `95a21f93-d822-4591-9287-91a16b3506e0` deixou de estar
+retido; consulta de status retornou `Async run not found. Provide id or dir.`.
+Não foram encontrados processos do executor antigo. Cockpit/cmux não estão
+disponíveis neste host e os peers atuais não são workers verificados deste
+subprojeto; mantém-se o caminho nativo Pi já usado neste plano, sem abrir
+terminais ou instalar outro sistema. Um único writer, preservando o diff atual.
+Histórico: run `0f3f6131-2c1f-40ff-9e95-eb334b7e1838`, sessão original
+`a72ee278-5676-48ce-bcf9-35adb5f57d2d`.
+W0/W3 e aceite final encerrados dentro do escopo explicitamente medido;
+mudanças continuam não commitadas. A revisão final reutilizou apenas recibos
+próprios após confirmar HEAD/mtime e ausência de alterações no source.
+O pai recalculou o fingerprint SHA-256 dos 12 arquivos revisados e confirmou
+igualdade com o relatório: `85912458b0867d6aea412e14dfd6ee68cbafc6d7c28bbdb75872cf5f70141536`.
+A revisão inicial é evidência histórica, não validação da correção atual.
+O timeout permaneceu histórico e não foi usado como evidência de aceite.
 **Prioridade do usuário:** estabilidade, interação, tempestividade (2026-11-23).
-**Próximo executor:** Extension, dentro de `pi-extension/`.
+**Executor desta entrega:** Extension, dentro de `pi-extension/`.
 
 ## Contexto
 
@@ -78,6 +113,33 @@ compatibilidade mista; não deve voltar a justificar perda ou reenvio automátic
 nenhum peer órfão ou timer/socket mantido após encerramento. Testes usam relógio
 controlado para backoff e sockets temporários para lifecycle real.
 
+### W0a — Ownership da eleição concorrente após socket órfão
+
+O defeito residual observado na revisão integra W0; não basta repetir os
+30 ciclos sequenciais de recuperação de um único follower.
+
+1. Criar um socket Unix em diretório temporário, aguardar o listener e encerrar
+   somente o processo de teste proprietário para deixar um orphan real.
+   Disparar 16 contendores; incluir execução em processos distintos para que
+   um mutex apenas em memória não produza um falso aceite cross-process.
+2. Serializar re-probe, decisão de stale, unlink e bind com a menor primitiva
+   de ownership segura. Só conexão recusada/endpoint ausente prova stale;
+   timeout, permissão negada ou tipo inesperado devem falhar fechados, sem
+   apagar arquivo comum, symlink ou socket de owner vivo.
+3. Exercitar dono do lock que cai antes/depois de bind; release/cancelamento
+   atrasado do proprietário anterior não deve apagar recurso do sucessor.
+   Cancelamento e falha de bind fecham handles antes de liberar ownership.
+4. Garantir que todos os followers observem um único roster e que leave/abort
+   durante espera encerre o contender sem reconnect tardio, timer ou lock vivo.
+   Nunca usar os sockets/locks da mesh real em ensaios destrutivos.
+
+**Aceite:** exatamente um leader e 15 followers no cenário de 16 contendores
+com orphan real; um único roster compartilhado; recovery funciona após morte
+do owner; zero recursos de teste restantes. Publicar os testes que demonstram
+os invariantes, repetir sob concorrência e identificar limites de plataforma.
+Node 22/Windows só recebem aceite de runtime se realmente executados; análise
+estática e execução Linux/Node 26 não substituem essa evidência.
+
 ### W1 — Falhar cedo quando o destino local é conhecido como ausente
 
 1. Depois da decisão de roteamento cross-PC, unicast para um endereço local
@@ -129,14 +191,74 @@ Um broker disponível deve recuperar em <= 3 s no cenário controlado após duas
 falhas transitórias. Latência cross-PC é medida separadamente, sem prometer SLA
 antes da medição e sem probes de quota/z play.
 
+## Revisão inicial independente — 2026-11-23 (histórica)
+
+- **P1 residual, pré-existente:** `pi-extension/src/session/leader_election.ts:30-35`
+  e `pi-extension/src/session/leader_election.ts:123-127` podem unlinkar o socket
+  de outro concorrente após probes stale.
+  Repro isolado `/tmp/rp-plan80-election-repro.ts` criou um socket real órfão
+  (SIGKILL somente de processo de teste) e retornou **16 leaders / 16 contenders**,
+  tanto no código atual quanto em `c3308f26`. Isso invalida aceite amplo de W0;
+  os 30 ciclos sequenciais com um follower não cobrem concorrência de ownership.
+- **Correção delimitada:** serializar re-probe/unlink/bind por socket, com ownership
+  seguro entre processos e cancelamento/release/crash sem apagar recursos de
+  sucessores. Adicionar regressão de socket órfão com concorrentes reais e um
+  único leader/roster; manter os testes W1/W2/LAN. Sem dependências, serviços ou
+  novas filas. Revisor não alterou código; correção voltou ao mesmo executor.
+- **Verificação independente do baseline:** typecheck passou; 197 testes focados;
+  suíte completa 49 arquivos, **944 passed / 3 skips Windows existentes**.
+  Repro de rename com eventos antigos data/error/close preservou socket e roster.
+- **Medições independentes locais:** 100 ACKs online P95 **0.277678 ms** e
+  100 denied locais P95 **0.169390 ms**, sem perdas/duplicatas; recuperação após
+  duas falhas, tentativa 3, **725.747253 ms**. Não são SLA de internet/LLM.
+  Gates e medições serão repetidos após a correção de ownership.
+- **Suspeita descartada:** exceção de Windows drive em
+  `pi-extension/src/session/broker.ts:521-527` existe em `c3308f26`, é intencional
+  e já tem teste; não é regressão deste patch. APIs novas são compatíveis com
+  Node22 por inspeção estática; runtime Node22/Windows/cross-PC não foi medido.
+
+## Aceite independente final — 2026-11-24
+
+Evidência canônica: `.orchestration/results/80-w0-ownership-review.md`.
+O parent conferiu o relatório completo e a correspondência do fingerprint com
+os 12 arquivos atuais; não executou testes/builds de subprojeto pela raiz.
+
+- W0/W0a: recuperação/cancelamento/ownership/lifecycle aceitos; três repetições
+  extras de contenção executaram nove casos, incluindo seis eleições de 16
+  processos com owner morto antes/depois do bind. Todas: 1 leader / 15 followers,
+  roster completo compartilhado e limpeza dos recursos de teste.
+- W1/W2: ACK negativo local, roteamento cross-PC-first, id/re/metadados,
+  feedback e discovery compatível aceitos; ACK não implica execução concluída.
+- Gates independentes: 220 testes focados; 965 passed / 3 skipped / 968 total,
+  50 arquivos na suíte completa; `pnpm build` e `pnpm typecheck` passaram.
+- Ambiente: Linux `7.1.5+kali-amd64`, x64, Node `v26.8.1`, pnpm `12.14.0`;
+  socket Unix temporário, conexão estabelecida, envios sequenciais, payload `x`.
+- 100 amostras por operação; min/mediana/P95/max (ms): ACK recebido
+  `0.094449 / 0.139101 / 0.264445 / 0.758677`; denied local
+  `0.074864 / 0.109950 / 0.155662 / 0.231097`; broker request/reply
+  `0.061446 / 0.074497 / 0.150501 / 1.555645`.
+- ACK/denied: zero perdas/duplicatas, IDs únicos e mapas pending vazios.
+  Request: 100/100 resolvidos e pending vazio; duplicatas de reply não foram
+  instrumentadas separadamente. Não substituir request por ACK.
+- Recuperação controlada após duas falhas: terceira tentativa em `743.129734 ms`,
+  um único reconnect hook; P95 ACK/denied < 100 ms e recuperação < 3 s neste ensaio.
+
+Limites mantidos: Node22/Windows/runtime cross-PC reais não executados; nenhuma
+SLA de LAN/internet/LLM/tempo de execução inferida. Ownership aceito para
+participantes corrigidos em filesystem POSIX local, não para contenders legados
+misturados, rewrites externos arbitrários, filesystem de rede ou outro consumer
+raw/cwd singleton. PID reuse/permissão incerta falham fechado e podem adiar a
+recuperação. Sem probes no mesh vivo; sem processos/sockets/locks de teste
+remanescentes; sem alterações do revisor no source, commit, push ou publicação.
+
 ## Definition of Done
 
-- [x] Prioridades e evidência estão delimitadas; implementação segue não entregue.
-- [ ] W0 reproduzido, corrigido e testado sem leaks/ghost peers.
-- [ ] W1 ACK negativo local imediato com regressões de roteamento protegidas.
-- [ ] W2 feedback correlacionável e discovery detalhado compatível.
-- [ ] W3 typecheck/suíte e medidas com ambiente/resultados registrados.
-- [ ] Resultado do executor revisado e documentação do comportamento atualizada.
+- [x] Prioridades e evidência delimitadas; entrega verificada no escopo local explícito.
+- [x] W0 reproduzido, corrigido e testado sem leaks/ghost peers no escopo Linux/Node26.
+- [x] W1 ACK negativo local imediato com regressões de roteamento protegidas.
+- [x] W2 feedback correlacionável e discovery detalhado compatível.
+- [x] W3 typecheck/suíte e medidas locais com ambiente/resultados registrados.
+- [x] Resultado do executor revisado independentemente e documentação do comportamento atualizada.
 
 ## Próximos planos / limites
 

@@ -2,14 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:app/domain/session_state.dart';
+import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
-/// Plan/30 — static image thumbnail + optional caption inside the user
-/// bubble (decision #7: no full-screen, no tap/zoom). Renders straight from
-/// the inline base64 ([MessageImage.data]); the bytes are decoded once so
-/// list scrolling doesn't re-decode every frame.
-class ImageBubble extends StatefulWidget {
+/// A compact link to an attached image. Decode only when the user opens it.
+class ImageBubble extends StatelessWidget {
   const ImageBubble({
     super.key,
     required this.image,
@@ -21,68 +19,56 @@ class ImageBubble extends StatefulWidget {
   final String caption;
   final bool isFailed;
 
-  /// Cap the thumbnail height; the width follows the bubble's 300px max.
-  static const double maxHeight = 220;
-
-  @override
-  State<ImageBubble> createState() => _ImageBubbleState();
-}
-
-class _ImageBubbleState extends State<ImageBubble> {
-  late Uint8List _bytes;
-
-  @override
-  void initState() {
-    super.initState();
-    _bytes = _decode(widget.image.data);
-  }
-
-  @override
-  void didUpdateWidget(ImageBubble old) {
-    super.didUpdateWidget(old);
-    if (old.image.data != widget.image.data) {
-      _bytes = _decode(widget.image.data);
-    }
-  }
-
-  static Uint8List _decode(String data) {
-    try {
-      return base64Decode(data);
-    } catch (_) {
-      return Uint8List(0);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final caption = widget.caption.trim();
+    final caption = this.caption.trim();
     final colors = context.colors;
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.userBubble,
+    final label =
+        MessageImage.safeFilename(image.filename) ??
+        AppLocalizations.of(context)!.chatImageLabel;
+    return Material(
+      color: colors.userBubble,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: widget.isFailed
-            ? Border.all(color: colors.error, width: 1)
-            : null,
+        side: isFailed ? BorderSide(color: colors.error) : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: ImageBubble.maxHeight),
-            child: _bytes.isEmpty
-                ? _broken(context)
-                : Image.memory(
-                    _bytes,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                  ),
+          Semantics(
+            button: true,
+            child: InkWell(
+              onTap: () => _openPreview(context, label),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.image_outlined, color: colors.text, size: 18),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.typo.sansBody.copyWith(
+                          color: colors.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
           if (caption.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(13, 0, 13, 10),
               child: Text(
                 caption,
                 style: context.typo.sansBody.copyWith(color: colors.text),
@@ -93,13 +79,58 @@ class _ImageBubbleState extends State<ImageBubble> {
     );
   }
 
-  Widget _broken(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      height: 120,
-      color: colors.codeBg,
-      alignment: Alignment.center,
-      child: Icon(Icons.broken_image_outlined, color: colors.muted, size: 28),
+  void _openPreview(BuildContext context, String label) {
+    Uint8List? bytes;
+    try {
+      bytes = base64Decode(image.data);
+    } on FormatException {
+      // The preview shows the same placeholder as a codec failure.
+    }
+    final data = bytes;
+    showDialog<void>(
+      context: context,
+      useSafeArea: false,
+      builder: (context) {
+        final l10n = AppLocalizations.of(context)!;
+        final broken = Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.broken_image_outlined, size: 32),
+              const SizedBox(height: 8),
+              Text(l10n.attachmentLoadFailed),
+            ],
+          ),
+        );
+        return Dialog.fullscreen(
+          child: Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                tooltip: l10n.closeLabel,
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            body: SafeArea(
+              top: false,
+              child: data == null || data.isEmpty
+                  ? broken
+                  : InteractiveViewer(
+                      maxScale: 4,
+                      child: SizedBox.expand(
+                        child: Image.memory(
+                          data,
+                          fit: BoxFit.contain,
+                          excludeFromSemantics: true,
+                          errorBuilder: (_, _, _) => broken,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

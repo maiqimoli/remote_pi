@@ -18,7 +18,11 @@ void main() {
         seq: 3,
         role: MsgRole.user,
         text: 'hello',
-        image: const MessageImage(data: 'QUJD', mime: 'image/jpeg'),
+        image: const MessageImage(
+          data: 'QUJD',
+          mime: 'image/jpeg',
+          filename: r'C:\private/photo.png',
+        ),
         ts: DateTime.fromMillisecondsSinceEpoch(1700),
         pending: true,
         steering: true,
@@ -35,7 +39,29 @@ void main() {
       final msg = back.toChatMessage() as UserMsg;
       expect(msg.status, UserMsgStatus.pending);
       expect(msg.steering, isTrue);
-      expect(msg.image, isNotNull);
+      expect(msg.image?.filename, 'photo.png');
+      expect((r.toJson()['image'] as Map)['filename'], 'photo.png');
+    });
+
+    test('old image cache maps and invalid optional names remain readable', () {
+      for (final filename in [null, 42]) {
+        final raw = {
+          'id': 'legacy',
+          'seq': 3,
+          'role': 'user',
+          'text': 'original caption',
+          'ts': 1700,
+          'image': {
+            'data': 'QUJD',
+            'mime': 'image/jpeg',
+            'filename': ?filename,
+          },
+        };
+        final row = MessageRecord.fromJson(raw);
+        expect(row.text, 'original caption');
+        expect(row.image, const MessageImage(data: 'QUJD', mime: 'image/jpeg'));
+        expect(row.toJson()['image'], {'data': 'QUJD', 'mime': 'image/jpeg'});
+      }
     });
 
     test('MessageRecord (tool) survives roundtrip', () {

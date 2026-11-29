@@ -212,7 +212,7 @@ class HomePage extends StatelessWidget {
     if (connected) {
       dotColor = colors.success;
       statusLabel = l10n.statusConnected;
-      statusColor = colors.muted;
+      statusColor = colors.success;
     } else if (awaitingPairing) {
       dotColor = colors.muted;
       statusLabel = l10n.statusAwaitingPairing;
@@ -224,7 +224,7 @@ class HomePage extends StatelessWidget {
     }
     final channelLabel = vm.relayLabel;  // shown even offline; tap opens the sheet
     return GestureDetector(
-      onTap: () => _showRelaySheet(context, vm),
+      onTap: () => showRelaySwitchSheet(context, vm.relaySwitcher),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -283,67 +283,6 @@ class HomePage extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-
-  Future<void> _showRelaySheet(BuildContext context, HomeViewModel vm) async {
-    await vm.ensureRelaySeeds();
-    if (!context.mounted) return;
-    final colors = context.colors;
-    final l10n = AppLocalizations.of(context)!;
-    final current = vm.currentRelayUrl;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: colors.bg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        final entries = vm.relayEntries;
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                child: Text(
-                  l10n.relaySwitchTitle,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              for (final e in entries)
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    e.url == current
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    size: 20,
-                    color: e.url == current ? colors.accent : colors.muted,
-                  ),
-                  title: Text(e.label, style: const TextStyle(fontSize: 14)),
-                  subtitle: Text(
-                    e.url,
-                    style: TextStyle(fontSize: 11, color: colors.muted),
-                  ),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    if (e.url != current) {
-                      vm.switchRelay(e.url);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.relayUpdated)),
-                      );
-                    }
-                  },
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
     );
   }
 

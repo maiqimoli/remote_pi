@@ -35,6 +35,9 @@ class _FakeActions implements IActionsRepository {
   Future<ModelsCatalogue> listModels({bool forceRefresh = false}) async =>
       catalogue;
   @override
+  ModelsCatalogue? get cachedModels => null;
+
+  @override
   ActiveRoomMeta get activeRoomMeta => const ActiveRoomMeta();
   @override
   Stream<ActiveRoomMeta> get activeRoomMetaStream => _ctrl.stream;
@@ -66,7 +69,11 @@ void main() {
 
   tearDown(() => vm.dispose());
 
-  Future<void> pumpBar(WidgetTester tester, {bool channelOpen = true}) {
+  Future<void> pumpBar(
+    WidgetTester tester, {
+    bool channelOpen = true,
+    Future<void> Function()? onRetry,
+  }) {
     return tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -76,6 +83,7 @@ void main() {
             alignment: Alignment.bottomCenter,
             child: InputBar(
               onSend: (text) {},
+              onRetryLastFailure: onRetry,
               attachment: vm,
               onOpenAttach: channelOpen ? () {} : null,
             ),
@@ -84,6 +92,30 @@ void main() {
       ),
     );
   }
+
+  testWidgets(
+    'Plan 102: a staged image hides retry without losing the draft',
+    (tester) async {
+      var retries = 0;
+      await pumpBar(
+        tester,
+        onRetry: () async {
+          retries++;
+        },
+      );
+      final retry = find.byKey(const Key('composer-resend'));
+      expect(retry.hitTestable(), findsOneWidget);
+      await vm.pickFromGallery();
+      await tester.pumpAndSettle();
+      expect(retry, findsNothing);
+      expect(find.byKey(const Key('attach-preview')), findsOneWidget);
+      expect(retries, 0);
+      await tester.tap(find.byKey(const Key('attach-remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      expect(retries, 1);
+    },
+  );
 
   testWidgets('attach button is present and enabled by default', (
     tester,
@@ -146,6 +178,58 @@ void main() {
     expect(find.byKey(const Key('attach-preview')), findsNothing);
   });
 
+  testWidgets('Plan 101: busy image-only draft retains Send and inline Stop', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(220, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var cancels = 0;
+    String? sentText;
+    MessageImage? sentImage;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: InputBar(
+            streaming: true,
+            attachment: vm,
+            onCancel: () => cancels++,
+            onSend: (text) {
+              sentText = text;
+              sentImage = vm.takeImageForSend();
+            },
+          ),
+        ),
+      ),
+    );
+    await vm.pickFromGallery();
+    await tester.pumpAndSettle();
+    final send = find.byIcon(LucideIcons.send600);
+    final stop = find.byKey(const Key('input-bar-inline-stop'));
+    expect(find.text('Stop'), findsNothing);
+    final bounds = tester.getRect(stop);
+    debugPrint(
+      'Plan 111 image-only: stop=${bounds.size}, '
+      'bar=${tester.getSize(find.byType(InputBar)).height}dp',
+    );
+    expect(bounds.size, const Size.square(48));
+    expect(bounds.left, greaterThan(tester.getRect(send).right));
+    expect(find.byTooltip('Stop'), findsOneWidget);
+    expect(find.bySemanticsLabel('Stop'), findsOneWidget);
+    await tester.tapAt(bounds.bottomRight - const Offset(2, 2));
+    await tester.pump();
+    expect(cancels, 1);
+    expect(sentText, isNull);
+    expect(find.byKey(const Key('attach-preview')), findsOneWidget);
+    await tester.tap(send);
+    await tester.pump(const Duration(seconds: 3));
+    expect(sentText, '');
+    expect(sentImage?.mime, 'image/jpeg');
+    expect(cancels, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'send with an attached image + empty caption dispatches the image',
     (tester) async {
@@ -176,7 +260,7 @@ void main() {
       await tester.pumpAndSettle(); // let the send icon's switcher settle
 
       await tester.tap(find.byIcon(LucideIcons.send600));
-      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
 
       expect(sentText, '');
       expect(sent, isNotNull);

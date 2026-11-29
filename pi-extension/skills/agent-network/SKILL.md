@@ -62,7 +62,12 @@ list_peers()
   casa:/Users/jo/acme/api@api
 ```
 
-Synchronous (resolves in milliseconds — not another agent's turn). Use it:
+On Pi, `list_peers({detailed:true})` optionally adds `details.peers_detailed`
+with existing `address`, `cwd`, `name`, and optional `pc` metadata. Default
+`details.peers` remains string addresses; legacy brokers fall back to that
+list. Metadata is not a role or working indicator, and addresses stay opaque.
+
+Synchronous broker metadata query — not another agent's turn. Use it:
 
 - At the start of a session, to see what mesh you're in
 - Before any `agent_send` whose target is uncertain
@@ -119,9 +124,13 @@ inspect the status — it dictates what to do next.**
 
 | Status | Means | What you do |
 |---|---|---|
-| `received` | Broker delivered the envelope. Delivery is reliable — even if the peer is mid-turn, its harness enqueues the message for the next turn. | Move on. Any reply arrives later. |
-| `denied` | Peer explicitly refused (or no such peer). | Do NOT retry. Report to the user. |
-| `timeout` | No ACK (~5s). Transport error — broker down, or peer vanished. | Treat a reasonless timeout as transient. Retry once after ~10s, then escalate. |
+| `received` | Broker delivered/enqueued the envelope, including mid-turn. This does NOT confirm processing or completion. | Move on. A correlated response arrives separately. |
+| `denied` | Broker refused delivery, including a known-absent local target, or a trusted Relay refusal. | Check inventory/authorization/envelope before resending. |
+| `timeout` | No ACK (~5s): delivery is unknown, not confirmed failed or completed. An accepted write may still arrive. | Investigate before retrying to avoid duplicate work. |
+
+Pi unicast details optionally include `message_id` (the original envelope id)
+and `ack_elapsed_ms` (monotonic ACK wait, NOT LLM execution time). A response
+uses `re=<message_id>`; the delivery ACK itself is not that response.
 
 For a trusted Relay failure on a cross-PC unicast, the public statuses remain
 unchanged and the closed transport reason is returned in `details`:
@@ -247,10 +256,13 @@ internally, not as inbox replies.
   up. Ignore. Don't reply to a reply.
 - **No messages ever arrive** → normal. You only receive when addressed. Keep
   working; don't poll the broker.
-- **Reasonless `timeout` on send** → broker restarting (failover), relay
-  silence, or a vanished peer. The client reconnects transparently in ~500ms;
-  retry once after a beat, then escalate. For a reason in `details`, follow the
-  mapping above; never blindly retry authorization or envelope failures.
+- **Reasonless `timeout` on send** → delivery unknown (broker restarting,
+  relay silence, or a vanished peer). An accepted write may still arrive.
+  Investigate before resending to avoid duplicate work. Reconnection retries
+  with cancellable backoff starting at 100ms and capped at 2s plus bounded
+  small jitter within that cap; no fixed recovery time is promised. For a
+  reason in `details`, follow the mapping above; never blindly retry
+  authorization or envelope failures.
 
 ---
 

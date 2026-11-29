@@ -34,6 +34,19 @@ class AttachmentViewModel extends ViewModel<AttachmentState> {
   Stream<AttachHint> get hints => _hints.stream;
 
   bool get hasImage => state is AttachmentAttached;
+  int _attachmentRevision = 0;
+  int get attachmentRevision => _attachmentRevision;
+
+  MessageImage? get imageForSend {
+    final s = state;
+    return s is AttachmentAttached
+        ? MessageImage(
+            data: base64Encode(s.image.bytes),
+            mime: s.image.mime,
+            filename: s.image.filename,
+          )
+        : null;
+  }
 
   // ---------------------------------------------------------------------------
   // Picking
@@ -44,6 +57,7 @@ class AttachmentViewModel extends ViewModel<AttachmentState> {
 
   Future<void> _pick(Future<PickedImage?> Function() pick) async {
     if (state is AttachmentPicking) return;
+    _attachmentRevision++;
     final vision = state.visionSupported;
     emit(AttachmentPicking(visionSupported: vision));
     try {
@@ -65,16 +79,16 @@ class AttachmentViewModel extends ViewModel<AttachmentState> {
   /// Discard the attached image (the "X" on the preview, #4).
   void removeImage() {
     if (state is! AttachmentAttached) return;
+    _attachmentRevision++;
     emit(AttachmentEmpty(visionSupported: state.visionSupported));
   }
 
   /// Hand the attached image to the send path as a base64 [MessageImage] and
   /// reset to empty. Returns null when nothing is attached.
   MessageImage? takeImageForSend() {
-    final s = state;
-    if (s is! AttachmentAttached) return null;
-    emit(AttachmentEmpty(visionSupported: s.visionSupported));
-    return MessageImage(data: base64Encode(s.image.bytes), mime: s.image.mime);
+    final image = imageForSend;
+    if (image != null) removeImage();
+    return image;
   }
 
   // ---------------------------------------------------------------------------

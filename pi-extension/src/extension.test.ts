@@ -1061,7 +1061,7 @@ describe("agent-network mesh delivery", () => {
 // ── user_input mirroring (local terminal / RPC) ───────────────────────────────
 
 type AnyEvent = { type: string; [k: string]: unknown };
-type EventHandler = (event: AnyEvent) => unknown;
+type EventHandler = (event: AnyEvent, ctx?: unknown) => unknown;
 
 function captureEventHandler(eventName: string): EventHandler {
   let captured: EventHandler | undefined;
@@ -1081,11 +1081,15 @@ function captureEventHandler(eventName: string): EventHandler {
 function captureEventHarness(): {
   handler: (eventName: string) => EventHandler;
   emitBus: (channel: string, data: unknown) => void;
+  onBus: ExtensionAPI["events"]["on"];
   busListenerCount: (channel: string) => number;
+  appendEntry: ReturnType<typeof vi.fn>;
 } {
   const handlers = new Map<string, EventHandler>();
   const busHandlers = new Map<string, Array<(data: unknown) => void>>();
+  const appendEntry = vi.fn();
   const pi = {
+    appendEntry,
     on(e: string, h: EventHandler) { handlers.set(e, h); },
     events: {
       emit(channel: string, data: unknown) {
@@ -1117,6 +1121,8 @@ function captureEventHarness(): {
     emitBus(channel: string, data: unknown) {
       (pi.events as unknown as { emit: (channel: string, data: unknown) => void }).emit(channel, data);
     },
+    appendEntry,
+    onBus: pi.events.on,
     busListenerCount(channel: string) {
       return busHandlers.get(channel)?.length ?? 0;
     },
@@ -1304,6 +1310,86 @@ describe("multi-channel broadcast (W2D)", () => {
     expect(histories[0]!.peer).toBe("ownerA__1234567890");
   });
 
+  test("task progress opt-in reaches only the attached owner requesting this room", async () => {
+    const a = OWNER_STANDARD_FIXTURE;
+    const b = OTHER_OWNER_STANDARD_FIXTURE;
+    await _pairForTest(a);
+    await _pairAdditionalForTest(b, "Android");
+    const relay = relayRef.current!;
+    const envelopes = () => relay.send.mock.calls.map((c) => c[0] as string).map(decodeSentCt);
+    const room = envelopes().find((d) => d.peer === a && d.inner.type === "pair_ok")?.inner.room_id;
+    expect(typeof room).toBe("string");
+    const harness = captureEventHarness();
+    const sessionId = "test-pi-session";
+    const jobsChanged = "subagent:jobs-changed";
+    const rpc = "subagents:rpc:v1:";
+    let status = "running";
+    const off = harness.onBus(`${rpc}request`, (raw) => {
+      const request = raw as { version: number; method: string; requestId: string };
+      const data = request.method === "ping"
+        ? { version: 1, session: { sessionId }, events: { jobsChanged } }
+        : { asyncSnapshot: { kind: "pi-subagents.async-status-snapshot", version: 1, runs: [
+          { id: "run-one", kind: "subagent", state: status },
+        ] } };
+      harness.emitBus(`${rpc}reply:${request.requestId}`, { ...request, success: true, data });
+    });
+    const ctx = { ...makeMockCtx(), sessionManager: { getBranch: () => [], getSessionId: () => sessionId } };
+    const send = (peer: string, msg: object) => relay.emit("message", JSON.stringify({
+      peer, ct: Buffer.from(JSON.stringify(msg)).toString("base64"),
+    }));
+    const sync = (peer: string, args: { id: string; task_progress_room?: string }) => send(peer, { type: "session_sync", ...args });
+    const progress = () => envelopes().filter((d) => d.inner.type === "task_progress");
+    vi.useFakeTimers();
+    try {
+      await harness.handler("session_start")({}, ctx);
+      sync(a, { id: "opt-in", task_progress_room: room as string });
+      sync(b, { id: "wrong-room", task_progress_room: "other-room" });
+      sync(b, { id: "legacy-sync" });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(progress()).toEqual([{ peer: a, inner: expect.objectContaining({ room, in_reply_to: "opt-in" }) }]);
+      expect(envelopes()).toContainEqual({ peer: b, inner: expect.objectContaining({ type: "session_history", in_reply_to: "legacy-sync" }) });
+      expect(relay.sendControl).toHaveBeenCalledWith({ type: "subscribe_presence", peers: [a] });
+      for (const heartbeat of [
+        { type: "ping", id: "room-heartbeat", room },
+        { type: "ping", id: "liveness-heartbeat" },
+      ]) {
+        send(a, heartbeat);
+        expect(envelopes().filter((d) => d.inner.in_reply_to === heartbeat.id)).toEqual([
+          { peer: a, inner: { type: "pong", in_reply_to: heartbeat.id } },
+        ]);
+      }
+      status = "complete";
+      harness.emitBus(jobsChanged, { version: 1 });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(progress()).toHaveLength(2);
+      expect(progress()[1]).toMatchObject({ peer: a, inner: { room, runs: [{ state: "complete" }] } });
+      expect(progress()[1].inner).not.toHaveProperty("in_reply_to");
+
+      relay.emit("message", JSON.stringify({ type: "peer_offline", peer: a, since_ts: Date.now() }));
+      expect(_hasActivePeerForTest(a)).toBe(false);
+      expect(_hasActivePeerForTest(b)).toBe(true);
+      vi.useRealTimers();
+      send(a, { type: "ping", id: "reconnect", room });
+      await vi.waitFor(() => expect(_hasActivePeerForTest(a)).toBe(true));
+      vi.useFakeTimers();
+      status = "failed";
+      harness.emitBus(jobsChanged, { version: 1 });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(progress()).toHaveLength(2);
+      sync(a, { id: "re-opt-in", task_progress_room: room as string });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(progress()[2]).toMatchObject({ peer: a, inner: { in_reply_to: "re-opt-in", runs: [{ state: "failed" }] } });
+    } finally {
+      off();
+      vi.useRealTimers();
+      try {
+        await harness.handler("session_shutdown")({}, ctx);
+      } finally {
+        _setDisposedForTest(false);
+      }
+    }
+  });
+
   test("revoke of owner A → A's channel closed, B keeps running", async () => {
     await _pairForTest(OWNER_STANDARD_FIXTURE);
     await _pairAdditionalForTest(OTHER_OWNER_STANDARD_FIXTURE, "Android");
@@ -1427,7 +1513,7 @@ describe("multi-channel broadcast (W2D)", () => {
     }));
     await new Promise<void>((r) => setImmediate(r));
 
-    expect(sendUserMessage).toHaveBeenCalledWith("after this", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("after this", { deliverAs: "steer", clientMessageId: "q-idle" });
     expect(_getCurrentTurnIdForTest()).toBe("q-idle");
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string).map(decodeSentCt);
@@ -1456,12 +1542,12 @@ describe("multi-channel broadcast (W2D)", () => {
       ct: Buffer.from(JSON.stringify({ type: "queued_message_set", id: "q-order-a", text: "after A" })).toString("base64"),
     }));
     await new Promise<void>((r) => setImmediate(r));
-    expect(sendUserMessage).not.toHaveBeenCalledWith("after A", undefined);
+    expect(sendUserMessage).not.toHaveBeenCalled();
 
     harness.handler("agent_end")({ type: "agent_end" });
-    expect(sendUserMessage).not.toHaveBeenCalledWith("after A", { deliverAs: "steer" });
+    expect(sendUserMessage).not.toHaveBeenCalled();
     harness.handler("turn_end")({ type: "turn_end", turnIndex: 0, timestamp: 0 });
-    expect(sendUserMessage).toHaveBeenCalledWith("after A", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("after A", { deliverAs: "steer", clientMessageId: "q-order-a" });
     const statesA = relayRef.current!.send.mock.calls.slice(sendsBeforeA)
       .map((c) => c[0] as string).map(decodeSentCt)
       .filter((d) => d.inner.type === "queued_message_state");
@@ -1478,9 +1564,9 @@ describe("multi-channel broadcast (W2D)", () => {
     }));
     await new Promise<void>((r) => setImmediate(r));
     harness.handler("turn_end")({ type: "turn_end", turnIndex: 1, timestamp: 1 });
-    expect(sendUserMessage).not.toHaveBeenCalledWith("after B", { deliverAs: "steer" });
+    expect(sendUserMessage).not.toHaveBeenCalled();
     harness.handler("agent_end")({ type: "agent_end" });
-    expect(sendUserMessage).toHaveBeenCalledWith("after B", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("after B", { deliverAs: "steer", clientMessageId: "q-order-b" });
     const statesB = relayRef.current!.send.mock.calls.slice(sendsBeforeB)
       .map((c) => c[0] as string).map(decodeSentCt)
       .filter((d) => d.inner.type === "queued_message_state");
@@ -1523,12 +1609,12 @@ describe("multi-channel broadcast (W2D)", () => {
   test("plan/30: user_message with an image → save preview + send metadata-only custom message", async () => {
     await _pairForTest("ownerA__1234567890");
     // Override _pi with a spy to capture the multimodal content sent to the SDK.
-    const sentToAgent: unknown[] = [];
     const sentMessages: Array<[unknown, ...unknown[]]> = [];
     const timeline: string[] = [];
+    const sendUserMessage = vi.fn(() => { timeline.push("agent"); });
     const messageId = "msg with spaces/and##symbols";
     _setPiForTest({
-      sendUserMessage: (c: unknown) => { timeline.push("agent"); sentToAgent.push(c); },
+      sendUserMessage,
       sendMessage: (...messageArgs) => { timeline.push("preview"); sentMessages.push(messageArgs); },
     });
     const sendsBefore = relayRef.current!.send.mock.calls.length;
@@ -1546,11 +1632,10 @@ describe("multi-channel broadcast (W2D)", () => {
 
     // Preview is appended before SDK handoff so it cannot steer this turn.
     expect(timeline).toEqual(["preview", "agent"]);
-    expect(sentToAgent).toHaveLength(1);
-    expect(sentToAgent[0]).toEqual([
+    expect(sendUserMessage).toHaveBeenCalledExactlyOnceWith([
       { type: "image", data: "QUJD", mimeType: "image/png" },
       { type: "text", text: "what is this?" },
-    ]);
+    ], { deliverAs: "steer", clientMessageId: messageId });
 
     const previewCall = sentMessages.find((message) => {
       const current = message[0] as { customType?: unknown };
@@ -1887,7 +1972,7 @@ describe("multi-channel broadcast (W2D)", () => {
       })).toString("base64"),
     }));
     await new Promise<void>((r) => setImmediate(r));
-    expect(sendUserMessage).toHaveBeenCalledWith("hi", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("hi", { deliverAs: "steer", clientMessageId: "msg-txt" });
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string).map(decodeSentCt);
     const echo = sent.find((d) => d.inner.type === "user_message");
@@ -1923,7 +2008,7 @@ describe("multi-channel broadcast (W2D)", () => {
       await new Promise<void>((r) => setImmediate(r));
 
       expect(sendUserMessage).toHaveBeenCalledTimes(1);
-      expect(sendUserMessage).toHaveBeenCalledWith("refine this", { deliverAs: "steer" });
+      expect(sendUserMessage).toHaveBeenCalledWith("refine this", { deliverAs: "steer", clientMessageId: "msg-steer" });
       const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
         .map((c) => c[0] as string).map(decodeSentCt);
       const echo = sent.find((d) => d.inner.type === "user_message");
@@ -1936,7 +2021,7 @@ describe("multi-channel broadcast (W2D)", () => {
     },
   );
 
-  test("plan/43: persisted user message clears the oldest pending steer", async () => {
+  test("plan/43: persisted native user message clears its exact pending steer", async () => {
     await _pairForTest("ownerA__1234567890");
     const sendUserMessage = vi.fn();
     _setPiForTest({
@@ -1956,18 +2041,19 @@ describe("multi-channel broadcast (W2D)", () => {
       })).toString("base64"),
     }));
     await new Promise<void>((r) => setImmediate(r));
-    expect(_getPendingSteerIdsForTest("consume this persisted steer")).toEqual(["msg-steer-end-consumed"]);
+    expect(_getPendingSteerIdsForTest()).toEqual(["msg-steer-end-consumed"]);
 
     onMessageEnd({
       type: "message_end",
       message: {
         role: "user",
+        clientMessageId: "msg-steer-end-consumed",
         content: [{ type: "text", text: "consume this persisted steer" }],
         timestamp: Date.now(),
       },
     });
     await new Promise<void>((r) => setImmediate(r));
-    expect(_getPendingSteerIdsForTest("consume this persisted steer")).toEqual([]);
+    expect(_getPendingSteerIdsForTest()).toEqual([]);
 
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string).map(decodeSentCt);
@@ -1976,7 +2062,7 @@ describe("multi-channel broadcast (W2D)", () => {
     ))).toBe(true);
   });
 
-  test("plan/43: started user message clears the oldest pending steer", async () => {
+  test("plan/43: started native user message clears its pending steer even with transformed text", async () => {
     await _pairForTest("ownerA__1234567890");
     const sendUserMessage = vi.fn();
     _setPiForTest({
@@ -1996,18 +2082,25 @@ describe("multi-channel broadcast (W2D)", () => {
       })).toString("base64"),
     }));
     await new Promise<void>((r) => setImmediate(r));
-    expect(_getPendingSteerIdsForTest("consume this exact steer")).toEqual(["msg-steer-consumed"]);
+    expect(_getPendingSteerIdsForTest()).toEqual(["msg-steer-consumed"]);
+
+    onMessageStart({
+      type: "message_start",
+      message: { role: "user", content: [{ type: "text", text: "consume this exact steer" }] },
+    });
+    expect(_getPendingSteerIdsForTest()).toEqual(["msg-steer-consumed"]);
 
     onMessageStart({
       type: "message_start",
       message: {
         role: "user",
+        clientMessageId: "msg-steer-consumed",
         content: [{ type: "text", text: "SDK-rendered text differed" }],
         timestamp: Date.now(),
       },
     });
     await new Promise<void>((r) => setImmediate(r));
-    expect(_getPendingSteerIdsForTest("consume this exact steer")).toEqual([]);
+    expect(_getPendingSteerIdsForTest()).toEqual([]);
     expect(_getActivePeerCountForTest()).toBe(1);
 
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
@@ -2027,13 +2120,13 @@ describe("multi-channel broadcast (W2D)", () => {
     const onMessageEnd = captureEventHandler("message_end");
     const sendsBefore = relayRef.current!.send.mock.calls.length;
 
-    for (const [id, text] of [["steer-1", "1"], ["steer-2", "2"]]) {
+    for (const id of ["steer-1", "steer-2"]) {
       relayRef.current!.emit("message", JSON.stringify({
         peer: "ownerA__1234567890",
         ct: Buffer.from(JSON.stringify({
           type: "user_message",
           id,
-          text,
+          text: "same steer text",
           streaming_behavior: "steer",
         })).toString("base64"),
       }));
@@ -2044,7 +2137,8 @@ describe("multi-channel broadcast (W2D)", () => {
       type: "message_start",
       message: {
         role: "user",
-        content: [{ type: "text", text: "1" }],
+        clientMessageId: "steer-2",
+        content: [{ type: "text", text: "same steer text" }],
         timestamp: Date.now(),
       },
     };
@@ -2052,13 +2146,12 @@ describe("multi-channel broadcast (W2D)", () => {
     onMessageEnd({ ...event, type: "message_end" });
     await new Promise<void>((r) => setImmediate(r));
 
-    expect(_getPendingSteerIdsForTest("1")).toEqual([]);
-    expect(_getPendingSteerIdsForTest("2")).toEqual(["steer-2"]);
+    expect(_getPendingSteerIdsForTest()).toEqual(["steer-1"]);
     const consumed = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string)
       .map(decodeSentCt)
       .filter((d) => d.inner.type === "steer_consumed");
-    expect(consumed.map((d) => (d.inner as { id: string }).id)).toEqual(["steer-1"]);
+    expect(consumed.map((d) => (d.inner as { id: string }).id)).toEqual(["steer-2"]);
   });
 
   test("plan/43: steering without a known turn id still reaches SDK as steer", async () => {
@@ -2083,7 +2176,7 @@ describe("multi-channel broadcast (W2D)", () => {
     await new Promise<void>((r) => setImmediate(r));
 
     expect(sendUserMessage).toHaveBeenCalledTimes(1);
-    expect(sendUserMessage).toHaveBeenCalledWith("refine while stale", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("refine while stale", { deliverAs: "steer", clientMessageId: "msg-stale-steer" });
     expect(_getCurrentTurnIdForTest()).toBe("msg-stale-steer");
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string).map(decodeSentCt);
@@ -2119,7 +2212,7 @@ describe("multi-channel broadcast (W2D)", () => {
     await new Promise<void>((r) => setImmediate(r));
 
     expect(sendUserMessage).toHaveBeenCalledTimes(1);
-    expect(sendUserMessage).toHaveBeenCalledWith("late correction", { deliverAs: "steer" });
+    expect(sendUserMessage).toHaveBeenCalledWith("late correction", { deliverAs: "steer", clientMessageId: "msg-busy-no-mode" });
     expect(_getCurrentTurnIdForTest()).toBe("msg-busy-no-mode");
     const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
       .map((c) => c[0] as string).map(decodeSentCt);
@@ -2259,6 +2352,36 @@ describe("multi-channel broadcast (W2D)", () => {
     });
   });
 
+  test("provider failure correlation replays the exact established App identity across manual turns", async () => {
+    await _pairForTest("ownerA__1234567890");
+    const onMsgEnd = captureEventHandler("message_end");
+    const onAgentEnd = captureEventHandler("agent_end");
+    for (const [turnId, ts] of [["opaque-turn-a", 123], ["opaque-turn-b", 456]] as const) {
+      relayRef.current!.emit("message", JSON.stringify({
+        peer: "ownerA__1234567890",
+        ct: Buffer.from(JSON.stringify({ type: "user_message", id: turnId, text: "manual turn" })).toString("base64"),
+      }));
+      await new Promise<void>((r) => setImmediate(r));
+      const message = { role: "assistant", content: [], timestamp: ts, stopReason: "error", errorMessage: "400 content blocked private-request-id" };
+      const before = relayRef.current!.send.mock.calls.length;
+      onMsgEnd({ type: "message_end", message });
+      const live = relayRef.current!.send.mock.calls.slice(before)
+        .map((c) => decodeSentCt(c[0] as string))
+        .find((d) => d.inner.type === "error")!;
+      expect(live.inner["in_reply_to"]).toBe(turnId);
+      onAgentEnd({ type: "agent_end", messages: [message] });
+      const events = _mapAgentMessagesToEvents(_getMessageBufferForTest() as Parameters<typeof _mapAgentMessagesToEvents>[0]);
+      expect(events.find((e) => e.ts === ts && e.type === "agent_message")).toEqual({
+        ts,
+        type: "agent_message",
+        id: `error_${turnId}`,
+        in_reply_to: `sync_${ts}`,
+        text: "Provider rejected this request (content blocked).",
+      });
+      expect(message).not.toHaveProperty("failureTurnId");
+    }
+  });
+
   test("normal assistant turn (stopReason:stop) → no error forwarded", async () => {
     await _pairForTest("ownerA__1234567890");
     const onMsgEnd = captureEventHandler("message_end");
@@ -2298,6 +2421,82 @@ describe("multi-channel broadcast (W2D)", () => {
     expect(sent[0]?.inner).toMatchObject({
       type: "user_message", id: "msg-order-1", text: "order check",
     });
+  });
+
+  test("native App IDs survive live session_sync and an active-branch rebuild", async () => {
+    await _pairForTest("ownerA__1234567890");
+    const onMessageEnd = captureEventHandler("message_end");
+    const onSessionStart = captureEventHandler("session_start");
+    const messages = [
+      { role: "user", content: "same text", timestamp: 1 },
+      { role: "user", content: "same text", timestamp: 2, clientMessageId: "app-a" },
+      { role: "assistant", content: [{ type: "text", text: "reply a" }], timestamp: 3 },
+      { role: "user", content: "same text", timestamp: 2, clientMessageId: "app-b" },
+      { role: "assistant", content: [{ type: "text", text: "reply b" }], timestamp: 4 },
+    ];
+    _setMessageBufferForTest([]);
+    for (const message of messages) onMessageEnd({ type: "message_end", message });
+
+    const history = () => {
+      routeClientMessage({ type: "session_sync", id: "sync-native" }, { abort: () => undefined });
+      return decodeSentCt(relayRef.current!.send.mock.calls.at(-1)![0] as string).inner["events"];
+    };
+    const expected = [
+      { type: "user_input", id: "sync_1", text: "same text", ts: 1 },
+      { type: "user_input", id: "app-a", text: "same text", ts: 2 },
+      { type: "agent_message", in_reply_to: "app-a", text: "reply a", ts: 3 },
+      { type: "user_input", id: "app-b", text: "same text", ts: 2 },
+      { type: "agent_message", in_reply_to: "app-b", text: "reply b", ts: 4 },
+    ];
+    expect(history()).toEqual(expected);
+
+    const branch = messages.map(message => ({ type: "message", message: structuredClone(message) }));
+    const getBranch = vi.fn(() => branch);
+    const ctx = { ...makeMockCtx(), sessionManager: { getBranch } };
+    _setMessageBufferForTest([{ role: "user", content: "stale branch", timestamp: 99 }]);
+    onSessionStart({ type: "session_start", reason: "resume" }, ctx);
+    expect(history()).toEqual(expected);
+
+    getBranch.mockReturnValue(branch.slice(0, 3));
+    captureEventHandler("session_tree")({ type: "session_tree" }, ctx);
+    expect(history()).toEqual(expected.slice(0, 3));
+  });
+
+  test("replayed steer keeps its own user ID without taking over the active reply", async () => {
+    await _pairForTest("ownerA__1234567890");
+    const { handler, appendEntry } = captureEventHarness();
+    _setMessageBufferForTest([]);
+    const root = { role: "user", timestamp: 1, content: "same", clientMessageId: "app-main" };
+    const steer = { ...root, timestamp: 2, clientMessageId: "app-steer" };
+    const first = { role: "assistant", timestamp: 3, content: [{ type: "text", text: "initial" }] };
+    const last = { role: "assistant", timestamp: 4, content: [], stopReason: "error", errorMessage: "private-request-id" };
+    routeClientMessage({ type: "user_message", id: "app-main", text: "same" }, { abort: () => undefined });
+    handler("agent_start")({ type: "agent_start" });
+    for (const [message, entryId] of [[root, "a"], [first, "b"], [steer, "c"], [last, "d"]] as const) {
+      handler("message_end")({ type: "message_end", message });
+      if (message.role === "assistant") handler("turn_end")({ type: "turn_end", message, messageEntryId: entryId });
+    }
+    handler("agent_end")({ type: "agent_end" });
+    const snapshot = () => _mapAgentMessagesToEvents(
+      _getMessageBufferForTest() as Parameters<typeof _mapAgentMessagesToEvents>[0],
+    );
+    const live = snapshot();
+    expect(live.filter(e => e.type === "user_input").map(e => e.id)).toEqual(["app-main", "app-steer"]);
+    expect(live.filter(e => e.type === "agent_message").map(e => e.in_reply_to)).toEqual(["app-main", "app-main"]);
+    expect(live.at(-1)).toMatchObject({ id: "error_app-main", in_reply_to: "app-main" });
+    expect(appendEntry).toHaveBeenCalledExactlyOnceWith("remote-pi:history-reply", {
+      entryId: "d", replyTo: "app-main", failureTurnId: "app-main",
+    });
+    const branch = [root, first, steer, last].map((message, i) => ({ type: "message", id: "abcd"[i], message }));
+    const [customType, data] = appendEntry.mock.calls[0]!;
+    handler("session_tree")({ type: "session_tree" }, {
+      ...makeMockCtx(),
+      sessionManager: {
+        getBranch: () => branch,
+        getEntries: () => [...branch, { type: "custom", customType, data }],
+      },
+    });
+    expect(snapshot()).toEqual(live);
   });
 
   test("user_message lands in _messageBuffer → session_sync returns it as user_input", async () => {
@@ -3563,6 +3762,119 @@ describe("session sync", () => {
     expect(h.inner["truncated"]).toBe(true);
 
     delete process.env["REMOTE_PI_SYNC_LIMIT"];
+  });
+
+  test.each([
+    ["empty", []],
+    ["partial", [{ type: "text", text: "Useful partial output" }]],
+    ["thinking", [{ type: "thinking", thinking: "Useful reasoning" }]],
+    ["tool", [{ type: "toolCall", id: "tc_failure", name: "bash", arguments: { command: "ls" } }]],
+  ])("mapping: provider failure replay preserves %s content", (label, content) => {
+    const ts = 1_700_000_000_000;
+    const messages = [
+      { role: "user", content: "do this", timestamp: ts },
+      {
+        role: "assistant",
+        content,
+        timestamp: ts + 100,
+        stopReason: "error",
+        errorMessage: '400 agent_router_api_error: content blocked; request_id=private-request-id {"stack":"private-stack"}',
+      },
+    ];
+    const events = _mapAgentMessagesToEvents(messages);
+    const body = _mapAgentMessagesToEvents(messages.map((m) => ({ ...m, stopReason: "stop" })));
+    expect(events.slice(0, -1)).toEqual(body);
+    expect(events.at(-1)).toEqual({
+      ts: ts + 100,
+      type: "agent_message",
+      in_reply_to: `sync_${ts}`,
+      text: "Provider rejected this request (content blocked).",
+    });
+    expect(_mapAgentMessagesToEvents(messages)).toEqual(events);
+    const frame = JSON.stringify({ type: "session_history", events });
+    expect(frame).not.toContain("private-request-id");
+    expect(frame).not.toContain("private-stack");
+    expect(frame).not.toContain("stopReason");
+    expect(frame).not.toContain("errorMessage");
+  });
+
+  test.each(["content-blocked", "content_blocked", "Content blocked"])(
+    "mapping: provider failure replay safely classifies %s",
+    (errorMessage) => {
+      const events = _mapAgentMessagesToEvents([
+        { role: "assistant", content: [], timestamp: 123, stopReason: "error", errorMessage },
+      ]);
+      expect(events).toEqual([{
+        ts: 123,
+        type: "agent_message",
+        in_reply_to: "sync_123",
+        text: "Provider rejected this request (content blocked).",
+      }]);
+    },
+  );
+
+  test.each([
+    "HTTP 400 invalid content type: private-request-id",
+    "HTTP 400 generic agent_router_api_error: private-request-id",
+    "provider error 500: private-request-id",
+    "HTTP 400 schema validation failed: private-request-id",
+    "HTTP 400 auth failure: private-request-id",
+    "invalidContentType: private-request-id",
+  ])("mapping: generic provider failure classification stays neutral for %s", (errorMessage) => {
+    const events = _mapAgentMessagesToEvents([
+      { role: "assistant", content: [], timestamp: 123, stopReason: "error", errorMessage, failureTurnId: "opaque-failed-turn" },
+    ]);
+    expect(events).toEqual([{
+      ts: 123,
+      type: "agent_message",
+      id: "error_opaque-failed-turn",
+      in_reply_to: "sync_123",
+      text: "Provider request failed.",
+    }]);
+    expect(JSON.stringify(events)).not.toContain("private-request-id");
+  });
+
+  test("mapping: generic provider failure never publishes raw details", () => {
+    const events = _mapAgentMessagesToEvents([
+      { role: "assistant", stopReason: "error", errorMessage: "private-request-id\nError: secret stack" },
+    ]);
+    expect(events).toEqual([{
+      ts: 0,
+      type: "agent_message",
+      in_reply_to: "sync_0",
+      text: "Provider request failed.",
+    }]);
+  });
+
+  test.each(["stop", "aborted", "cancelled", undefined])(
+    "mapping: non-error stopReason %s never adds failure text",
+    (stopReason) => {
+      const events = _mapAgentMessagesToEvents([
+        { role: "assistant", content: [], stopReason, errorMessage: "400 content blocked" },
+      ]);
+      expect(events).toEqual([]);
+    },
+  );
+
+  test("session_sync replays buffered provider failure with stable existing wire fields", async () => {
+    await _pairForTest("peer-ss-provider-failure");
+    const ts = 1_700_000_000_000;
+    const messages = [
+      { role: "user", content: "do this", timestamp: ts },
+      { role: "assistant", content: [], timestamp: ts + 100, stopReason: "error", errorMessage: "400 content blocked private-request-id" },
+    ];
+    _setMessageBufferForTest(messages);
+    const expected = _mapAgentMessagesToEvents(messages);
+    expect(expected).toHaveLength(2);
+    for (const id of ["failure-sync-1", "failure-sync-2"]) {
+      const before = relayRef.current!.send.mock.calls.length;
+      routeClientMessage({ type: "session_sync", id }, { abort: () => undefined });
+      const history = relayRef.current!.send.mock.calls.slice(before)
+        .map((c) => decodeSentCt(c[0] as string))
+        .find((d) => d.inner.type === "session_history")!;
+      expect(history.inner["events"]).toEqual(expected);
+      expect(JSON.stringify(history.inner)).not.toContain("private-request-id");
+    }
   });
 
   test("mapping: assistant with TextContent + ToolCall → 2 events", () => {

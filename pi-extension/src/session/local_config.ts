@@ -23,6 +23,13 @@ export interface LocalConfig {
    * configs without this field are treated as `true` for backward compat.
    */
   auto_start_relay?: boolean;
+  /**
+   * Opt-in (plan/85): interactive (non-daemon) sessions take over their
+   * `(cwd, name)` mesh identity on register instead of being re-suffixed to
+   * `<base>#2`. Default is false (backward compat); the daemon path always
+   * takes over via REMOTE_PI_DAEMON=1 regardless of this field.
+   */
+  register_takeover?: boolean;
   // `workspace?`/`worktree?` were removed (plan/38, reescrito 2026-06-08): the
   // mesh identity is `(cwd, nome)`, with `cwd` subsuming folder + worktree
   // disambiguation. Neither axis is derived anymore, so the config fields are
@@ -97,6 +104,7 @@ function parseLocalConfig(raw: string): LocalConfig | null {
     if (migrated) cfg.agent_name = migrated;
   }
   if (typeof src["auto_start_relay"] === "boolean") cfg.auto_start_relay = src["auto_start_relay"];
+  if (typeof src["register_takeover"] === "boolean") cfg.register_takeover = src["register_takeover"];
   return cfg;
 }
 
@@ -170,4 +178,13 @@ export function defaultAgentName(cwd: string): string {
 /** Resolves auto_start_relay with backward-compat (undefined → true). */
 export function effectiveAutoStartRelay(cfg: LocalConfig): boolean {
   return cfg.auto_start_relay !== false;
+}
+
+/**
+ * Resolves register_takeover (plan/85): explicit opt-in only — absent/false
+ * resolve to false so legacy configs keep the old `#N` behavior. Daemon
+ * callers override this via REMOTE_PI_DAEMON=1.
+ */
+export function effectiveRegisterTakeover(cfg: LocalConfig): boolean {
+  return cfg.register_takeover === true;
 }

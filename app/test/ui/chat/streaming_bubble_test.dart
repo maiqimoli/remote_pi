@@ -1,5 +1,4 @@
-// Plan/32a — the thinking cursor: an empty StreamingMessage renders just the
-// blinking cursor (no text), so the cursor shows during the pre-chunk gap.
+// Live content keeps its original Markdown and thinking, with no progress row.
 
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
@@ -10,30 +9,35 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Future<void> pump(WidgetTester tester, StreamingMessage m) {
     return tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: StreamingBubble(m))),
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: StreamingBubble(m, isWorking: true),
+          ),
+        ),
+      ),
     );
   }
 
-  testWidgets('empty buffer shows ONLY the blinking cursor', (tester) async {
+  testWidgets('Plan 101: an empty buffer paints nothing', (tester) async {
     await pump(tester, const StreamingMessage(inReplyTo: 'x'));
-    await tester.pump(); // single frame — the cursor animation repeats forever
-    expect(find.byKey(const Key('streaming-cursor')), findsOneWidget);
+    expect(find.byKey(const Key('streaming-cursor')), findsNothing);
     expect(find.byType(Text), findsNothing);
+    expect(tester.getSize(find.byType(StreamingBubble)).height, 0);
   });
 
-  testWidgets('cursor sits one line BELOW the response (not inline)', (
+  testWidgets('Plan 101: the streaming row is only the original Markdown', (
     tester,
   ) async {
-    await pump(
-      tester,
-      const StreamingMessage(inReplyTo: 'x', buffer: 'a long enough reply'),
-    );
-    await tester.pump();
-    expect(find.byType(AgentMarkdown), findsOneWidget);
-    final md = tester.getRect(find.byType(AgentMarkdown));
-    final cursor = tester.getRect(find.byKey(const Key('streaming-cursor')));
-    // Below the rendered markdown, and left-aligned — never floating aside.
-    expect(cursor.top, greaterThanOrEqualTo(md.bottom - 0.5));
-    expect(cursor.left, closeTo(md.left, 1));
+    const reply = '**first**\n\nsecond';
+    await pump(tester, const StreamingMessage(inReplyTo: 'x', buffer: reply));
+    expect(find.byKey(const Key('streaming-cursor')), findsNothing);
+    final markdown = find.byType(AgentMarkdown);
+    expect(tester.widget<AgentMarkdown>(markdown).data, reply);
+    final row = tester.getRect(find.byType(StreamingBubble));
+    final content = tester.getRect(markdown);
+    expect(content.topLeft, row.topLeft);
+    expect(content.bottom, row.bottom);
   });
 }

@@ -7,11 +7,13 @@ import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_events.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/domain/session_state.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/chat/states/chat_state.dart';
 import 'package:app/ui/core/viewmodel/viewmodel.dart';
+import 'package:flutter/foundation.dart';
 
 /// Plan/31 — ChatViewModel is now a thin composer over the local SSOT.
 ///
@@ -23,6 +25,11 @@ import 'package:app/ui/core/viewmodel/viewmodel.dart';
 class ChatViewModel extends ViewModel<ChatState> {
   final SessionReadRepository _read;
   final SyncService _sync;
+
+  ValueListenable<TaskProgressView?> get taskProgress => _sync.taskProgress;
+
+  bool ownsTaskProgress(TaskProgressView progress) =>
+      progress.peer == _activePeer?.remoteEpk && progress.room == _activeRoomId;
   final ConnectionManager _conn;
   final Preferences _prefs;
   final PairingStorage _storage;
@@ -33,6 +40,7 @@ class ChatViewModel extends ViewModel<ChatState> {
   StreamSubscription<bool>? _workingSub;
   StreamSubscription<List<QueuedMsg>>? _queuedSub;
   StreamSubscription<SessionEvent>? _eventSub;
+  StreamSubscription<void>? _providerFailureSub;
   StreamSubscription<ExtensionUiRequest>? _uiReqSub;
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<ConnectionStatus>? _statusSub;
@@ -63,10 +71,8 @@ class ChatViewModel extends ViewModel<ChatState> {
   String? _peerOfflineReason;
   ConnectionStatus? _lastStatus;
 
-  // LOCAL(20261113-5): the loaded room's latest session_history arrived
-  // truncated (Pi kept only the most recent events). Surfaced to the page
-  // as a quiet banner; kept fresh via [SyncService.truncatedChanges].
-  bool historyTruncated = false;
+  // Current room's history flag, refreshed by SyncService.truncatedChanges.
+  bool _historyTruncated = false;
   StreamSubscription<void>? _truncSub;
 
   ChatViewModel(this._read, this._sync, this._conn, this._prefs, this._storage)
@@ -80,6 +86,9 @@ class ChatViewModel extends ViewModel<ChatState> {
     _workingSub = _sync.workingStream.listen(_onWorking);
     _queuedSub = _sync.queuedStream.listen(_onQueued);
     _eventSub = _sync.events.listen(_onEvent);
+    _providerFailureSub = _sync.providerFailureChanges.listen(
+      (_) => _recompute(),
+    );
     _uiReqSub = _sync.extensionUiRequestStream.listen(_onExtensionUiRequest);
     _roomsSub = _conn.roomsStream.listen((_) => _recompute());
     _statusSub = _conn.statusStream.listen(_onStatus);
@@ -211,9 +220,9 @@ class ChatViewModel extends ViewModel<ChatState> {
     // LOCAL(20261113-5): seed this room's truncation flag and keep following
     // it — the next session_history (re)deliveries flip it on/off.
     _truncSub?.cancel();
-    historyTruncated = _sync.isTruncated(epk, roomId);
+    _historyTruncated = _sync.isTruncated(epk, roomId);
     _truncSub = _sync.truncatedChanges.listen((_) {
-      historyTruncated = _sync.isTruncated(epk, roomId);
+      _historyTruncated = _sync.isTruncated(epk, roomId);
       _recompute();
     });
 
@@ -336,6 +345,12 @@ class ChatViewModel extends ViewModel<ChatState> {
     return ChatReady(
       messages: _messages,
       streaming: _streaming,
+      currentProviderFailureId:
+          _sync.activeEpk == _activePeer?.remoteEpk &&
+              _sync.activeRoomId == _activeRoomId
+          ? _sync.currentProviderFailureId
+          : null,
+      historyTruncated: _historyTruncated,
       isOffline: isOffline,
       pairingRevoked: _pairingRevoked,
       peerOfflineReason: _peerOfflineReason,
@@ -349,14 +364,66 @@ class ChatViewModel extends ViewModel<ChatState> {
 
   // --- Commands (writer = SyncService; lifecycle = ConnectionManager) ---
 
-  Future<void> sendMessage(String text, {MessageImage? image}) =>
-      _sync.sendMessage(
-        text,
-        image: image,
-        streamingBehavior: isWorking
-            ? UserMessageStreamingBehavior.steer
-            : null,
-      );
+  RelaySwitcher get relaySwitcher => RelaySwitcher(_conn, _prefs);
+
+  String? _lastRetriedId;
+  bool _stillSelected(String epk) =>
+      !_disposed &&
+      !_bootstrapping &&
+      _prefs.selectedPeerEpk == epk &&
+      (_prefs.selectedRoomId ?? 'main') == _activeRoomId;
+
+  UserMsg? get retryCandidate {
+    final epk = _activePeer?.remoteEpk;
+    final current = state;
+    if (epk == null ||
+        !_stillSelected(epk) ||
+        current is! ChatReady ||
+        current.isOffline ||
+        current.pairingRevoked ||
+        current.peerOfflineReason != null ||
+        current.peerPresence is PresenceOffline ||
+        current.pendingUiRequest != null ||
+        isWorking ||
+        !_sync.canRetryIn(epk, _activeRoomId)) {
+      return null;
+    }
+    final candidate = retryableLastUserMessage(current.messages);
+    return candidate?.id == _lastRetriedId ? null : candidate;
+  }
+
+  Future<void> retryLastFailure(UserMsg expected) async {
+    final candidate = retryCandidate;
+    final epk = _activePeer?.remoteEpk;
+    // Revalidate on tap: a rebuilt or switched chat must not send a stale row.
+    if (candidate == null || !identical(candidate, expected) || epk == null) {
+      return;
+    }
+    _lastRetriedId = candidate.id;
+    await _sync.retryMessage(
+      candidate,
+      epk,
+      _activeRoomId,
+      () => _stillSelected(epk),
+    );
+  }
+
+  bool get composerSelected {
+    final epk = _activePeer?.remoteEpk;
+    return epk != null &&
+        _stillSelected(epk) &&
+        _sync.activeEpk == epk &&
+        _sync.activeRoomId == _activeRoomId;
+  }
+
+  Future<void> sendMessage(String text, {MessageImage? image}) async {
+    if (!composerSelected) throw const DraftSendRejected.sessionChanged();
+    await _sync.sendMessage(
+      text,
+      image: image,
+      streamingBehavior: isWorking ? UserMessageStreamingBehavior.steer : null,
+    );
+  }
 
   Future<void> cancel(String targetId) => _sync.cancel(targetId);
 
@@ -412,6 +479,7 @@ class ChatViewModel extends ViewModel<ChatState> {
     _workingSub?.cancel();
     _queuedSub?.cancel();
     _eventSub?.cancel();
+    _providerFailureSub?.cancel();
     _uiReqSub?.cancel();
     _roomsSub?.cancel();
     _statusSub?.cancel();

@@ -132,7 +132,9 @@ describe("agent_send tool (ACK protocol)", () => {
       undefined, undefined, {} as never,
     );
 
-    expect(result.details).toEqual({ status: "timeout", ok: false });
+    expect(result.details).toEqual({ status: "timeout", ok: false,
+      message_id: "uuid-out", ack_elapsed_ms: expect.any(Number) });
+    expect((result.content[0] as { text: string }).text).toContain("delivery unknown");
   });
 
   test.each([
@@ -183,6 +185,8 @@ describe("agent_send tool (ACK protocol)", () => {
       ok: false,
       error: ack.error,
       reason: ack.reason,
+      message_id: ack.id,
+      ack_elapsed_ms: expect.any(Number),
     });
     expect(text).toContain(ack.error);
     if (ack.reason === "offline") {

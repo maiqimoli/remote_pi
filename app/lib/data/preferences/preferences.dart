@@ -29,6 +29,8 @@ class Preferences extends ChangeNotifier {
   /// Language override. `null` = follow the system locale; `en` / `zh`
   /// pin the UI language regardless of the OS setting.
   String? _localeOverride;
+  String? _chatDeviceLabel;
+  int _sendUndoSeconds = _defaultSendUndoSeconds;
 
   Preferences([FlutterSecureStorage? store])
       : _store = store ?? const FlutterSecureStorage();
@@ -42,6 +44,12 @@ class Preferences extends ChangeNotifier {
   static const _kThemeModeKey = 'prefs.theme_mode';
   static const _kFontScaleKey = 'prefs.font_scale';
   static const _kLocaleOverrideKey = 'prefs.locale_override';
+  static const _kChatDeviceLabelKey = 'prefs.chat_device_label';
+  static const _kSendUndoSecondsKey = 'prefs.send_undo_seconds';
+
+  /// Plan/117 — send-undo window (seconds). `0` = no undo.
+  static const int _defaultSendUndoSeconds = 3;
+  static const Set<int> _sendUndoSecondsValues = {0, 1, 3, 5, 10};
 
   /// True → chat hides `ToolEvent` rows (only user/assistant text remain).
   bool get hideToolCalls => _hideToolCalls;
@@ -133,6 +141,14 @@ class Preferences extends ChangeNotifier {
   /// `main.dart` (`locale:`) and set from the Settings "Display" section.
   String? get localeOverride => _localeOverride;
 
+  /// Local label for messages sent from this App. Null uses the device name.
+  String? get chatDeviceLabel => _chatDeviceLabel;
+
+  /// Plan/117 — send-undo window in seconds. `0` sends immediately with
+  /// no pending state / undo button; otherwise the draft stays local for
+  /// this long.
+  int get sendUndoSeconds => _sendUndoSeconds;
+
   /// Hydrate from secure storage. Safe to call multiple times.
   Future<void> load() async {
     var changed = false;
@@ -194,6 +210,21 @@ class Preferences extends ChangeNotifier {
     final locale = _localeOverrideFromString(await _store.read(key: _kLocaleOverrideKey));
     if (locale != _localeOverride) {
       _localeOverride = locale;
+      changed = true;
+    }
+
+    final label = _cleanChatDeviceLabel(
+      await _store.read(key: _kChatDeviceLabelKey),
+    );
+    if (label != _chatDeviceLabel) {
+      _chatDeviceLabel = label;
+      changed = true;
+    }
+
+    final undoRaw = await _store.read(key: _kSendUndoSecondsKey);
+    final undoSeconds = _sendUndoSecondsFromRaw(undoRaw);
+    if (undoSeconds != _sendUndoSeconds) {
+      _sendUndoSeconds = undoSeconds;
       changed = true;
     }
 
@@ -327,6 +358,48 @@ class Preferences extends ChangeNotifier {
       await _store.write(key: _kLocaleOverrideKey, value: value);
     }
     notifyListeners();
+  }
+
+  /// Persist a trimmed label, or restore the default with null or blank input.
+  Future<void> setChatDeviceLabel(String? value) async {
+    final label = _cleanChatDeviceLabel(value);
+    if (label == _chatDeviceLabel) return;
+    if (label == null) {
+      await _store.delete(key: _kChatDeviceLabelKey);
+    } else {
+      await _store.write(key: _kChatDeviceLabelKey, value: label);
+    }
+    _chatDeviceLabel = label;
+    notifyListeners();
+  }
+
+  static String? _cleanChatDeviceLabel(String? value) {
+    final trimmed = value?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// Plan/117 — persist the send-undo window in seconds. Values outside
+  /// {0, 1, 3, 5, 10} fall back to the 3s default. The normalized value is
+  /// always rewritten so a stale/corrupt stored entry gets healed even
+  /// when the in-memory value already matches.
+  Future<void> setSendUndoSeconds(int value) async {
+    final seconds = _normalizeSendUndoSeconds(value);
+    final changed = seconds != _sendUndoSeconds;
+    _sendUndoSeconds = seconds;
+    await _store.write(key: _kSendUndoSecondsKey, value: seconds.toString());
+    if (changed) notifyListeners();
+  }
+
+  static int _normalizeSendUndoSeconds(int value) =>
+      _sendUndoSecondsValues.contains(value)
+      ? value
+      : _defaultSendUndoSeconds;
+
+  static int _sendUndoSecondsFromRaw(String? raw) {
+    final parsed = int.tryParse(raw ?? '');
+    return parsed == null
+        ? _defaultSendUndoSeconds
+        : _normalizeSendUndoSeconds(parsed);
   }
 
   static String? _localeOverrideFromString(String? raw) {

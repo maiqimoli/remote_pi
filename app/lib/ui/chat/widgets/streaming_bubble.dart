@@ -1,76 +1,29 @@
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/thinking_card.dart';
-import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
-// StreamingBubble — shows the assistant's growing response + blinking cursor.
-// The buffer is already batched with 16ms debounce in SessionRepository.
+/// Renders the original live thinking and Markdown without a status frame.
+class StreamingBubble extends StatelessWidget {
+  final StreamingMessage? streaming;
+  final bool isWorking;
 
-class StreamingBubble extends StatefulWidget {
-  final StreamingMessage streaming;
-  const StreamingBubble(this.streaming, {super.key});
-
-  @override
-  State<StreamingBubble> createState() => _StreamingBubbleState();
-}
-
-class _StreamingBubbleState extends State<StreamingBubble>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _blink;
-
-  @override
-  void initState() {
-    super.initState();
-    _blink = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _blink.dispose();
-    super.dispose();
-  }
+  const StreamingBubble(this.streaming, {super.key, required this.isWorking});
 
   @override
   Widget build(BuildContext context) {
-    final hasText = widget.streaming.buffer.isNotEmpty;
-    //LOCAL(patch): reasoning renders as a dark ThinkingCard above the body;
-    // body text keeps full-width markdown. Cursor still on its own line.
-    final hasThinking = widget.streaming.thinking.isNotEmpty;
+    final text = streaming?.buffer ?? '';
+    final thinking = streaming?.thinking ?? '';
     return SizedBox(
       width: double.infinity,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (hasThinking) ThinkingCard(widget.streaming.thinking, live: true),
-          // Render partial markdown live (gpt_markdown tolerates incomplete
-          // syntax); not selectable while it's still changing.
-          if (hasText) AgentMarkdown(widget.streaming.buffer),
-          _BlinkingCursor(controller: _blink),
+          if (thinking.isNotEmpty) ThinkingCard(thinking, live: isWorking),
+          if (text.isNotEmpty) AgentMarkdown(text),
         ],
       ),
-    );
-  }
-}
-
-class _BlinkingCursor extends AnimatedWidget {
-  const _BlinkingCursor({required AnimationController controller})
-    : super(listenable: controller);
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = listenable as AnimationController;
-    final visible = controller.value < 0.5;
-    return Container(
-      key: const Key('streaming-cursor'),
-      width: 7,
-      height: 14,
-      margin: const EdgeInsets.only(left: 3, bottom: 1),
-      color: visible ? context.colors.accent : Colors.transparent,
     );
   }
 }

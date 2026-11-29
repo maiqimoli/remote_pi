@@ -9,7 +9,6 @@ import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/chat_page.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
-import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/widgets/detail_placeholder.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/home/home_page.dart';
@@ -372,7 +371,6 @@ GoRouter buildRouter(
           return MultiProvider(
             providers: [
               ViewmodelProvider<ChatViewModel>(),
-              ViewmodelProvider<VoiceInputViewModel>(),
               ViewmodelProvider<AttachmentViewModel>(),
             ],
             child: ChatPage(
@@ -412,7 +410,6 @@ class _DetailPane extends StatelessWidget {
       key: ValueKey('chat-${sel.current!.epk}-${sel.current!.roomId}'),
       providers: [
         ViewmodelProvider<ChatViewModel>(),
-        ViewmodelProvider<VoiceInputViewModel>(),
         ViewmodelProvider<AttachmentViewModel>(),
       ],
       child: ChatPage(

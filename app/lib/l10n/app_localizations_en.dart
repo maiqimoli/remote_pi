@@ -9,6 +9,28 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get providerRestrictionFailure => 'Content restricted';
+
+  @override
+  String get providerGenericFailure => 'Reply failed';
+
+  @override
+  String get providerFailureNoReason => 'No specific reason was recorded.';
+
+  @override
+  String get chatOperationFailure => 'An error occurred in this chat.';
+
+  @override
+  String get draftLocalWriteFailed =>
+      'Couldn\'t save the message on this device. It wasn\'t sent.';
+
+  @override
+  String get composerSending => 'Sending…';
+
+  @override
+  String get composerUndoSend => 'Undo';
+
+  @override
   String get languageLabel => 'Language';
 
   @override
@@ -68,6 +90,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get steerHint => 'Steer current response…';
+
+  @override
+  String get stopResponse => 'Stop';
 
   @override
   String get addCaptionHint => 'Add a caption…';
@@ -133,6 +158,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sectionPairings => 'Pairings';
 
   @override
+  String get sectionConversation => 'Conversation';
+
+  @override
+  String get themeHint => 'Follow the system or pin light/dark';
+
+  @override
+  String get textSizeHint => 'Adjust text size across the app';
+
+  @override
+  String get languageHint => 'Follow the system or pin the UI language';
+
+  @override
   String get addNewPairing => 'Add new pairing';
 
   @override
@@ -195,6 +232,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get hideToolCallsSubtitle =>
       'Only show your messages and the assistant replies.';
+
+  @override
+  String get chatDeviceLabel => 'Name on messages';
+
+  @override
+  String get chatDeviceLabelHint =>
+      'Only changes the name on messages sent from this app.';
+
+  @override
+  String get chatDeviceLabelDefault => 'Device name (default)';
+
+  @override
+  String get chatDeviceLabelReset => 'Use device name';
+
+  @override
+  String get sendUndoLabel => 'Send undo duration';
+
+  @override
+  String get sendUndoHint =>
+      'How long a just-sent message can still be undone. 0 sends immediately.';
+
+  @override
+  String get sendUndoNone => 'No undo';
+
+  @override
+  String sendUndoSecondsValue(int n) {
+    return '${n}s';
+  }
 
   @override
   String get nicknameLabel => 'Nickname';
@@ -461,6 +526,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionInfoTitle => 'Session info';
 
   @override
+  String get historyTruncatedTitle => 'History truncated';
+
+  @override
+  String get chatJumpToLatest => 'Jump to latest';
+
+  @override
+  String get historyTruncatedBody =>
+      'Only the most recent events were loaded. For earlier messages, open this session on your computer.';
+
+  @override
   String get infoName => 'Name';
 
   @override
@@ -525,7 +600,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get qaStartNew => 'Start new';
 
   @override
+  String get modelsLastKnown => 'Last known catalogue';
+
+  @override
   String get modelsLoadFailed => 'Failed to load models';
+
+  @override
+  String get qaResendFailed => 'Resend failed message';
 
   @override
   String get chooseModel => 'Choose a model';
@@ -574,6 +655,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get attachmentLoadFailed => 'Image failed to load';
 
   @override
+  String get chatImageLabel => 'Image';
+
+  @override
   String get pairErrRelayMismatch =>
       'QR points to a different relay — update it in Settings or generate a new QR on the computer.';
 
@@ -612,5 +696,67 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String quotaTrendSpanSeconds(String count) {
     return '${count}s';
+  }
+
+  @override
+  String get msgNotSent => 'Not sent';
+
+  @override
+  String get msgDeliveryUnconfirmed =>
+      'Delivery unconfirmed. Pi may have received it.';
+
+  @override
+  String get msgCopyText => 'Copy text';
+
+  @override
+  String get msgCopied => 'Copied';
+
+  @override
+  String get msgDeviceAndroid => 'Android';
+
+  @override
+  String get msgDeviceIos => 'iPhone';
+
+  @override
+  String get msgDeviceGeneric => 'Mobile';
+
+  @override
+  String get taskProgressTask => 'Background task';
+
+  @override
+  String get taskProgressQueued => 'Queued';
+
+  @override
+  String get taskProgressRunning => 'Running';
+
+  @override
+  String get taskProgressComplete => 'Complete';
+
+  @override
+  String get taskProgressFailed => 'Task failed';
+
+  @override
+  String get taskProgressPaused => 'Paused';
+
+  @override
+  String get taskProgressStopped => 'Stopped';
+
+  @override
+  String get taskProgressRejected => 'Rejected';
+
+  @override
+  String get taskProgressUnknown => 'Unknown status';
+
+  @override
+  String get taskProgressDisconnected => 'Disconnected';
+
+  @override
+  String taskProgressLastKnown(String status) {
+    return 'Last known status: $status';
+  }
+
+  @override
+  String taskProgressStage(int number, String status) {
+    return 'Stage $number: $status';
   }
 }

@@ -52,7 +52,9 @@ async fn main() -> anyhow::Result<()> {
     // single structured log line. Quiet windows are silent.
     let metrics_for_reporter = metrics.clone();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(
+            relay::metrics::FIREHOSE_WINDOW_SECS,
+        ));
         interval.tick().await; // first tick is immediate; skip it
         loop {
             interval.tick().await;

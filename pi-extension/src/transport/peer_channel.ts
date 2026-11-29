@@ -15,6 +15,7 @@ export interface MessageSource {
   on(event: "message", listener: (line: string) => void): unknown;
   off(event: "message", listener: (line: string) => void): unknown;
   send(line: string): void;
+  sendControl?(frame: object): void;
 }
 
 /**
@@ -47,7 +48,7 @@ interface OuterEnvelope {
  * so the app can correlate which Pi sent it (multi-pi support, plano 17).
  */
 export class PlainPeerChannel implements PeerChannel {
-  private readonly _unsubscribe: () => void;
+  private readonly _listener = (line: string) => this._onLine(line);
 
   constructor(
     private readonly relay: MessageSource,
@@ -62,11 +63,23 @@ export class PlainPeerChannel implements PeerChannel {
     /** Called when this specific peer connection is considered lost. */
     _onDisconnect?: () => void,
   ) {
-    const listener = (line: string) => this._onLine(line);
-    relay.on("message", listener);
-    this._unsubscribe = () => relay.off("message", listener);
+    relay.on("message", this._listener);
     void _onDisconnect;
     void myRoomId;  // intentionally unused — see send() comment
+  }
+
+  usesSource(source: MessageSource): boolean {
+    return this.relay === source;
+  }
+
+  /** Rewire the same transport binding without granting a new attachment. */
+  refreshListener(): void {
+    this.detach();
+    this.relay.on("message", this._listener);
+  }
+
+  watchRemotePresence(): void {
+    this.relay.sendControl?.({ type: "subscribe_presence", peers: [this.remotePeerId] });
   }
 
   // ── PeerChannel interface ──────────────────────────────────────────────────
@@ -95,7 +108,7 @@ export class PlainPeerChannel implements PeerChannel {
 
   /** Detaches from relay (does not close the relay itself). */
   detach(): void {
-    this._unsubscribe();
+    this.relay.off("message", this._listener);
   }
 
   // ── Incoming line from relay ────────────────────────────────────────────────

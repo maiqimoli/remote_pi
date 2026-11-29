@@ -18,17 +18,32 @@ import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/runtime_record.dart';
 import 'package:app/data/local/records/session_index_record.dart';
+import 'package:app/data/provider_failure_detail.dart';
 import 'package:app/data/sync/sync_events.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/domain/contracts/service.dart';
 import 'package:app/domain/session_state.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/protocol/uuid7.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hive/hive.dart' show HiveError;
+
+enum _WorkingEvidence { none, echoed, started, progressing }
+
+typedef _ProviderAttempt = ({String id, int order});
+
+typedef TaskProgressView = ({
+  String peer,
+  String room,
+  List<TaskProgressRun> runs,
+  bool disconnected,
+});
 
 class SyncService extends Service {
   final ConnectionManager _conn;
   final LocalBoxes _boxes;
+
   /// LOCAL(20261113-4): durable unread badge store (per epk+room).
   final UnreadStore _unread;
 
@@ -49,11 +64,111 @@ class SyncService extends Service {
   /// consumed (and removed) by the closing agent_done.
   final Map<String, Map<String, StringBuffer>> _bgTurnBuffers = {};
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
+  StreamSubscription<({String peer, String roomId, bool working})>?
+  _roomWorkingSub;
   StreamSubscription<Map<String, PresenceState>>? _presenceSub;
+  StreamSubscription<({String peer, String roomId, int before})>? _modelSub;
+
+  // Only live evidence can grant the bottom failure notice. This state is
+  // independent of Plan 107's working flag and is never seeded from history.
+  final _providerFailureChanges = StreamController<void>.broadcast();
+  int _providerEpoch = 0;
+  int _providerModelCutoff = 0;
+  final _seenProviderPrompts = <String>{};
+  final _providerDispatchOrders = <String, int>{};
+  String? _lastDispatchedPrompt;
+  _ProviderAttempt? _unconfirmedProviderSend;
+  _ProviderAttempt? _openProviderAttempt;
+  ({String id, int attemptOrder})? _currentProviderNotice;
+
+  Stream<void> get providerFailureChanges => _providerFailureChanges.stream;
+  String? get currentProviderFailureId => _currentProviderNotice?.id;
+
+  int? get _liveProviderEpoch =>
+      _activeEpk != null &&
+          _activeEpk == _conn.activePeer?.remoteEpk &&
+          _activeRoomId == _conn.activeRoomId &&
+          _conn.channel != null &&
+          identical(_conn.channel, _subscribedChannel)
+      ? _providerEpoch
+      : null;
+
+  void _setProviderFailure(({String id, int attemptOrder})? failure) {
+    if (_currentProviderNotice == failure || _providerFailureChanges.isClosed) {
+      return;
+    }
+    _currentProviderNotice = failure;
+    _providerFailureChanges.add(null);
+  }
+
+  void _resetProviderAttempt() {
+    _providerEpoch++;
+    _providerModelCutoff = 0;
+    _providerDispatchOrders.clear();
+    _lastDispatchedPrompt = null;
+    _unconfirmedProviderSend = null;
+    _openProviderAttempt = null;
+    _setProviderFailure(null);
+  }
+
+  void _finishProviderAttempt(String id) {
+    final epoch = _liveProviderEpoch;
+    if (epoch == null) return;
+    // Queue with the echo and error writes so frames in one burst retain order.
+    unawaited(
+      _enqueue(() async {
+        if (_liveProviderEpoch != epoch) return;
+        if (_unconfirmedProviderSend?.id == id &&
+            _seenProviderPrompts.add(id)) {
+          // A correlated terminal event also proves our own send reached Pi.
+          _unconfirmedProviderSend = null;
+          _openProviderAttempt = null;
+          _setProviderFailure(null);
+        } else if (_openProviderAttempt?.id == id) {
+          _openProviderAttempt = null;
+        }
+      }),
+    );
+  }
+
+  void _onRoomModelChange(({String peer, String roomId, int before}) change) {
+    final epoch = _liveProviderEpoch;
+    final peer = _activeEpk;
+    if (epoch == null ||
+        peer == null ||
+        change.peer != toStandardB64(peer) ||
+        change.roomId != _activeRoomId) {
+      return;
+    }
+    unawaited(
+      _enqueue(() async {
+        final cutoff = change.before;
+        if (_liveProviderEpoch != epoch || cutoff <= _providerModelCutoff) {
+          return;
+        }
+        // The cutoff is the switch request/observed change, not its ACK or
+        // the error's arrival. Keep dispatch orders for later local echoes.
+        _providerModelCutoff = cutoff;
+        final pending = _unconfirmedProviderSend;
+        if (pending != null && pending.order < cutoff) {
+          _unconfirmedProviderSend = null;
+        }
+        final open = _openProviderAttempt;
+        if (open != null && open.order < cutoff) {
+          _openProviderAttempt = null;
+        }
+        final failure = _currentProviderNotice;
+        if (failure != null && failure.attemptOrder < cutoff) {
+          _setProviderFailure(null);
+        }
+      }),
+    );
+  }
 
   // Active session being written (follows ConnectionManager).
   String? _activeEpk;
   String _activeRoomId = 'main';
+  int _writerRevision = 0;
 
   // In-memory dedupe + ordering for the active session's msgs box. Rebuilt on
   // [activate]. Key = `<role>:<id>` so a user msg and the assistant reply that
@@ -73,6 +188,7 @@ class SyncService extends Service {
 
   // Streaming — in-memory only (#7).
   final StringBuffer _chunkBuffer = StringBuffer();
+
   ///LOCAL(patch): reasoning deltas (kind:'thinking') buffered separately so
   /// the streaming bubble can render them as a distinct dark section.
   final StringBuffer _thinkingBuffer = StringBuffer();
@@ -104,10 +220,13 @@ class SyncService extends Service {
   // session index (durable, for Home) and exposed in-memory (for the chat
   // pill, no box-key matching needed).
   bool _working = false;
-  bool _sawRemoteWorking = false;
+  bool _roomMetaWorking = false;
+  _WorkingEvidence _workingEvidence = _WorkingEvidence.none;
   // Id of the user message the in-flight reply is answering — the `cancel`
   // target while working. Null when idle.
   String? _workingReplyTo;
+  String? _deliveryReplyTo;
+  String? _unseededFailureTurnId;
   final StreamController<bool> _workingController =
       StreamController<bool>.broadcast();
 
@@ -127,10 +246,9 @@ class SyncService extends Service {
     this.pendingSendTimeout = const Duration(seconds: 20),
   }) {
     _connSub = _conn.statusStream.listen(_onStatus);
-    _roomsSub = _conn.roomsStream.listen((_) {
-      _writeRuntime();
-      _syncTurnStateFromRoomMeta();
-    });
+    _roomsSub = _conn.roomsStream.listen((_) => _writeRuntime());
+    _roomWorkingSub = _conn.roomWorkingUpdates.listen(_onRoomWorkingUpdate);
+    _modelSub = _conn.roomModelChanges.listen(_onRoomModelChange);
     _presenceSub = _conn.presenceStream.listen((_) => _writeRuntime());
     _onStatus(_conn.status); // replay current
   }
@@ -163,6 +281,120 @@ class SyncService extends Service {
   String? get activeEpk => _activeEpk;
   String get activeRoomId => _activeRoomId;
 
+  final _taskProgress = ValueNotifier<TaskProgressView?>(null);
+  ValueListenable<TaskProgressView?> get taskProgress => _taskProgress;
+  ({IChannel channel, int target, String id})? _taskProgressRequest;
+  String? _taskProgressSession;
+  int? _taskProgressHistoryStart;
+
+  void _resetTaskProgress({bool disconnected = false}) {
+    _taskProgressRequest = null;
+    _taskProgressSession = null;
+    final view = _taskProgress.value;
+    if (disconnected &&
+        view != null &&
+        view.peer == _conn.activePeer?.remoteEpk &&
+        view.room == _conn.activeRoomId) {
+      if (!view.disconnected) {
+        _taskProgress.value = (
+          peer: view.peer,
+          room: view.room,
+          runs: view.runs,
+          disconnected: true,
+        );
+      }
+    } else {
+      _taskProgress.value = null;
+    }
+  }
+
+  bool _isTaskProgressTarget(IChannel channel) =>
+      identical(channel, _conn.chatChannel) &&
+      _activeEpk != null &&
+      _activeEpk == _conn.activePeer?.remoteEpk &&
+      _activeRoomId == _conn.activeRoomId;
+
+  bool _isTaskProgressAttachment(IChannel channel) =>
+      identical(channel, _taskProgressRequest?.channel) &&
+      _taskProgressRequest?.target == _conn.chatTargetRevision &&
+      _isTaskProgressTarget(channel);
+
+  void _applyTaskProgress(TaskProgressSnapshot msg, IChannel channel) {
+    if (!_isTaskProgressAttachment(channel) || msg.room != _activeRoomId) {
+      return;
+    }
+    if (msg.inReplyTo != null) {
+      // A correlated reply is consumed once. Replaying it must not overwrite
+      // a newer live snapshot for this subscription.
+      if (_taskProgressSession != null ||
+          msg.inReplyTo != _taskProgressRequest?.id) {
+        return;
+      }
+      _taskProgressSession = msg.sessionId;
+    } else if (msg.sessionId != _taskProgressSession) {
+      return;
+    }
+
+    if (msg.runs.isEmpty) {
+      _taskProgress.value = null;
+      return;
+    }
+    final peer = _activeEpk!;
+    final view = _taskProgress.value;
+    if (view != null &&
+        !view.disconnected &&
+        view.peer == peer &&
+        view.room == msg.room &&
+        _sameTaskRuns(view.runs, msg.runs)) {
+      return;
+    }
+    _taskProgress.value = (
+      peer: peer,
+      room: msg.room,
+      runs: msg.runs,
+      disconnected: false,
+    );
+  }
+
+  static bool _sameTaskRuns(List<TaskProgressRun> a, List<TaskProgressRun> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].status != b[i].status ||
+          !listEquals(a[i].stages, b[i].stages)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // session_new can be initiated by another owner. Existing history on the
+  // active room announces the reset; it never supplies a task verdict or ID.
+  void _observeTaskProgressSession(SessionHistory history, IChannel channel) {
+    if (!_isTaskProgressAttachment(channel) || history.sessionStartedAt <= 0) {
+      return;
+    }
+    final matched = history.inReplyTo == _taskProgressRequest?.id;
+    final previous = _taskProgressHistoryStart;
+    final started = history.sessionStartedAt;
+    if (matched) {
+      _taskProgressHistoryStart = started;
+      if (previous != null && previous != started) {
+        _taskProgress.value = null;
+        // Normally this history arrives before the initial task reply.
+        if (_taskProgressSession != null) requestSync();
+      }
+    } else if (previous != null &&
+        started > previous &&
+        history.eos &&
+        history.events.isEmpty &&
+        !history.truncated) {
+      _taskProgressHistoryStart = started;
+      _resetTaskProgress();
+      requestSync();
+    }
+  }
+
   /// Bind the writer to a (peer, room). Opens the box and rebuilds the
   /// dedupe/seq index from it. Called by the chat when it mounts / switches
   /// rooms; also adopted automatically on the first StatusOnline.
@@ -184,22 +416,33 @@ class SyncService extends Service {
     // the Pi, and Home keeps showing it via the relay's per-room
     // `meta.working` broadcast.
     _resetTurnState();
+    final revision = ++_writerRevision;
+    _indexLoaded = false;
+    if (_activeEpk != epk || _activeRoomId != room) {
+      _resetTaskProgress();
+      _taskProgressHistoryStart = null;
+    }
     _activeEpk = epk;
     _activeRoomId = room;
     await _loadIndex();
-    _writeRuntime();
+    if (_writerRevision == revision) _writeRuntime();
   }
 
   /// Clears the in-memory streaming buffer + whole-turn working flag
   /// (emitting the cleared state so listeners update) WITHOUT touching the
   /// durable session index. Used on a session switch — see [activate].
   void _resetTurnState() {
+    _resetProviderAttempt();
+    _seenProviderPrompts.clear();
     _flushTimer?.cancel();
     _flushTimer = null;
     _chunkBuffer.clear();
     _chunkReplyTo = '';
     _workingReplyTo = null;
-    _sawRemoteWorking = false;
+    _deliveryReplyTo = null;
+    _unseededFailureTurnId = null;
+    _roomMetaWorking = false;
+    _workingEvidence = _WorkingEvidence.none;
     _setQueuedMessages(const []);
     // Session switch: the previous chat's in-flight sends are no longer ours
     // to confirm — drop their backstops so a stale timer can't fire later.
@@ -211,74 +454,201 @@ class SyncService extends Service {
     }
   }
 
+  bool canRetryIn(String epk, String roomId) =>
+      _activeEpk == epk &&
+      _activeRoomId == roomId &&
+      _indexLoaded &&
+      _conn.activePeer?.remoteEpk == epk &&
+      _conn.activeRoomId == roomId &&
+      _conn.channel != null &&
+      _conn.isRoomLive(epk, roomId) &&
+      !_conn.isRoomWorking(epk, roomId) &&
+      !_working &&
+      _streaming == null &&
+      _queuedMessages.isEmpty;
+
+  Future<void> retryMessage(
+    UserMsg prompt,
+    String epk,
+    String roomId,
+    bool Function() stillSelected,
+  ) => _sendMessage(
+    prompt.text,
+    image: prompt.image,
+    retry: (
+      epk: epk,
+      room: roomId,
+      prompt: prompt,
+      stillSelected: stillSelected,
+    ),
+  );
+
   Future<void> sendMessage(
     String text, {
     MessageImage? image,
     UserMessageStreamingBehavior? streamingBehavior,
+  }) => _sendMessage(text, image: image, streamingBehavior: streamingBehavior);
+
+  Future<void> _sendMessage(
+    String text, {
+    MessageImage? image,
+    UserMessageStreamingBehavior? streamingBehavior,
+    ({String epk, String room, UserMsg prompt, bool Function() stillSelected})?
+    retry,
   }) async {
     final epk = _activeEpk;
+    if (epk == null) throw const DraftSendRejected.sessionChanged();
+    final room = _activeRoomId;
+    final writer = _writerRevision;
+    final target = _conn.chatTargetRevision;
+    final ch = _conn.chatChannel;
     final id = _newId();
     final now = DateTime.now();
     final isSteer = streamingBehavior == UserMessageStreamingBehavior.steer;
-    // Optimistic pending row (#defaults: optimistic + dedupe by id).
-    if (epk != null) {
-      await _upsert(
-        MsgRole.user,
-        id,
-        (seq, _) => MessageRecord(
+    bool sameWriter() => writer == _writerRevision;
+    bool sameTarget() =>
+        sameWriter() &&
+        target == _conn.chatTargetRevision &&
+        identical(ch, _conn.chatChannel) &&
+        _conn.activePeer?.remoteEpk == epk &&
+        _conn.activeRoomId == room;
+    bool retryStillValid() =>
+        retry == null ||
+        (sameTarget() &&
+            retry.stillSelected() &&
+            canRetryIn(retry.epk, retry.room));
+
+    final message = UserMessage(
+      id: id,
+      text: text,
+      streamingBehavior: streamingBehavior,
+      images: image == null
+          ? null
+          : [WireImage(data: image.data, mime: image.mime)],
+    );
+    Future<void>? delivery;
+    var saved = false;
+    void rejectUnlessSaved() {
+      if (!saved) throw const DraftSendRejected.localWrite();
+      // Never tell the composer to re-submit a row already in history.
+      debugPrint('[draft] could not update the saved delivery status');
+    }
+
+    try {
+      await _enqueue(() async {
+        if (!retryStillValid()) return;
+        // The click owns this box even if activation changes while it opens.
+        final box = await _boxes.msgsBox(epk, room);
+        if (!retryStillValid()) return;
+        if (retry != null) {
+          final history = [
+            for (final raw in box.values) MessageRecord.fromJson(_coerce(raw)),
+          ]..sort((a, b) => a.seq.compareTo(b.seq));
+          if (retryableLastUserMessage([
+                for (final row in history) row.toChatMessage(),
+              ]) !=
+              retry.prompt) {
+            return;
+          }
+        }
+        // Do not consume or update another room's in-memory sequence index.
+        final seq = sameWriter() && _indexLoaded
+            ? _nextSeq
+            : box.keys.fold<int>(
+                0,
+                (next, key) => math.max(next, (key as num).toInt() + 1),
+              );
+        final pending = ch != null && sameTarget();
+        final row = MessageRecord(
           id: id,
           seq: seq,
           role: MsgRole.user,
           text: text,
           image: image,
           ts: now,
-          pending: true,
-          steering: isSteer,
-        ),
-      );
-      if (!isSteer) {
-        _setWorking(true, preview: _preview(text, image), replyTo: id);
-      }
-      // Arm the no-echo backstop for this row. The timeout is keyed off the
-      // row's `ts`, NOT online-ness: an offline "held pending" send is reaped
-      // 20s after its ts too, and ANY pending row is re-armed on session load
-      // (see _loadIndex). So a quick session-switch or an app restart still
-      // reaps a stale bubble instead of letting it spin "sending…" forever.
-      _armSendTimeout(id, now);
+          pending: pending,
+          steering: isSteer && pending,
+          localOrigin: true,
+          sendOutcome: pending ? null : UserMsgStatus.notSent,
+        );
+        await box.put(seq, row.toJson());
+        saved = true;
+        if (sameWriter() && _indexLoaded) {
+          _idToSeq[_key(MsgRole.user, id)] = seq;
+          _nextSeq = math.max(_nextSeq, seq + 1);
+        }
+        if (!pending) return;
+
+        Future<void> settleOrigin(UserMsgStatus status) async {
+          final raw = box.get(seq);
+          if (raw == null) return;
+          final current = MessageRecord.fromJson(_coerce(raw));
+          if (current.id != id || !current.pending) return;
+          await box.put(
+            seq,
+            current
+                .copyWith(
+                  pending: false,
+                  sendOutcome: status,
+                  steering: status == UserMsgStatus.notSent
+                      ? false
+                      : current.steering,
+                )
+                .toJson(),
+          );
+        }
+
+        if (!sameTarget() || !retryStillValid()) {
+          await settleOrigin(UserMsgStatus.notSent);
+          return;
+        }
+        // No yield between this final scope check and the call that writes
+        // the WS envelope. Neither steer nor SEND can retarget here.
+        if (!isSteer) {
+          _setWorking(true, preview: _preview(text, image), replyTo: id);
+          _emitStreaming(StreamingMessage(inReplyTo: id));
+          if (_liveProviderEpoch != null) {
+            final order = _conn.nextChatEventOrder();
+            _providerDispatchOrders[id] = order;
+            _lastDispatchedPrompt = id;
+            _unconfirmedProviderSend = (id: id, order: order);
+          }
+        }
+        _armSendTimeout(id, now);
+        Future<void> onAttemptError() async {
+          if (sameTarget()) {
+            await _markSendUnconfirmed(id);
+          } else {
+            await _enqueue(() => settleOrigin(UserMsgStatus.unconfirmed));
+          }
+        }
+
+        Future<void> attempt() async {
+          try {
+            await ch.send(message);
+          } on StateError {
+            await onAttemptError();
+          } on Exception {
+            await onAttemptError();
+          }
+        }
+
+        // Do not hold the writer queue until transport completion/echo.
+        delivery = attempt();
+      });
+      await delivery;
+    } on Exception {
+      rejectUnlessSaved();
+    } on HiveError {
+      rejectUnlessSaved();
+    } on StateError {
+      rejectUnlessSaved();
     }
-    final ch = _conn.channel;
-    if (ch == null) {
-      debugPrint(
-        '[msg-send] id=$id (offline → held pending, reaped in '
-        '${pendingSendTimeout.inSeconds}s)',
-      );
-      return;
-    }
-    // Seed an EMPTY streaming buffer so the blinking cursor shows during the
-    // "thinking" gap before the first agent_chunk (pre-31 behavior). In-memory
-    // only (#7) — never written to the DB. agent_chunk appends; agent_done
-    // clears it (even for a text-less, tool-only turn).
-    // Steering messages should not create a new cursor, because they do not
-    // start a fresh assistant turn.
-    if (!isSteer) {
-      _emitStreaming(StreamingMessage(inReplyTo: id));
-    }
-    debugPrint('[msg-send] id=$id text=${_preview(text, image)}');
-    await ch.send(
-      UserMessage(
-        id: id,
-        text: text,
-        streamingBehavior: streamingBehavior,
-        images: image == null
-            ? null
-            : [WireImage(data: image.data, mime: image.mime)],
-      ),
-    );
   }
 
-  /// Arm (or re-arm) the silent no-echo backstop for a pending row, keyed by
-  /// `id`. The window is the time REMAINING relative to the row's [ts], so a
-  /// row loaded from disk already past [pendingSendTimeout] fires immediately
+  /// Arm (or re-arm) the no-echo backstop for a pending row, keyed by `id`.
+  /// The window is the time REMAINING relative to the row's [ts], so a row
+  /// loaded from disk already past [pendingSendTimeout] fires immediately
   /// (floored at zero). Idempotent — cancels any existing timer for `id`.
   void _armSendTimeout(String id, DateTime ts) {
     _pendingSendTimers.remove(id)?.cancel();
@@ -289,21 +659,31 @@ class SyncService extends Service {
     );
   }
 
-  /// No echo arrived within [pendingSendTimeout]: drop the optimistic bubble
-  /// silently and unwind only the turn state that belongs to THIS `id`.
+  /// No echo arrived within [pendingSendTimeout]. Only rows sent WITH a channel
+  /// are armed, so the transport was called and the Pi may have received the
+  /// message. Keep the text and settle the row as "delivery unconfirmed" in
+  /// place, then unwind only the turn state that belongs to THIS `id`.
   void _onSendTimeout(String id) {
-    _pendingSendTimers.remove(id);
     // ignore: discarded_futures
-    _removeById(id);
+    _markSendUnconfirmed(id);
+  }
+
+  Future<void> _markSendUnconfirmed(String id) async {
+    // Echo/history, cancellation and session changes disarm the attempt.
+    final timer = _pendingSendTimers.remove(id);
+    if (timer == null) return;
+    timer.cancel();
+    final write = _updateUserRow(
+      id,
+      (r) => r.copyWith(pending: false, sendOutcome: UserMsgStatus.unconfirmed),
+    );
     // Clear the thinking cursor only if it's seeded for this message.
     if (_streaming?.inReplyTo == id) _emitStreaming(null);
     // Clear working ONLY if this id owns it — never knock down a turn that a
     // different (echoed) message is already driving.
     if (_workingReplyTo == id) _setWorking(false);
-    debugPrint(
-      '[msg-timeout] id=$id removed (no echo in '
-      '${pendingSendTimeout.inSeconds}s)',
-    );
+    await write;
+    debugPrint('[msg-send] id=$id delivery unconfirmed');
   }
 
   void _cancelAllSendTimers() {
@@ -413,7 +793,20 @@ class SyncService extends Service {
       return;
     }
     _pendingSyncRequest = false;
-    ch.send(SessionSync(id: _newId()));
+    final id = _newId();
+    final optIn =
+        identical(ch, _subscribedChannel) && _isTaskProgressTarget(ch);
+    if (optIn) {
+      _taskProgressRequest = (
+        channel: ch,
+        target: _conn.chatTargetRevision,
+        id: id,
+      );
+      _taskProgressSession = null;
+    }
+    ch.send(
+      SessionSync(id: id, taskProgressRoom: optIn ? _activeRoomId : null),
+    );
   }
 
   /// Plan/28 — `session_new` acked: wipe the active session's rows + index.
@@ -422,6 +815,10 @@ class SyncService extends Service {
     if (epk == null) return;
     final room = _activeRoomId;
     // Session wiped → any optimistic sends/streaming/working state are moot.
+    _resetTaskProgress();
+    _taskProgressHistoryStart = null;
+    final revision = _writerRevision;
+    _resetProviderAttempt();
     _cancelAllSendTimers();
     _discardStreamingState();
     _setQueuedMessages(const []);
@@ -436,6 +833,11 @@ class SyncService extends Service {
       final idx = _boxes.sessionsIndexBox();
       await idx.delete(LocalBoxes.sessionKey(epk, room));
     });
+    if (_writerRevision == revision &&
+        _activeEpk == epk &&
+        _activeRoomId == room) {
+      requestSync();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -443,6 +845,23 @@ class SyncService extends Service {
   // ---------------------------------------------------------------------------
 
   void _onStatus(ConnectionStatus s) {
+    if (s is! StatusOnline) {
+      _resetTaskProgress(disconnected: true);
+    } else if (!identical(s.channel, _subscribedChannel)) {
+      // A lost connection may leave a frozen, non-authoritative view until
+      // the new attachment replies. A direct replacement does not freeze it.
+      _resetTaskProgress(
+        disconnected: _taskProgress.value?.disconnected == true,
+      );
+    }
+    if (s is! StatusOnline || !identical(s.channel, _subscribedChannel)) {
+      _resetProviderAttempt();
+      // An idle frame on a new connection cannot close an old observation.
+      _roomMetaWorking = false;
+      if (_workingEvidence == _WorkingEvidence.started) {
+        _workingEvidence = _WorkingEvidence.echoed;
+      }
+    }
     if (s is StatusOnline) {
       // LOCAL(20261113-11): rebind ONLY when the channel object changed.
       // Cancelling on every status event left both broadcast streams
@@ -473,7 +892,7 @@ class SyncService extends Service {
         _bgSub = null;
         _subscribedChannel = s.channel;
         _msgSub = s.channel.serverMessages.listen(
-          (msg) => _onServerMessage(msg, originEpk),
+          (msg) => _onServerMessage(msg, s.channel, originEpk),
           onError: (Object _, StackTrace _) {},
         );
         // LOCAL(20261113-4): background ingest — frames for rooms OTHER than
@@ -515,8 +934,7 @@ class SyncService extends Service {
   // is (epk, room), so cross-peer counting is already safe.
   void _onBackgroundMessage(BackgroundMessage bg, [String? originEpk]) {
     final sender = bg.sender;
-    if ((sender == null || sender == _activeEpk) &&
-        bg.room == _activeRoomId) {
+    if ((sender == null || sender == _activeEpk) && bg.room == _activeRoomId) {
       return; // active path owns these
     }
     final msg = bg.msg;
@@ -535,8 +953,10 @@ class SyncService extends Service {
         if (epk == null) return;
         final key = '$epk:${bg.room}';
         _bgTurnBuffers.putIfAbsent(key, () => <String, StringBuffer>{});
-        final buf = _bgTurnBuffers[key]!
-          .putIfAbsent(inReplyTo, () => StringBuffer());
+        final buf = _bgTurnBuffers[key]!.putIfAbsent(
+          inReplyTo,
+          () => StringBuffer(),
+        );
         buf.write(delta);
         break;
       case AgentDone():
@@ -565,24 +985,22 @@ class SyncService extends Service {
     }
   }
 
-  void _onServerMessage(ServerMessage msg, [String? originEpk]) {
+  void _onServerMessage(
+    ServerMessage msg,
+    IChannel originChannel,
+    String? originEpk,
+  ) {
     // Plan/32f — drop frames from a peer whose channel is no longer the active
     // session (a stale connection still draining after `switchTo`). Without
     // this, a straggler write targets `_activeEpk` — which already points at
     // the NEW chat — and bleeds the old session's messages into the new box.
     // Only gate when BOTH origin and active are set and differ: pre-bind
-    // (`_activeEpk == null`, cold boot before `activate`) must still flow, and
-    // direct test calls without an origin aren't gated.
+    // (`_activeEpk == null`, cold boot before `activate`) must still flow.
     if (originEpk != null && _activeEpk != null && originEpk != _activeEpk) {
       return;
     }
     switch (msg) {
-      case AgentChunk(
-        :final inReplyTo,
-        :final delta,
-        :final kind,
-        :final room,
-      ):
+      case AgentChunk(:final inReplyTo, :final delta, :final kind, :final room):
         //LOCAL(patch room scoping): frames tagged with another room belong
         //to a different session on the same host — drop them instead of
         //rendering crosstalk. Null room = old extension → keep flowing
@@ -604,11 +1022,13 @@ class SyncService extends Service {
         _flushTimer?.cancel();
         _flushTimer = Timer(const Duration(milliseconds: 16), _flushChunks);
         _setWorking(true, replyTo: inReplyTo);
+        if (delta.isNotEmpty) _workingEvidence = _WorkingEvidence.progressing;
 
       case AgentDone(:final inReplyTo, :final room):
         //LOCAL(patch room scoping): another session's turn end must not
         //clear THIS room's streaming state (see AgentChunk guard above).
         if (room != null && room != _activeRoomId) return;
+        _finishProviderAttempt(inReplyTo);
         // Finalize whatever text accumulated since the last tool boundary.
         final text = _finalizeSegment();
         _clearSteeringLabel(inReplyTo);
@@ -662,11 +1082,29 @@ class SyncService extends Service {
           ]);
         }
         // ignore: discarded_futures
-        _upsert(
-          MsgRole.user,
-          id,
-          (seq, existing) => existing != null
-              ? existing.copyWith(pending: false)
+        final epoch = _liveProviderEpoch;
+        final echoOrder = _conn.nextChatEventOrder();
+        _upsert(MsgRole.user, id, (seq, existing) {
+          final order = _providerDispatchOrders[id] ?? echoOrder;
+          // No persisted echo or replay may reopen a settled prompt. A local
+          // pending row is allowed only for this connection's actual send.
+          if (epoch != null &&
+              _liveProviderEpoch == epoch &&
+              id.isNotEmpty &&
+              streamingBehavior != UserMessageStreamingBehavior.steer &&
+              existing?.steering != true &&
+              (existing == null || id == _lastDispatchedPrompt) &&
+              order >= _providerModelCutoff &&
+              _seenProviderPrompts.add(id)) {
+            final pending = _unconfirmedProviderSend;
+            if (pending != null && pending.order <= order) {
+              _unconfirmedProviderSend = null;
+            }
+            _openProviderAttempt = (id: id, order: order);
+            _setProviderFailure(null);
+          }
+          return existing != null
+              ? existing.copyWith(pending: false, clearSendOutcome: true)
               : MessageRecord(
                   id: id,
                   seq: seq,
@@ -676,13 +1114,16 @@ class SyncService extends Service {
                       ? null
                       : MessageImage(data: image.data, mime: image.mime),
                   ts: DateTime.now(),
-                ),
-        );
+                );
+        });
         // Steering input should not start/replace the working turn bubble.
         if (streamingBehavior == UserMessageStreamingBehavior.steer) {
           _setActivity(SessionActivity.working, preview: text);
         } else {
           _setWorking(true, preview: text, replyTo: id);
+          if (_workingEvidence == _WorkingEvidence.none) {
+            _workingEvidence = _WorkingEvidence.echoed;
+          }
           // Show the thinking cursor for this turn (foreign-device echo, or the
           // local echo when the send-seed was already cleared). Guarded so it
           // never wipes a buffer that's already accumulating for this id.
@@ -692,6 +1133,9 @@ class SyncService extends Service {
         }
 
       case ToolRequest(:final toolCallId, :final tool, :final args):
+        if (_workingReplyTo != null) {
+          _workingEvidence = _WorkingEvidence.progressing;
+        }
         // Sequential ordering: close the current text segment as its own row
         // BEFORE the tool, so "narration → command → narration" renders in
         // order instead of all text landing after the commands.
@@ -740,6 +1184,7 @@ class SyncService extends Service {
         });
 
       case Cancelled(:final targetId):
+        _finishProviderAttempt(targetId);
         _pendingSendTimers.remove(targetId)?.cancel();
         _discardStreamingState();
         // Cancel is stop-generation, not delete-history. Only drop a local
@@ -762,31 +1207,92 @@ class SyncService extends Service {
           _conn.switchTo(peer);
         }
 
+      case TaskProgressSnapshot():
+        _applyTaskProgress(msg, originChannel);
+
       case SessionHistory():
+        _observeTaskProgressSession(msg, originChannel);
         // ignore: discarded_futures
         _applyHistory(msg);
 
-      case ErrorMessage(:final code, :final message):
-        if (code.contains('unknown_peer')) {
+      case ErrorMessage(:final code, :final message, :final inReplyTo):
+        if (code == 'unknown_peer') {
           if (!_eventController.isClosed) {
             _eventController.add(const PairingRevoked());
           }
           break;
         }
-        _discardStreamingState();
-        _clearSteeringLabels();
-        _setWorking(false);
-        // ignore: discarded_futures
-        _upsert(
-          MsgRole.assistant,
-          _newId(),
-          (seq, _) => MessageRecord(
-            id: 'err_$seq',
-            seq: seq,
-            role: MsgRole.assistant,
-            text: '⚠ $code: $message',
-            ts: DateTime.now(),
-          ),
+        final turnId = inReplyTo?.isNotEmpty == true
+            ? inReplyTo!
+            : (_deliveryReplyTo ?? (_unseededFailureTurnId ??= _newId()));
+        // A late correlated error can be recorded without stopping a newer turn.
+        if (_workingReplyTo == null || _workingReplyTo == turnId) {
+          _finalizeSegment(failureTurnId: turnId);
+          _clearSteeringLabel(turnId);
+          _setWorking(false);
+        }
+        final id = 'error_$turnId';
+        final failureCode = MessageFailureCode.fromCode(
+          code.toLowerCase().replaceAll('-', '_'),
+        );
+        final failure = switch (failureCode) {
+          MessageFailureCode.contentBlocked ||
+          MessageFailureCode.contentRestricted ||
+          MessageFailureCode.contentFilter =>
+            MessageFailure.providerRestriction,
+          MessageFailureCode.providerError => _providerFailure(message),
+          // An internal/control error does not prove the send failed.
+          _ => MessageFailure.chatError,
+        };
+        final epoch = _liveProviderEpoch;
+        // Persist only the typed notice and validated diagnostics, never the
+        // original error message. A database row alone cannot grant live status.
+        unawaited(
+          _upsert(MsgRole.assistant, id, (seq, existing) {
+            if (epoch != null &&
+                _liveProviderEpoch == epoch &&
+                inReplyTo != null) {
+              final pending = _unconfirmedProviderSend;
+              final confirmsLocalSend =
+                  pending?.id == inReplyTo &&
+                  _seenProviderPrompts.add(inReplyTo);
+              final attempt = confirmsLocalSend
+                  ? pending
+                  : _openProviderAttempt;
+              if (attempt != null && attempt.id == inReplyTo) {
+                if (confirmsLocalSend) {
+                  _unconfirmedProviderSend = null;
+                  _setProviderFailure(null);
+                }
+                _openProviderAttempt = null;
+                if (failure != MessageFailure.chatError &&
+                    existing?.failure == null) {
+                  _setProviderFailure((id: id, attemptOrder: attempt.order));
+                }
+              }
+            }
+            return existing?.failure != null
+                ? existing!
+                : MessageRecord(
+                    id: id,
+                    seq: seq,
+                    role: MsgRole.assistant,
+                    failure: failure,
+                    failureCode: failureCode,
+                    failureDetail:
+                        failureCode == MessageFailureCode.providerError &&
+                            failure == MessageFailure.providerError
+                        ? _providerFailureDetail(message)
+                        : null,
+                    failureTurnId: turnId,
+                    retryUserId:
+                        failure != MessageFailure.chatError &&
+                            inReplyTo?.isNotEmpty == true
+                        ? inReplyTo
+                        : null,
+                    ts: existing?.ts ?? DateTime.now(),
+                  );
+          }),
         );
 
       case Compaction(:final summary, :final tokensBefore, :final ts):
@@ -805,6 +1311,46 @@ class SyncService extends Service {
       case ModelsList():
         break;
     }
+  }
+
+  static final _providerJsonStart = RegExp(r'[\[{]');
+  static final _providerHttpStatus = RegExp(
+    r'\b(?:API error \(([45][0-9]{2})\)|status:?[ \t]+([45][0-9]{2})\b)',
+    caseSensitive: false,
+  );
+
+  String? _providerFailureDetail(String message) {
+    if (message.length > ProviderFailureDetail.maxInputLength) return null;
+    final start = message.indexOf(_providerJsonStart);
+    if (start == -1 || message[start] != '{') return null;
+    final Object? body;
+    try {
+      // Decode the entire suffix, not a JSON-looking substring of free text.
+      body = jsonDecode(message.substring(start));
+    } on FormatException {
+      return null;
+    }
+    if (body is! Map<String, dynamic>) return null;
+    final nested = body['error'];
+    final fields = nested is Map<String, dynamic> ? nested : body;
+    final status = _providerHttpStatus.firstMatch(message.substring(0, start));
+    return ProviderFailureDetail.format(
+      status: int.tryParse(status?[1] ?? status?[2] ?? ''),
+      type: fields['type'],
+      reason: fields['message'],
+    );
+  }
+
+  // Older providers report content restrictions in the diagnostic text. Use
+  // this compatibility fallback only after the structured provider error code.
+  MessageFailure _providerFailure(String message) {
+    final raw = message.toLowerCase();
+    return raw.contains('content blocked') ||
+            raw.contains('content_blocked') ||
+            raw.contains('content-blocked') ||
+            raw.contains('content restriction')
+        ? MessageFailure.providerRestriction
+        : MessageFailure.providerError;
   }
 
   /// Plan/32 — persist a compaction as a system row so it renders a system
@@ -838,14 +1384,59 @@ class SyncService extends Service {
     final room = _activeRoomId;
     final rows = _convertHistory(h.events);
     final historyIds = {for (final r in rows) _key(r.role, r.id)};
+    // A matching snapshot confirms delivery just like a live echo.
+    for (final row in rows) {
+      if (row.role == MsgRole.user) {
+        _pendingSendTimers.remove(row.id)?.cancel();
+      }
+    }
     await _enqueue(() async {
       final box = await _boxes.msgsBox(epk, room);
-      // Preserve local pending user rows the Pi hasn't echoed yet.
+      final knownFailures = <String, MessageRecord>{};
+      // Plan/93 — rows this App sent. A snapshot that carries the same id
+      // confirms the attempt: carry the local origin, send time and picker
+      // filename onto the confirmed row. The replay has no filename.
+      final localAttempts = <String, MessageRecord>{};
+      for (final v in box.values) {
+        final r = MessageRecord.fromJson(_coerce(v));
+        if (r.failure != null) knownFailures[_key(r.role, r.id)] = r;
+        if (r.role == MsgRole.user && r.localOrigin) {
+          localAttempts[_key(r.role, r.id)] = r;
+        }
+      }
+      // Exact opaque IDs only: a compatible replay annotation cannot erase
+      // a known typed local failure or create a second copy of it.
+      for (var i = 0; i < rows.length; i++) {
+        final known = knownFailures[_key(rows[i].role, rows[i].id)];
+        if (known != null) rows[i] = known;
+        final local = localAttempts[_key(rows[i].role, rows[i].id)];
+        if (local != null) {
+          final remoteImage = rows[i].image;
+          final filename = local.image?.filename;
+          rows[i] = rows[i].copyWith(
+            ts: local.ts,
+            localOrigin: true,
+            image: filename == null
+                ? null // keep the replay image unchanged
+                : remoteImage == null
+                ? local.image
+                : MessageImage(
+                    data: remoteImage.data,
+                    mime: remoteImage.mime,
+                    filename: filename,
+                  ),
+          );
+        }
+      }
+      // Preserve failed-turn useful partials and notices omitted by snapshots.
+      // Preserve local user rows the Pi hasn't confirmed — still pending, or
+      // already settled as not sent / unconfirmed (Plan/93): a snapshot
+      // without their id says nothing about them.
       final preserved = <MessageRecord>[];
       for (final v in box.values) {
         final r = MessageRecord.fromJson(_coerce(v));
-        if (r.role == MsgRole.user &&
-            r.pending &&
+        if (((r.role == MsgRole.user && (r.pending || r.sendOutcome != null)) ||
+                r.failureTurnId != null) &&
             !historyIds.contains(_key(r.role, r.id))) {
           preserved.add(r);
         }
@@ -856,32 +1447,42 @@ class SyncService extends Service {
         for (var j = 0; j < preserved.length; j++)
           preserved[j].copyWith(seq: rows.length + j),
       ];
-      // Reconcile the box to `desired` with the MINIMUM number of writes.
-      //
-      // The old path did `box.clear()` + re-put every row. Hive emits a watch
-      // event per deleted AND per put key, so the read repo re-emitted ~2N
-      // times — tearing the whole list down to EMPTY and rebuilding it — on
-      // EVERY SessionHistory the relay re-delivered (which it does on every
-      // reconnect). That was the flicker/"embaralha e some". Diffing instead
-      // means a re-sent identical history produces ZERO box writes → ZERO
-      // emits → no rebuild; a changed history only rewrites the rows that
-      // actually differ.
-      for (final k in box.keys.toList()) {
-        if ((k as num).toInt() >= desired.length) {
-          await box.delete(k);
+      // Diffing preserves the minimum writes. Batch only publications of
+      // those writes, not the writes themselves or other watchers of Hive.
+      final replay = MessageBoxReplay(epk, room);
+      try {
+        for (final k in box.keys.toList()) {
+          final key = (k as num).toInt();
+          if (key >= desired.length) await replay.write(box, key);
         }
-      }
-      for (var i = 0; i < desired.length; i++) {
-        final newJson = desired[i].toJson();
-        final curRaw = box.get(i);
-        // Normalise the stored value through fromJson→toJson so the compare is
-        // independent of however Hive ordered the persisted map.
-        final curNorm = curRaw == null
-            ? null
-            : jsonEncode(MessageRecord.fromJson(_coerce(curRaw)).toJson());
-        if (curNorm != jsonEncode(newJson)) {
-          await box.put(i, newJson);
+        for (var i = 0; i < desired.length; i++) {
+          final newJson = desired[i].toJson();
+          final curRaw = box.get(i);
+          // Normalise through fromJson→toJson independent of map ordering.
+          final curNorm = curRaw == null
+              ? null
+              : jsonEncode(MessageRecord.fromJson(_coerce(curRaw)).toJson());
+          if (curNorm != jsonEncode(newJson)) {
+            await replay.write(box, i, value: newJson);
+          }
         }
+      } on Object {
+        // The writer queue continues after failure. Re-index the accepted
+        // prefix so a queued live write cannot overwrite one of those rows.
+        if (_activeEpk == epk && _activeRoomId == room) {
+          _idToSeq.clear();
+          _nextSeq = 0;
+          for (final k in box.keys) {
+            final seq = (k as num).toInt();
+            final row = MessageRecord.fromJson(_coerce(box.get(k)));
+            _idToSeq[_key(row.role, row.id)] = seq;
+            _nextSeq = math.max(_nextSeq, seq + 1);
+          }
+          _indexLoaded = true;
+        }
+        rethrow;
+      } finally {
+        replay.finish();
       }
       if (_activeEpk == epk && _activeRoomId == room) {
         _idToSeq
@@ -938,7 +1539,7 @@ class SyncService extends Service {
               ts: DateTime.fromMillisecondsSinceEpoch(e.ts),
             ),
           );
-        case AgentMessageEvt(:final inReplyTo, :final text):
+        case AgentMessageEvt(:final inReplyTo, :final text, id: final eventId):
           // LOCAL(v1.2.1 fix, rebuilt 2026-11-13): history can carry the
           // SAME in_reply_to across consecutive agent blocks (multi-block
           // reply). Duplicate ids would collide in `_idToSeq` and the box
@@ -947,7 +1548,9 @@ class SyncService extends Service {
           // AND stable across re-deliveries, so an identical re-applied
           // history still produces zero box churn.
           final segIdx = segSeen[inReplyTo] = (segSeen[inReplyTo] ?? 0) + 1;
-          final id = segIdx == 1 ? inReplyTo : '$inReplyTo#seg${segIdx - 1}';
+          final id =
+              eventId ??
+              (segIdx == 1 ? inReplyTo : '$inReplyTo#seg${segIdx - 1}');
           out.add(
             MessageRecord(
               id: id,
@@ -1029,9 +1632,11 @@ class SyncService extends Service {
     final epk = _activeEpk;
     if (epk == null) return Future<void>.value();
     final room = _activeRoomId;
+    final revision = _writerRevision;
     return _enqueue(() async {
-      if (_activeEpk != epk || _activeRoomId != room) return;
+      if (revision != _writerRevision) return;
       final box = await _boxes.msgsBox(epk, room);
+      if (revision != _writerRevision) return;
       _idToSeq.clear();
       _nextSeq = 0;
       for (final k in box.keys) {
@@ -1041,8 +1646,9 @@ class SyncService extends Service {
         _nextSeq = math.max(_nextSeq, seq + 1);
         // Re-arm the no-echo backstop for any pending row this session owns, so
         // a bubble persisted across an app restart / quick session-switch is
-        // reaped by its `ts` instead of spinning forever (already-stale → fires
-        // immediately). Timers were cleared by _resetTurnState before this load.
+        // settled by its `ts` instead of spinning forever (already-stale →
+        // fires immediately). Timers were cleared by _resetTurnState before
+        // this load.
         if (r.role == MsgRole.user && r.pending) _armSendTimeout(r.id, r.ts);
       }
       _indexLoaded = true;
@@ -1074,17 +1680,30 @@ class SyncService extends Service {
     });
   }
 
-  Future<void> _removeById(String id) {
+  /// Plan/93 — settle one user row in place. A no-op once the row, or the
+  /// session that owns it, is gone.
+  Future<void> _updateUserRow(
+    String id,
+    MessageRecord Function(MessageRecord row) settle,
+  ) {
     final epk = _activeEpk;
     if (epk == null) return Future<void>.value();
     final room = _activeRoomId;
     return _enqueue(() async {
       if (_activeEpk != epk || _activeRoomId != room) return;
       final box = await _boxes.msgsBox(epk, room);
-      for (final role in MsgRole.values) {
-        final seq = _idToSeq.remove(_key(role, id));
-        if (seq != null) await box.delete(seq);
+      final mapKey = _key(MsgRole.user, id);
+      final seq = _idToSeq[mapKey];
+      if (seq == null) return;
+      final raw = box.get(seq);
+      if (raw == null) {
+        _idToSeq.remove(mapKey);
+        return;
       }
+      final row = MessageRecord.fromJson(_coerce(raw));
+      // An echo or snapshot can have confirmed the row while this was queued.
+      if (!row.pending) return;
+      await box.put(seq, settle(row).toJson());
     });
   }
 
@@ -1168,24 +1787,37 @@ class SyncService extends Service {
     if (!_queuedController.isClosed) _queuedController.add(next);
   }
 
-  /// Single source of "the active session is working". Drives the in-memory
-  /// flag/stream (chat pill) AND the durable session index (Home dot).
-
-  void _syncTurnStateFromRoomMeta() {
+  void _onRoomWorkingUpdate(({String peer, String roomId, bool working}) meta) {
     final epk = _activeEpk;
-    if (epk == null) return;
-    final remoteWorking = _conn.isRoomWorking(epk, _activeRoomId);
-    if (remoteWorking) {
-      _sawRemoteWorking = true;
+    if (epk == null ||
+        meta.peer != toStandardB64(epk) ||
+        meta.roomId != _activeRoomId ||
+        meta.roomId != _conn.activeRoomId ||
+        _conn.activePeer?.remoteEpk != epk) {
       return;
     }
-    if (_sawRemoteWorking && _working) {
+    // A repeated true belongs to the same remote interval. It must not arm
+    // a new local reply while the old end is still outstanding.
+    if (_roomMetaWorking == meta.working) return;
+    _roomMetaWorking = meta.working;
+    if (meta.working) {
+      if (_workingEvidence == _WorkingEvidence.echoed) {
+        _workingEvidence = _WorkingEvidence.started;
+      }
+      return;
+    }
+    // Room metadata doesn't carry a reply id and can bracket individual
+    // tool steps, not just whole replies. Only reconcile an echoed reply
+    // that still has no output and saw its own explicit start. Once it has
+    // output or a tool request, let the chat's completion path keep the data.
+    if (_workingEvidence == _WorkingEvidence.started) {
       _discardStreamingState();
       _setWorking(false);
     }
-    _sawRemoteWorking = false;
   }
 
+  /// Single source of "the active session is working". Drives the in-memory
+  /// flag/stream (chat pill) AND the durable session index (Home dot).
   void _setWorking(bool on, {String? preview, String? replyTo}) {
     _setActivity(
       on ? SessionActivity.working : SessionActivity.idle,
@@ -1197,10 +1829,17 @@ class SyncService extends Service {
       _conn.markRoomWorking(epk, _activeRoomId, on);
     }
     if (on) {
-      if (replyTo != null) _workingReplyTo = replyTo;
+      if (replyTo != null) {
+        if (_workingReplyTo != replyTo) {
+          _workingEvidence = _WorkingEvidence.none;
+        }
+        _workingReplyTo = replyTo;
+        _deliveryReplyTo = replyTo;
+        _unseededFailureTurnId = null;
+      }
     } else {
       _workingReplyTo = null;
-      _sawRemoteWorking = false;
+      _workingEvidence = _WorkingEvidence.none;
     }
     if (_working == on) return;
     _working = on;
@@ -1260,9 +1899,7 @@ class SyncService extends Service {
     _thinkingBuffer.clear();
     final cur = _streaming;
     if (cur != null && cur.inReplyTo == _chunkReplyTo) {
-      _emitStreaming(
-        cur.appendDelta(delta).appendThinking(thinking),
-      );
+      _emitStreaming(cur.appendDelta(delta).appendThinking(thinking));
     } else {
       _emitStreaming(
         StreamingMessage(
@@ -1280,7 +1917,7 @@ class SyncService extends Service {
   /// renders sequentially. No-op (just clears the cursor) when there's no
   /// text — so a tool-only or empty turn never leaves a blank bubble.
   /// Returns the finalized text (empty if none).
-  String _finalizeSegment() {
+  String _finalizeSegment({String? failureTurnId}) {
     // Drain any coalesced delta still sitting in the 16ms buffer.
     _flushTimer?.cancel();
     _flushTimer = null;
@@ -1291,7 +1928,9 @@ class SyncService extends Service {
     final thinking = _thinkingBuffer.toString().trim();
     _thinkingBuffer.clear();
     if (thinking.isNotEmpty) {
-      final tid = 'agent_${uuid7()}';
+      final tid = failureTurnId == null
+          ? 'agent_${uuid7()}'
+          : 'thinking_error_$failureTurnId';
       // ignore: discarded_futures
       _upsert(
         MsgRole.assistant,
@@ -1301,6 +1940,7 @@ class SyncService extends Service {
           seq: seq,
           role: MsgRole.assistant,
           text: '💭 $thinking',
+          failureTurnId: failureTurnId,
           ts: DateTime.now(),
         ),
       );
@@ -1315,7 +1955,9 @@ class SyncService extends Service {
     }
     final text = _streaming?.buffer ?? '';
     if (text.isNotEmpty) {
-      final id = 'agent_${uuid7()}';
+      final id = failureTurnId == null
+          ? 'agent_${uuid7()}'
+          : 'partial_error_$failureTurnId';
       // ignore: discarded_futures
       _upsert(
         MsgRole.assistant,
@@ -1325,6 +1967,7 @@ class SyncService extends Service {
           seq: seq,
           role: MsgRole.assistant,
           text: text,
+          failureTurnId: failureTurnId,
           ts: DateTime.now(),
         ),
       );
@@ -1371,6 +2014,7 @@ class SyncService extends Service {
 
   @override
   void dispose() {
+    _writerRevision++;
     _flushTimer?.cancel();
     _syncDebounce?.cancel();
     _cancelAllSendTimers();
@@ -1379,6 +2023,10 @@ class SyncService extends Service {
     _bgSub?.cancel();
     _subscribedChannel = null;
     _roomsSub?.cancel();
+    _roomWorkingSub?.cancel();
+    _modelSub?.cancel();
+    _providerFailureChanges.close();
+    _taskProgress.dispose();
     _presenceSub?.cancel();
     _streamingController.close();
     _eventController.close();

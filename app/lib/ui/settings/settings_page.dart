@@ -49,11 +49,13 @@ class SettingsPage extends StatelessWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 0),
         children: [
           const _RelaySection(),
           Divider(color: colors.border, height: 1),
           const _DisplaySection(),
+          Divider(color: colors.border, height: 1),
+          const _ConversationSection(),
           Divider(color: colors.border, height: 1),
           _SectionHeader(l10n.sectionPairings),
           switch (state) {
@@ -89,7 +91,7 @@ class _AddPairingButton extends StatelessWidget {
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
       child: OutlinedButton.icon(
         onPressed: () => context.push('/pair'),
         style: OutlinedButton.styleFrom(
@@ -118,6 +120,8 @@ class _RelaySection extends StatefulWidget {
 }
 
 class _RelaySectionState extends State<_RelaySection> {
+  static const _presetLanUrl = 'http://192.168.31.11:3000';
+
   late final TextEditingController _ctrl;
   late final TextEditingController _labelCtrl;
   String? _error;
@@ -163,7 +167,7 @@ class _RelaySectionState extends State<_RelaySection> {
 
   Future<void> _ensureHistory(SettingsViewModel vm) async {
     const seeds = <String>[
-      'http://192.168.31.11:3000',
+      _presetLanUrl,
       'http://relay.clawedu.xin:3000',
       'https://relay-rp1.jacobmoura.work',
     ];
@@ -184,10 +188,32 @@ class _RelaySectionState extends State<_RelaySection> {
   }
 
   List<Widget> _chipEntries(SettingsViewModel vm, AppColors colors) {
-    final list = vm.relayHistory;
-    if (list.isEmpty) return const <Widget>[];
+    final history = vm.relayHistory;
+    const followingLabels = ['NET', 'NETV6'];
+    String displayLabel(RelayEntry entry) =>
+        entry.label == 'NETv6' ? 'NETV6' : entry.label;
+    // Group for display only; history order also drives connection fallback.
+    RelayEntry? lan;
+    for (final entry in history) {
+      if (entry.label != 'LAN') continue;
+      lan ??= entry;
+      if (entry.url == _presetLanUrl) {
+        lan = entry;
+        break;
+      }
+    }
+    final entries = [
+      if (lan != null) lan,
+      for (final label in followingLabels)
+        ...history.where((entry) => displayLabel(entry) == label),
+      ...history.where(
+        (entry) =>
+            entry.label != 'LAN' &&
+            !followingLabels.contains(displayLabel(entry)),
+      ),
+    ];
     return [
-      for (final e in list)
+      for (final e in entries)
         GestureDetector(
           onTap: () {
             _ctrl.text = e.url;
@@ -210,7 +236,7 @@ class _RelaySectionState extends State<_RelaySection> {
               borderRadius: const BorderRadius.all(Radius.circular(6)),
             ),
             child: Text(
-              e.label,
+              displayLabel(e),
               style: TextStyle(
                 fontFamily: kMonoFamily,
                 fontSize: 12,
@@ -220,10 +246,6 @@ class _RelaySectionState extends State<_RelaySection> {
           ),
         ),
     ];
-  }
-
-  Widget _buildRelayChips(SettingsViewModel vm, AppColors colors) {
-    return Wrap(spacing: 8, runSpacing: 8, children: _chipEntries(vm, colors));
   }
 
   @override
@@ -237,7 +259,7 @@ class _RelaySectionState extends State<_RelaySection> {
       children: [
         _SectionHeader(l10n.sectionRelay),
         Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -315,7 +337,7 @@ class _RelaySectionState extends State<_RelaySection> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Wrap(
@@ -344,7 +366,6 @@ class _RelaySectionState extends State<_RelaySection> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
                     TextButton(
                       onPressed: () {
                         _ctrl.text = kDefaultRelayUrl;
@@ -358,18 +379,15 @@ class _RelaySectionState extends State<_RelaySection> {
                         ),
                       ),
                     ),
-                    if (vm.relayHistory.length <= 3)
-                      ..._chipEntries(vm, colors),
+                    ..._chipEntries(vm, colors),
                   ],
                 ),
               ),
-              if (vm.relayHistory.length > 3) ...[
-                const SizedBox(height: 12),
-                _buildRelayChips(vm, colors),
-              ],
               const SizedBox(height: 4),
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+                visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+                minVerticalPadding: 4,
                 activeThumbColor: colors.accent,
                 title: Text(
                   l10n.autoRelayFallbackLabel,
@@ -399,123 +417,164 @@ class _DisplaySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<Preferences>();
-    final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SectionHeader(l10n.sectionDisplay),
         // Theme mode — System follows the OS; Light / Dark pin it.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.themeLabel,
-                style: context.typo.sansBody.copyWith(color: colors.text),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<ThemeMode>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: ThemeMode.system,
-                      label: Text(l10n.themeSystem),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.light,
-                      label: Text(l10n.themeLight),
-                    ),
-                    ButtonSegment(
-                      value: ThemeMode.dark,
-                      label: Text(l10n.themeDark),
-                    ),
-                  ],
-                  selected: {prefs.themeMode},
-                  onSelectionChanged: (s) => prefs.setThemeMode(s.first),
-                ),
-              ),
-            ],
-          ),
+        _optionRow<ThemeMode>(
+          context: context,
+          title: l10n.themeLabel,
+          hint: l10n.themeHint,
+          value: switch (prefs.themeMode) {
+            ThemeMode.system => l10n.themeSystem,
+            ThemeMode.light => l10n.themeLight,
+            ThemeMode.dark => l10n.themeDark,
+          },
+          current: prefs.themeMode,
+          options: [
+            SettingOption(ThemeMode.system, l10n.themeSystem),
+            SettingOption(ThemeMode.light, l10n.themeLight),
+            SettingOption(ThemeMode.dark, l10n.themeDark),
+          ],
+          onPicked: prefs.setThemeMode,
         ),
         // Text size — the app hardcodes its font sizes and Flutter can't read
         // iOS's per-app Text Size, so without this the only way to enlarge chat
         // text is the OS-wide accessibility setting (issue #114).
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.textSizeLabel,
-                style: context.typo.sansBody.copyWith(color: colors.text),
+        _optionRow<AppFontScale>(
+          context: context,
+          title: l10n.textSizeLabel,
+          hint: l10n.textSizeHint,
+          // Localized here rather than on the enum — enum stays widget-free
+          // and the labels follow l10n.
+          value: switch (prefs.fontScale) {
+            AppFontScale.small => l10n.fontSmall,
+            AppFontScale.standard => l10n.fontDefault,
+            AppFontScale.large => l10n.fontLarge,
+            AppFontScale.extraLarge => l10n.fontXL,
+          },
+          current: prefs.fontScale,
+          options: [
+            for (final scale in AppFontScale.values)
+              SettingOption(
+                scale,
+                switch (scale) {
+                  AppFontScale.small => l10n.fontSmall,
+                  AppFontScale.standard => l10n.fontDefault,
+                  AppFontScale.large => l10n.fontLarge,
+                  AppFontScale.extraLarge => l10n.fontXL,
+                },
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<AppFontScale>(
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final scale in AppFontScale.values)
-                      ButtonSegment(
-                        value: scale,
-                        // Localized here rather than on the enum — enum
-                        // stays widget-free and the labels follow l10n.
-                        label: Text(switch (scale) {
-                          AppFontScale.small => l10n.fontSmall,
-                          AppFontScale.standard => l10n.fontDefault,
-                          AppFontScale.large => l10n.fontLarge,
-                          AppFontScale.extraLarge => l10n.fontXL,
-                        }),
-                      ),
-                  ],
-                  selected: {prefs.fontScale},
-                  onSelectionChanged: (s) => prefs.setFontScale(s.first),
-                ),
-              ),
-            ],
-          ),
+          ],
+          onPicked: prefs.setFontScale,
         ),
         // Language — System follows the OS locale; English / 中文 pin it.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizations.of(context)!.languageLabel,
-                style: context.typo.sansBody.copyWith(color: colors.text),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: 'system',
-                      label: Text(l10n.localeSystem),
-                    ),
-                    // English / 中文 are proper names — intentionally not
-                    // localized so the options stay identifiable in any UI
-                    // language.
-                    const ButtonSegment(value: 'en', label: Text('English')),
-                    const ButtonSegment(value: 'zh', label: Text('中文')),
-                  ],
-                  selected: {prefs.localeOverride ?? 'system'},
-                  onSelectionChanged: (s) => prefs.setLocaleOverride(
-                    s.first == 'system' ? null : s.first,
-                  ),
-                ),
-              ),
-            ],
+        _optionRow<String>(
+          context: context,
+          title: l10n.languageLabel,
+          hint: l10n.languageHint,
+          value: switch (prefs.localeOverride) {
+            null => l10n.localeSystem,
+            'en' => 'English',
+            _ => '中文',
+          },
+          current: prefs.localeOverride ?? 'system',
+          // English / 中文 are proper names — intentionally not localized so
+          // the options stay identifiable in any UI language.
+          options: [
+            SettingOption('system', l10n.localeSystem),
+            const SettingOption('en', 'English'),
+            const SettingOption('zh', '中文'),
+          ],
+          onPicked: (v) => prefs.setLocaleOverride(
+            v == 'system' ? null : v,
           ),
         ),
+      ],
+    );
+  }
+
+  /// Plan/119 — shared row + bottom-sheet pattern for appearance options.
+  ListTile _optionRow<T>({
+    required BuildContext context,
+    required String title,
+    required String hint,
+    required String value,
+    required List<SettingOption<T>> options,
+    required T current,
+    required ValueChanged<T> onPicked,
+  }) {
+    final colors = context.colors;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+      visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+      minVerticalPadding: 4,
+      title: Text(
+        title,
+        style: context.typo.sansBody.copyWith(color: colors.text),
+      ),
+      subtitle: Text(
+        hint,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: context.typo.sansBody.copyWith(
+          color: colors.muted,
+          fontSize: 12,
+        ),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.typo.sansBody.copyWith(
+                color: colors.muted,
+                fontSize: 12,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
+        ],
+      ),
+      onTap: () async {
+        final picked = await showSettingOptionSheet<T>(
+          context: context,
+          title: title,
+          hint: hint,
+          current: current,
+          options: options,
+        );
+        if (picked != null) onPicked(picked);
+      },
+    );
+  }
+}
+
+/// Plan/119 — conversation behavior grouped separately from appearance:
+/// tool-call visibility, message display name, send-undo window.
+class _ConversationSection extends StatelessWidget {
+  const _ConversationSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = context.watch<Preferences>();
+    final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionHeader(l10n.sectionConversation),
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+          minVerticalPadding: 4,
           activeThumbColor: colors.accent,
           title: Text(
             l10n.hideToolCallsLabel,
@@ -531,9 +590,142 @@ class _DisplaySection extends StatelessWidget {
           value: prefs.hideToolCalls,
           onChanged: (v) => prefs.setHideToolCalls(v),
         ),
-        const SizedBox(height: 8),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+          minVerticalPadding: 4,
+          title: Text(
+            l10n.chatDeviceLabel,
+            style: context.typo.sansBody.copyWith(color: colors.text),
+          ),
+          subtitle: Text(
+            l10n.chatDeviceLabelHint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.typo.sansBody.copyWith(
+              color: colors.muted,
+              fontSize: 12,
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  prefs.chatDeviceLabel ?? l10n.chatDeviceLabelDefault,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.typo.sansBody.copyWith(
+                    color: colors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
+            ],
+          ),
+          onTap: () => _editChatDeviceLabel(context, prefs),
+        ),
+        // Plan/117 — send-undo window; 0 hides the undo affordance entirely.
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+          minVerticalPadding: 4,
+          title: Text(
+            l10n.sendUndoLabel,
+            style: context.typo.sansBody.copyWith(color: colors.text),
+          ),
+          subtitle: Text(
+            l10n.sendUndoHint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.typo.sansBody.copyWith(
+              color: colors.muted,
+              fontSize: 12,
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  prefs.sendUndoSeconds == 0
+                      ? l10n.sendUndoNone
+                      : l10n.sendUndoSecondsValue(prefs.sendUndoSeconds),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.typo.sansBody.copyWith(
+                    color: colors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
+            ],
+          ),
+          onTap: () async {
+            final seconds = await showSendUndoSheet(
+              context,
+              current: prefs.sendUndoSeconds,
+            );
+            if (seconds != null) await prefs.setSendUndoSeconds(seconds);
+          },
+        ),
       ],
     );
+  }
+
+  Future<void> _editChatDeviceLabel(
+    BuildContext context,
+    Preferences prefs,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final initialLabel = prefs.chatDeviceLabel ?? '';
+    var draft = initialLabel;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final navigator = Navigator.of(dialogContext);
+        return AlertDialog(
+          scrollable: true,
+          title: Text(l10n.chatDeviceLabel),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.chatDeviceLabelHint),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: initialLabel,
+                autofocus: true,
+                decoration: InputDecoration(labelText: l10n.chatDeviceLabel),
+                onChanged: (value) => draft = value,
+                onFieldSubmitted: (value) => navigator.pop(value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => navigator.pop(''),
+              child: Text(l10n.chatDeviceLabelReset),
+            ),
+            TextButton(
+              onPressed: () => navigator.pop(),
+              child: Text(l10n.cancelLabel),
+            ),
+            FilledButton(
+              onPressed: () => navigator.pop(draft),
+              child: Text(l10n.saveLabel),
+            ),
+          ],
+        );
+      },
+    );
+    if (result != null) await prefs.setChatDeviceLabel(result);
   }
 }
 
@@ -544,7 +736,7 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
       child: Text(
         label.toUpperCase(),
         style: TextStyle(
@@ -565,7 +757,7 @@ class _EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.all(32),
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

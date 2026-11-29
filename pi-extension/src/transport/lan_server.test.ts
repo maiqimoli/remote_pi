@@ -97,6 +97,19 @@ describe("LanServer (plan/15 direct transport)", () => {
     server.stop();
   });
 
+  test("reports an authenticated client disconnect to the local room", async () => {
+    const { server, url } = await startSetup();
+    cleanup.push(() => server.stop());
+    const key = generateEd25519Keypair();
+    const client = track(new RelayClient(url, key));
+    await client.connect();
+    const offline = new Promise<unknown>((resolve) => {
+      server.once("message", (line: string) => resolve(JSON.parse(line)));
+    });
+    client.close();
+    await expect(offline).resolves.toMatchObject({ type: "peer_offline", peer: b64(key.publicKey) });
+  });
+
   test("rejects a bad auth signature with invalid_sig", async () => {
     const { server, url } = await startSetup();
     const got: Array<{ type?: string; code?: string }> = [];

@@ -38,9 +38,15 @@ enum VoiceHint {
 class InputBar extends StatefulWidget {
   final bool disabled; // offline or no peer
   final bool streaming; // show cancel instead of send
-  final void Function(String text) onSend;
+
+  /// Plan/117 — send-undo window in seconds. `0` sends immediately with
+  /// no pending state / undo button; otherwise the draft stays local for
+  /// this long before [_sendDraft] fires.
+  final int sendUndoSeconds;
+  final FutureOr<void> Function(String text) onSend;
   final VoidCallback? onCancel;
   final VoidCallback? onOpenQuickActions;
+  final Future<void> Function()? onRetryLastFailure;
   final VoidCallback? onStartAudio;
 
   /// Pi-side queued follow-ups. Empty means no queued messages.
@@ -69,6 +75,7 @@ class InputBar extends StatefulWidget {
     required this.onSend,
     this.onCancel,
     this.onOpenQuickActions,
+    this.onRetryLastFailure,
     this.onStartAudio,
     this.queuedMessages = const [],
     this.onSetQueued,
@@ -79,6 +86,7 @@ class InputBar extends StatefulWidget {
     this.onOpenAttach,
     this.disabled = false,
     this.streaming = false,
+    this.sendUndoSeconds = 3,
   });
 
   @override
@@ -96,6 +104,10 @@ class _InputBarState extends State<InputBar> {
   // handling would consume Enter before an ancestor ever sees it.
   late final FocusNode _focusNode = FocusNode(onKeyEvent: _onComposerKey);
   bool _empty = true;
+  bool _submitting = false;
+  Timer? _pendingSend;
+  int _textRevision = 0;
+  String _lastText = '';
   bool _cancelArmed = false;
   // True while the hold-to-talk gesture is active. Lets `_beginVoice` tell
   // whether the user is still holding once `startRecording` resolves — if not
@@ -132,7 +144,12 @@ class _InputBarState extends State<InputBar> {
   }
 
   void _onTextChange() {
-    final next = _controller.text.isEmpty;
+    final text = _controller.text;
+    if (text != _lastText) {
+      _lastText = text;
+      _textRevision++;
+    }
+    final next = text.isEmpty;
     if (next == _empty) return;
     setState(() {
       _empty = next;
@@ -141,6 +158,7 @@ class _InputBarState extends State<InputBar> {
 
   @override
   void dispose() {
+    _pendingSend?.cancel();
     _transcriptSub?.cancel();
     _controller.removeListener(_onTextChange);
     _controller.dispose();
@@ -149,12 +167,50 @@ class _InputBarState extends State<InputBar> {
   }
 
   void _submit() {
+    if (_pendingSend != null || _submitting || widget.disabled) return;
     final text = _controller.text.trim();
-    // Plan/30 — an attached image makes an empty-caption send valid.
-    final hasImage = widget.attachment?.hasImage ?? false;
-    if (text.isEmpty && !hasImage) return;
-    _controller.clear();
-    widget.onSend(text);
+    final attachment = widget.attachment;
+    if (text.isEmpty && !(attachment?.hasImage ?? false)) return;
+    final revision = _textRevision;
+    final attachmentRevision = attachment?.attachmentRevision;
+    final undoSeconds = widget.sendUndoSeconds;
+    if (undoSeconds <= 0) {
+      // Plan/117 — no undo window: send immediately, no pending state,
+      // no undo button. Undo below only ever cancels a local Timer.
+      unawaited(_sendDraft(text, revision));
+      return;
+    }
+    setState(() {
+      // Keep the draft intact until it's actually accepted. Undo only has
+      // to cancel the timer; nothing has reached Pi or the local outbox yet.
+      _pendingSend = Timer(Duration(seconds: undoSeconds), () {
+        setState(() => _pendingSend = null);
+        if (widget.disabled ||
+            revision != _textRevision ||
+            !identical(attachment, widget.attachment) ||
+            attachmentRevision != attachment?.attachmentRevision) {
+          return;
+        }
+        unawaited(_sendDraft(text, revision));
+      });
+    });
+  }
+
+  void _undoSend() {
+    _pendingSend?.cancel();
+    setState(() => _pendingSend = null);
+  }
+
+  Future<void> _sendDraft(String text, int revision) async {
+    _submitting = true;
+    try {
+      await widget.onSend(text);
+      if (mounted && revision == _textRevision) _controller.clear();
+    } on DraftSendRejected {
+      // The host reports the scoped local failure. Nothing was cleared.
+    } finally {
+      _submitting = false;
+    }
   }
 
   void _editQueued(QueuedMsg item) {
@@ -176,6 +232,7 @@ class _InputBarState extends State<InputBar> {
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!isEnter) return KeyEventResult.ignored;
+    if (_pendingSend != null) return KeyEventResult.handled;
     // TEMP diag (input multiline Enter): if this line never prints when you
     // press Enter on the emulator, Android is routing it through the IME and
     // NOT as a hardware key event — remove once the behaviour is confirmed.
@@ -222,8 +279,10 @@ class _InputBarState extends State<InputBar> {
   // --- voice gesture ---------------------------------------------------------
 
   void _onVoiceStart() {
-    _holding = true;
-    if (_cancelArmed) setState(() => _cancelArmed = false);
+    setState(() {
+      _holding = true;
+      _cancelArmed = false;
+    });
     unawaited(_beginVoice());
   }
 
@@ -256,10 +315,12 @@ class _InputBarState extends State<InputBar> {
   }
 
   void _onVoiceEnd() {
-    _holding = false;
     final voice = widget.voice;
     final armed = _cancelArmed;
-    if (_cancelArmed) setState(() => _cancelArmed = false);
+    setState(() {
+      _holding = false;
+      _cancelArmed = false;
+    });
     if (voice == null || voice.state is! VoiceRecording) return;
     if (armed) {
       unawaited(voice.cancel());
@@ -287,12 +348,30 @@ class _InputBarState extends State<InputBar> {
     );
   }
 
+  bool get _canRetry =>
+      widget.onRetryLastFailure != null &&
+      !widget.disabled &&
+      !widget.streaming &&
+      _controller.text.isEmpty &&
+      _controller.value.composing.isCollapsed &&
+      !_holding &&
+      widget.queuedMessages.isEmpty &&
+      widget.attachment?.state is! AttachmentAttached &&
+      widget.attachment?.state is! AttachmentPicking &&
+      widget.voice?.state is! VoiceRecording &&
+      widget.voice?.state is! VoiceTranscribing;
+
+  Future<void> _retry() async {
+    if (_canRetry) await widget.onRetryLastFailure!();
+  }
+
   Widget _composer(BuildContext context) {
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     final voiceState = widget.voice?.state;
     final attachState = widget.attachment?.state;
     final canInteract = !widget.disabled;
+    final pendingSend = _pendingSend != null;
     final hasQuickActions = widget.onOpenQuickActions != null;
     final recording = voiceState is VoiceRecording;
     final transcribing = voiceState is VoiceTranscribing;
@@ -308,6 +387,7 @@ class _InputBarState extends State<InputBar> {
     final attachEnabled =
         widget.onOpenAttach != null &&
         canInteract &&
+        !pendingSend &&
         !widget.streaming &&
         !showStrip &&
         !visionBlocked &&
@@ -330,8 +410,9 @@ class _InputBarState extends State<InputBar> {
         !showStrip &&
         widget.onCancel != null;
 
+    final showRetry = _canRetry;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 22),
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 2),
       decoration: BoxDecoration(
         color: colors.bg,
         border: Border(top: BorderSide(color: colors.border)),
@@ -345,16 +426,41 @@ class _InputBarState extends State<InputBar> {
               if (hasImage)
                 _AttachmentPreview(
                   image: attachState.image,
-                  onRemove: widget.attachment!.removeImage,
+                  onRemove: pendingSend ? null : widget.attachment!.removeImage,
                 ),
               for (final item in widget.queuedMessages)
                 _QueuedMessagePreview(
                   text: item.text,
                   editable: item.editable,
-                  onTap: item.editable ? () => _editQueued(item) : null,
+                  onTap: item.editable && !pendingSend
+                      ? () => _editQueued(item)
+                      : null,
                   onClear: item.editable
                       ? () => widget.onClearQueued?.call(item.id)
                       : null,
+                ),
+              if (pendingSend)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          l10n.composerSending,
+                          style: TextStyle(color: colors.text),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('input-bar-undo-send'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.accent,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _undoSend,
+                      child: Text(l10n.composerUndoSend),
+                    ),
+                  ],
                 ),
               Row(
                 children: [
@@ -366,7 +472,7 @@ class _InputBarState extends State<InputBar> {
                     enabled: attachEnabled,
                     onTap: widget.onOpenAttach,
                   ),
-                  const SizedBox(width: 10),
+                  SizedBox(width: showRetry ? 4 : 10),
                   // Text field (doubles as the image caption when one is set).
                   Expanded(
                     child: TextField(
@@ -378,6 +484,7 @@ class _InputBarState extends State<InputBar> {
                       focusNode: _focusNode,
                       controller: _controller,
                       enabled: canInteract,
+                      readOnly: pendingSend,
                       // Grow with the content: starts at one line, expands up
                       // to 6 then scrolls internally. On a touch soft-keyboard
                       // Enter inserts a newline; sending is via the composer
@@ -404,8 +511,8 @@ class _InputBarState extends State<InputBar> {
                           color: colors.muted,
                           fontFamily: kMonoFamily,
                         ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: showRetry ? 8 : 14,
                           vertical: 10,
                         ),
                         filled: true,
@@ -434,11 +541,34 @@ class _InputBarState extends State<InputBar> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  // Keep this slot even when hidden so a mic hold survives
+                  // the rebuild that removes Retry.
+                  if (showRetry)
+                    Tooltip(
+                      message: l10n.qaResendFailed,
+                      excludeFromSemantics: true,
+                      child: SizedBox.square(
+                        dimension: 48,
+                        child: IconButton(
+                          key: const Key('composer-resend'),
+                          icon: Icon(
+                            Icons.replay,
+                            size: 18,
+                            color: colors.muted2,
+                            semanticLabel: l10n.qaResendFailed,
+                          ),
+                          onPressed: _retry,
+                        ),
+                      ),
+                    )
+                  else
+                    // Reuse the gaps beside Send for the larger Stop target,
+                    // preserving the text field's width while steering.
+                    SizedBox(width: showInlineStop ? 4 : 10),
                   _ComposerActionButton(
                     streaming: widget.streaming,
                     hasContent: hasContent,
-                    disabled: widget.disabled,
+                    disabled: widget.disabled || pendingSend,
                     onSendText: _submit,
                     onCancel: widget.onCancel,
                     onStartAudio: widget.onStartAudio,
@@ -450,8 +580,11 @@ class _InputBarState extends State<InputBar> {
                     onVoiceTap: _onVoiceTap,
                   ),
                   if (showInlineStop) ...[
-                    const SizedBox(width: 8),
-                    _InlineStopButton(onTap: widget.onCancel!),
+                    const SizedBox(width: 4),
+                    _StopButton(
+                      buttonKey: const Key('input-bar-inline-stop'),
+                      onPressed: widget.onCancel,
+                    ),
                   ],
                 ],
               ),
@@ -588,27 +721,69 @@ class _QueuedMessagePreview extends StatelessWidget {
   }
 }
 
-/// Compact Stop affordance shown beside Send while steering text is typed.
-class _InlineStopButton extends StatelessWidget {
-  const _InlineStopButton({required this.onTap});
+Widget _composerActionFace(
+  BuildContext context, {
+  required bool enabled,
+  required Widget child,
+}) {
+  final colors = context.colors;
+  return AnimatedContainer(
+    duration: const Duration(milliseconds: 200),
+    width: 38,
+    height: 38,
+    decoration: BoxDecoration(
+      color: enabled ? colors.accent : colors.muted.withValues(alpha: 0.3),
+      borderRadius: BorderRadius.circular(19),
+      boxShadow: enabled
+          ? [
+              BoxShadow(
+                color: colors.accent.withValues(alpha: 0.33),
+                blurRadius: 16,
+              ),
+            ]
+          : null,
+    ),
+    child: child,
+  );
+}
 
-  final VoidCallback onTap;
+class _StopButton extends StatelessWidget {
+  const _StopButton({
+    required this.buttonKey,
+    required this.onPressed,
+    this.primary = false,
+  });
+
+  final Key buttonKey;
+  final VoidCallback? onPressed;
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return GestureDetector(
-      key: const Key('input-bar-inline-stop'),
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: colors.error.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(19),
-          border: Border.all(color: colors.error.withValues(alpha: 0.55)),
+    final label = AppLocalizations.of(context)!.stopResponse;
+    final icon = Icon(LucideIcons.square600, size: 18, semanticLabel: label);
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: IconButton(
+        key: buttonKey,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          foregroundColor: primary ? colors.onAccent : colors.text,
+          disabledForegroundColor: colors.muted,
+          minimumSize: const Size.square(48),
+          padding: EdgeInsets.zero,
+          visualDensity: VisualDensity.standard,
+          alignment: primary ? Alignment.centerRight : Alignment.center,
         ),
-        child: Icon(LucideIcons.square600, color: colors.error, size: 18),
+        icon: primary
+            ? _composerActionFace(
+                context,
+                enabled: onPressed != null,
+                child: Center(child: icon),
+              )
+            : icon,
       ),
     );
   }
@@ -652,7 +827,7 @@ class _AttachmentPreview extends StatelessWidget {
   const _AttachmentPreview({required this.image, required this.onRemove});
 
   final PickedImage image;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -675,27 +850,28 @@ class _AttachmentPreview extends StatelessWidget {
                 gaplessPlayback: true,
               ),
             ),
-            Positioned(
-              top: -4,
-              right: 8,
-              child: GestureDetector(
-                key: const Key('attach-remove'),
-                onTap: onRemove,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.75),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: context.colors.border),
-                  ),
-                  padding: const EdgeInsets.all(3),
-                  child: Icon(
-                    LucideIcons.x,
-                    size: 13,
-                    color: context.colors.text,
+            if (onRemove != null)
+              Positioned(
+                top: -4,
+                right: 8,
+                child: GestureDetector(
+                  key: const Key('attach-remove'),
+                  onTap: onRemove,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.75),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: context.colors.border),
+                    ),
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(
+                      LucideIcons.x,
+                      size: 13,
+                      color: context.colors.text,
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -827,7 +1003,7 @@ class _QuickActionsButtonState extends State<_QuickActionsButton>
   }
 }
 
-enum _ComposerMode { sendAudio, sendText, cancel }
+enum _ComposerMode { sendAudio, sendText }
 
 class _ComposerActionButton extends StatelessWidget {
   const _ComposerActionButton({
@@ -862,16 +1038,13 @@ class _ComposerActionButton extends StatelessWidget {
   final VoidCallback onVoiceLongPressEnd;
   final VoidCallback onVoiceTap;
 
-  _ComposerMode get _mode {
-    if (streaming && !hasContent) return _ComposerMode.cancel;
-    if (hasContent) return _ComposerMode.sendText;
-    return _ComposerMode.sendAudio;
-  }
+  _ComposerMode get _mode =>
+      hasContent || (!voiceEnabled && onStartAudio == null)
+      ? _ComposerMode.sendText
+      : _ComposerMode.sendAudio;
 
   IconData get _icon {
     switch (_mode) {
-      case _ComposerMode.cancel:
-        return LucideIcons.square600;
       case _ComposerMode.sendText:
         return LucideIcons.send600;
       case _ComposerMode.sendAudio:
@@ -881,10 +1054,8 @@ class _ComposerActionButton extends StatelessWidget {
 
   VoidCallback? _resolveTap() {
     switch (_mode) {
-      case _ComposerMode.cancel:
-        return onCancel;
       case _ComposerMode.sendText:
-        return disabled ? null : onSendText;
+        return disabled || !hasContent ? null : onSendText;
       case _ComposerMode.sendAudio:
         return disabled ? null : onStartAudio;
     }
@@ -892,6 +1063,14 @@ class _ComposerActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (streaming && !hasContent) {
+      return _StopButton(
+        buttonKey: const Key('input-bar-action'),
+        onPressed: disabled ? null : onCancel,
+        primary: true,
+      );
+    }
+
     // Decision #9 edge — no on-device recognition anywhere: hide the mic so
     // the empty field shows just the attach placeholder (dictate via keyboard).
     if (_mode == _ComposerMode.sendAudio && voiceUnsupported) {
@@ -919,25 +1098,11 @@ class _ComposerActionButton extends StatelessWidget {
 
   Widget _button(BuildContext context) {
     final colors = context.colors;
-    final visualEnabled = !disabled;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: visualEnabled
-            ? colors.accent
-            : colors.muted.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(19),
-        boxShadow: visualEnabled
-            ? [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.33),
-                  blurRadius: 16,
-                ),
-              ]
-            : null,
-      ),
+    final visualEnabled =
+        !disabled && (hasContent || _mode == _ComposerMode.sendAudio);
+    return _composerActionFace(
+      context,
+      enabled: visualEnabled,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 180),
         transitionBuilder: (child, anim) => FadeTransition(

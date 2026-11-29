@@ -72,29 +72,7 @@ class HomeViewModel extends ViewModel<HomeState> {
     return defaultRelayLabel(url);
   }
 
-  /// History entries for the relay switch sheet.
-  List<RelayEntry> get relayEntries => _prefs.relayHistory;
-
-  Future<void> ensureRelaySeeds() async {
-    const seeds = <String>[
-      'http://192.168.31.11:3000',
-      'http://[2408:8215:5014:de70::11]:3000',
-      'http://relay.clawedu.xin:3000',
-      'https://relay-rp1.jacobmoura.work',
-    ];
-    final current = _prefs.relayUrl;
-    for (final u in <String>[if (current != null) current, ...seeds]) {
-      await _prefs.addRelayHistory(u);
-    }
-  }
-
-  /// Switch relay endpoint and reconnect (mirrors Settings saveRelayUrl).
-  Future<void> switchRelay(String url) async {
-    await _prefs.setRelayUrl(url);
-    await _prefs.addRelayHistory(url);
-    await _conn.disconnect();
-    bootWithRelayFallback(_conn, _prefs, preferredEpk: _prefs.selectedPeerEpk);
-  }
+  RelaySwitcher get relaySwitcher => RelaySwitcher(_conn, _prefs);
 
   /// `true` when `(epk, roomId)`'s agent is currently mid-turn. Drives
   /// the blue "working" dot on the Home tile.

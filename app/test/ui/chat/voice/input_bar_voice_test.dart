@@ -3,12 +3,15 @@
 // unavailable states hide/keep the mic.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:app/data/voice/speech_service.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
+import 'package:app/ui/core/themes/themes.dart' show kMonoFamily;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -21,6 +24,7 @@ class _FakeSpeechService implements SpeechService {
   /// permission prompt holding up `startRecording` while the user lifts their
   /// finger off the mic to tap "Allow".
   Completer<void>? initGate;
+  Completer<String>? stopGate;
 
   @override
   Future<SpeechAvailability> init({String? preferredLocaleId}) async {
@@ -36,7 +40,8 @@ class _FakeSpeechService implements SpeechService {
     required Duration maxDuration,
   }) async {}
   @override
-  Future<String> stop() async => transcript;
+  Future<String> stop() async =>
+      stopGate == null ? transcript : await stopGate!.future;
   @override
   Future<void> cancel() async {}
   @override
@@ -56,7 +61,10 @@ void main() {
 
   tearDown(() => vm.dispose());
 
-  Future<void> pumpBar(WidgetTester tester) {
+  Future<void> pumpBar(
+    WidgetTester tester, {
+    Future<void> Function()? onRetry,
+  }) {
     return tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -64,7 +72,12 @@ void main() {
         home: Scaffold(
           body: Align(
             alignment: Alignment.bottomCenter,
-            child: InputBar(onSend: (_) {}, voice: vm, onVoiceHint: hints.add),
+            child: InputBar(
+              onSend: (_) {},
+              voice: vm,
+              onVoiceHint: hints.add,
+              onRetryLastFailure: onRetry,
+            ),
           ),
         ),
       ),
@@ -106,6 +119,48 @@ void main() {
     expect(find.text('hello from voice'), findsOneWidget);
     // Field now has text → action button is the send affordance.
     expect(find.byIcon(LucideIcons.send600), findsOneWidget);
+  });
+
+  testWidgets('Plan 102: retry hides during hold, recording and transcription', (
+    tester,
+  ) async {
+    // Match normal glyph widths; Ahem overflows the existing voice hint.
+    await tester.runAsync(() async {
+      final root = Platform.environment['FLUTTER_ROOT']!;
+      final font = File(
+        '$root/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+      ).readAsBytesSync();
+      final loader = FontLoader(kMonoFamily);
+      loader.addFont(Future.value(font.buffer.asByteData()));
+      await loader.load();
+    });
+    await tester.binding.setSurfaceSize(const Size(220, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final permission = svc.initGate = Completer<void>();
+    final recognition = svc.stopGate = Completer<String>();
+    await pumpBar(tester, onRetry: () async => fail('unexpected resend'));
+    final retry = find.byKey(const Key('composer-resend'));
+    expect(retry.hitTestable(), findsOneWidget);
+    final gesture = await startHold(tester);
+    expect(retry, findsNothing);
+    expect(find.byKey(const Key('recording-strip')), findsNothing);
+    permission.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('recording-strip')), findsOneWidget);
+    expect(retry, findsNothing);
+    await gesture.up();
+    await tester.pump();
+    expect(find.byKey(const Key('transcribing-strip')), findsOneWidget);
+    expect(retry, findsNothing);
+    recognition.complete('recognized draft');
+    await tester.pumpAndSettle();
+    expect(find.text('recognized draft'), findsOneWidget);
+    expect(retry, findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(retry.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('slide-to-cancel discards — field stays empty, mic returns', (

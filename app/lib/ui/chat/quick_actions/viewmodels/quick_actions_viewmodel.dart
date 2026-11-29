@@ -24,6 +24,7 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
   final _errorController = StreamController<String>.broadcast();
   StreamSubscription<ActiveRoomMeta>? _metaSub;
   bool _disposed = false;
+  ActiveRoomMeta _modelsContext = const ActiveRoomMeta();
 
   QuickActionsViewModel(this._repo) : super(const QuickActionsIdle()) {
     // Plan/28 Wave D — seed from the repo's current snapshot before
@@ -42,6 +43,8 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
   ThinkingLevel? get currentThinking => state.currentThinking;
   WireModel? get currentModel => state.currentModel;
   String? get currentModelName => state.currentModelName;
+  ActiveRoomMeta get modelsContext => _modelsContext;
+  ModelsCatalogue? get cachedModels => _repo.cachedModels;
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -60,26 +63,32 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
     // picker row reflects the tap before the round-trip resolves.
     final previous = state.currentModel;
     final previousName = state.currentModelName;
-    _emitIfAlive(QuickActionsBusy(
-      action: ActionName.modelSet,
-      currentModel: model,
-      currentModelName: model.name,
-      currentThinking: state.currentThinking,
-    ));
-    try {
-      await _repo.setModel(model.provider, model.id);
-      _emitIfAlive(QuickActionsIdle(
+    _emitIfAlive(
+      QuickActionsBusy(
+        action: ActionName.modelSet,
         currentModel: model,
         currentModelName: model.name,
         currentThinking: state.currentThinking,
-      ));
+      ),
+    );
+    try {
+      await _repo.setModel(model.provider, model.id);
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentModel: model,
+          currentModelName: model.name,
+          currentThinking: state.currentThinking,
+        ),
+      );
     } on ActionFailure catch (e) {
       // Revert optimistic highlight on failure.
-      _emitIfAlive(QuickActionsIdle(
-        currentModel: previous,
-        currentModelName: previousName,
-        currentThinking: state.currentThinking,
-      ));
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentModel: previous,
+          currentModelName: previousName,
+          currentThinking: state.currentThinking,
+        ),
+      );
       _errorController.add(e.message);
       rethrow;
     }
@@ -87,25 +96,31 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
 
   Future<void> setThinking(ThinkingLevel level) async {
     final previous = state.currentThinking;
-    _emitIfAlive(QuickActionsBusy(
-      action: ActionName.thinkingSet,
-      currentThinking: level,
-      currentModel: state.currentModel,
-      currentModelName: state.currentModelName,
-    ));
-    try {
-      await _repo.setThinking(level);
-      _emitIfAlive(QuickActionsIdle(
+    _emitIfAlive(
+      QuickActionsBusy(
+        action: ActionName.thinkingSet,
         currentThinking: level,
         currentModel: state.currentModel,
         currentModelName: state.currentModelName,
-      ));
+      ),
+    );
+    try {
+      await _repo.setThinking(level);
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentThinking: level,
+          currentModel: state.currentModel,
+          currentModelName: state.currentModelName,
+        ),
+      );
     } on ActionFailure catch (e) {
-      _emitIfAlive(QuickActionsIdle(
-        currentThinking: previous,
-        currentModel: state.currentModel,
-        currentModelName: state.currentModelName,
-      ));
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentThinking: previous,
+          currentModel: state.currentModel,
+          currentModelName: state.currentModelName,
+        ),
+      );
       _errorController.add(e.message);
       rethrow;
     }
@@ -115,21 +130,27 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
   /// picker. Throws [ActionFailure] on disconnect / timeout — the
   /// picker widget catches and renders an error placeholder.
   Future<ModelsCatalogue> loadModels({bool forceRefresh = false}) async {
+    final target = _modelsContext;
     try {
       final catalogue = await _repo.listModels(forceRefresh: forceRefresh);
       // Adopt the Pi's "current" answer; only overwrite when present so
       // a stale cache entry (current=null) doesn't clobber a value we
       // already learned via setModel.
+      if (_disposed || target != _modelsContext) {
+        throw const ActionFailure('context changed');
+      }
       if (catalogue.current != null) {
-        _emitIfAlive(QuickActionsIdle(
-          currentModel: catalogue.current,
-          currentModelName: catalogue.current?.name ?? state.currentModelName,
-          currentThinking: state.currentThinking,
-        ));
+        _emitIfAlive(
+          QuickActionsIdle(
+            currentModel: catalogue.current,
+            currentModelName: catalogue.current?.name ?? state.currentModelName,
+            currentThinking: state.currentThinking,
+          ),
+        );
       }
       return catalogue;
     } on ActionFailure catch (e) {
-      _errorController.add(e.message);
+      if (!_disposed) _errorController.add(e.message);
       rethrow;
     }
   }
@@ -144,15 +165,21 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
   /// [loadModels] when it needs the structured record.
   void _adoptMeta(ActiveRoomMeta meta) {
     if (_disposed) return;
+    final oldContext = _modelsContext;
+    _modelsContext = meta;
+    final changedTarget =
+        oldContext.peerEpk != meta.peerEpk || oldContext.roomId != meta.roomId;
     final cur = state;
     // Compose the next state preserving the busy-action flag so an
     // in-flight call doesn't lose its spinner mid-update.
-    final nextThinking = meta.thinking ?? cur.currentThinking;
-    final nextModelName = meta.model ?? cur.currentModelName;
+    final nextThinking =
+        meta.thinking ?? (changedTarget ? null : cur.currentThinking);
+    final nextModelName =
+        meta.model ?? (changedTarget ? null : cur.currentModelName);
     // If the meta's model differs from the structured `currentModel`
     // name (external switch), drop the structured model so the picker
     // re-fetches on next open.
-    WireModel? nextModel = cur.currentModel;
+    WireModel? nextModel = changedTarget ? null : cur.currentModel;
     if (meta.model != null &&
         cur.currentModel != null &&
         cur.currentModel!.name != meta.model) {
@@ -174,33 +201,39 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
         currentModelName: nextModelName,
       );
     }
-    if (next == cur) return;
+    if (next == cur) {
+      if (oldContext != meta) notifyListeners();
+      return;
+    }
     emit(next);
   }
 
-  Future<void> _runVoid(
-    ActionName action,
-    Future<void> Function() body,
-  ) async {
-    _emitIfAlive(QuickActionsBusy(
-      action: action,
-      currentThinking: state.currentThinking,
-      currentModel: state.currentModel,
-      currentModelName: state.currentModelName,
-    ));
+  Future<void> _runVoid(ActionName action, Future<void> Function() body) async {
+    _emitIfAlive(
+      QuickActionsBusy(
+        action: action,
+        currentThinking: state.currentThinking,
+        currentModel: state.currentModel,
+        currentModelName: state.currentModelName,
+      ),
+    );
     try {
       await body();
-      _emitIfAlive(QuickActionsIdle(
-        currentThinking: state.currentThinking,
-        currentModel: state.currentModel,
-        currentModelName: state.currentModelName,
-      ));
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentThinking: state.currentThinking,
+          currentModel: state.currentModel,
+          currentModelName: state.currentModelName,
+        ),
+      );
     } on ActionFailure catch (e) {
-      _emitIfAlive(QuickActionsIdle(
-        currentThinking: state.currentThinking,
-        currentModel: state.currentModel,
-        currentModelName: state.currentModelName,
-      ));
+      _emitIfAlive(
+        QuickActionsIdle(
+          currentThinking: state.currentThinking,
+          currentModel: state.currentModel,
+          currentModelName: state.currentModelName,
+        ),
+      );
       _errorController.add(e.message);
       rethrow;
     }
