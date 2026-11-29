@@ -51,27 +51,47 @@ class SettingsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 0),
         children: [
-          const _RelaySection(),
+          _CollapsibleSection(
+            sectionId: 'relay',
+            label: l10n.sectionRelay,
+            child: const _RelaySection(),
+          ),
           Divider(color: colors.border, height: 1),
-          const _DisplaySection(),
+          _CollapsibleSection(
+            sectionId: 'display',
+            label: l10n.sectionDisplay,
+            child: const _DisplaySection(),
+          ),
           Divider(color: colors.border, height: 1),
-          const _ConversationSection(),
+          _CollapsibleSection(
+            sectionId: 'conversation',
+            label: l10n.sectionConversation,
+            child: const _ConversationSection(),
+          ),
           Divider(color: colors.border, height: 1),
-          _SectionHeader(l10n.sectionPairings),
-          switch (state) {
-            SettingsLoading() => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32),
-              child: Center(
-                child: CircularProgressIndicator(color: colors.accent),
-              ),
+          _CollapsibleSection(
+            sectionId: 'pairings',
+            label: l10n.sectionPairings,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                switch (state) {
+                  SettingsLoading() => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child: CircularProgressIndicator(color: colors.accent),
+                    ),
+                  ),
+                  SettingsNoPeer() => const _EmptyState(),
+                  SettingsList(:final peers) => _PeerList(
+                    peers: peers,
+                    onRevoke: vm.revoke,
+                    onSetNickname: vm.setNickname,
+                  ),
+                },
+              ],
             ),
-            SettingsNoPeer() => const _EmptyState(),
-            SettingsList(:final peers) => _PeerList(
-              peers: peers,
-              onRevoke: vm.revoke,
-              onSetNickname: vm.setNickname,
-            ),
-          },
+          ),
           // Plan-17 follow-up — entry point to pair an additional Pi.
           // The flow itself lives at /pair and survives whatever
           // peers/rooms already exist (PairingViewModel handles the
@@ -257,7 +277,7 @@ class _RelaySectionState extends State<_RelaySection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(l10n.sectionRelay),
+
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 2, 18, 6),
           child: Column(
@@ -421,7 +441,7 @@ class _DisplaySection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(l10n.sectionDisplay),
+
         // Theme mode — System follows the OS; Light / Dark pin it.
         _optionRow<ThemeMode>(
           context: context,
@@ -570,7 +590,7 @@ class _ConversationSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(l10n.sectionConversation),
+
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 18),
           visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
@@ -729,23 +749,60 @@ class _ConversationSection extends StatelessWidget {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
+/// Plan/120 — tappable section header; body collapses into prefs.
+class _CollapsibleSection extends StatelessWidget {
+  const _CollapsibleSection({
+    required this.sectionId,
+    required this.label,
+    required this.child,
+  });
+
+  final String sectionId;
   final String label;
-  const _SectionHeader(this.label);
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: context.colors.muted,
-          letterSpacing: 1.4,
+    final prefs = context.watch<Preferences>();
+    final colors = context.colors;
+    final collapsed = prefs.isSectionCollapsed(sectionId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () => prefs.setSectionCollapsed(sectionId, !collapsed),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: colors.muted,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  collapsed ? LucideIcons.chevronDown : LucideIcons.chevronUp,
+                  size: 16,
+                  color: colors.muted,
+                ),
+              ],
+            ),
+          ),
         ),
-      ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: collapsed ? const SizedBox(width: double.infinity) : child,
+        ),
+      ],
     );
   }
 }

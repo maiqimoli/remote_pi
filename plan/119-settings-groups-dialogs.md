@@ -30,6 +30,7 @@
 - [x] 两个 APK 构建并校验（SHA-256 落盘）
 - [x] Honor 真机安装验证 + dump/截图证据
 - [x] 紧凑化追加（用户 09:27）：行高/间距压缩
+- [x] 激进压缩（用户 09:36「继续压（更激进」）：density -4 / minVerticalPadding 4 / 段头 6/0 / ListView 纵向 0 / 去段尾 SizedBox / 弹层头 12 / 弹层尾 4
 
 ## Verificação (2026-11-29 08:55–09:35 +08)
 
@@ -40,5 +41,7 @@
   - `remote-pi-settings-groups-arm64-debug.apk` 紧凑化重建后 SHA-256 `83de287818564913037a6ae5b38449d08fb817b8d6f9c87a628181c8429ccbd9`，versionCode 2019 / 1.2.11。
   - `remote-pi-settings-groups-arm64-release.apk` 按 `--target-platform android-arm64` 重建（53.4MB），SHA-256 `7842a1a6c6a1287b898103b1f3ca4f014d0f40081fd971b66fbb8cf41f4f8056`，versionCode 19 / 1.2.11；两包证书 `212bcffc00029839a07b37091b56212cbb4a144d54e494b5d7a493a58535cbe5`。
   - 坑：首轮 release fat 包 105MB 且 per-abi 产物陈旧（sha 与 118 相同、versionCode 2019）——per-abi 需显式 target-platform/split 才刷新；已按 117/118 量级重建并核过版本码。
-- 真机（PGT-AN20 @192.168.31.237:40313）：两轮 adb install -r 均 Success，装机 2019/1.2.11；紧凑化后行高 252→224px、段头/段距收窄，设置页含配对段一屏放下。
+- 真机（PGT-AN20 @192.168.31.237:40313）：三轮 adb install -r 均 Success；行高 252→224（-2 轮）→**196px（-4 终版）**，设置页含配对段一屏放下；几何断言同步 6/2。
+- 终版 APK：debug `ab86563f36b41632666d734a7f4e1023a256843680ec9cb18ef0232804cff8db`（versionCode 2019，已装机）；release `82d9f894524d95e480784446ff8853079decacb4ec15afcd141fd3d1d7629159` 53396038 B（versionCode 19，-4 终版重建）。
+- 上游结论（同日）：origin/main 是 2026-11-11 重根的 60 提交 cockpit 线，与 clawedu 无共同祖先，方向分叉（上游 cockpit / 本地 remote-pi），不合流；保护点=快照 81fff7f9 + 分支 pre-merge-20261129。详见记忆 remote-pi-upstream-split。
 - 截图：.orchestration/results/p119-honor-before-compact.png（紧凑前）、p119-honor-after-compact.png（紧凑后）、p119-honor-after-restore.png（主题还原后）。

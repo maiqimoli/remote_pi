@@ -84,8 +84,8 @@ void main() {
 
     final relayHeading = tester.getRect(find.text('RELAY'));
     final firstRelayField = tester.getRect(find.byType(TextField).first);
-    expect(relayHeading.top - tester.getRect(find.byType(AppBar)).bottom, 6);
-    expect(firstRelayField.top - relayHeading.bottom, 2);
+    expect(relayHeading.top - tester.getRect(find.byType(AppBar)).bottom, 6.5);
+    expect(firstRelayField.top - relayHeading.bottom, 2.5);
 
     expect(setting, findsOneWidget);
     await openEditor();
@@ -365,5 +365,61 @@ void main() {
     await tester.tap(find.text('English').last);
     await tester.pumpAndSettle();
     expect(prefs.localeOverride, 'en');
+  });
+
+  testWidgets('Plan/120 — section headers collapse and persist', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const store = FlutterSecureStorage();
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = Preferences(store);
+    final pairings = PairingStorage(store);
+    final conn = ConnectionManager(
+      factory: (_, _) async => throw StateError('Should not connect'),
+      storage: pairings,
+    );
+    final vm = SettingsViewModel(pairings, prefs, conn);
+    addTearDown(() {
+      vm.dispose();
+      conn.dispose();
+      pairings.dispose();
+      prefs.dispose();
+    });
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider.value(value: vm),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final relayBody = find.text('Use default Relay');
+    expect(relayBody, findsOneWidget);
+
+    await tester.tap(find.text('RELAY'));
+    await tester.pumpAndSettle();
+    expect(relayBody, findsNothing);
+    expect(find.text('RELAY'), findsOneWidget);
+    expect(prefs.isSectionCollapsed('relay'), isTrue);
+
+    final reloaded = Preferences(store);
+    addTearDown(reloaded.dispose);
+    await reloaded.load();
+    expect(reloaded.isSectionCollapsed('relay'), isTrue);
+
+    await tester.tap(find.text('RELAY'));
+    await tester.pumpAndSettle();
+    expect(relayBody, findsOneWidget);
+    await reloaded.load();
+    expect(reloaded.isSectionCollapsed('relay'), isFalse);
   });
 }

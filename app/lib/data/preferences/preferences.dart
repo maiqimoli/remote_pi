@@ -31,6 +31,7 @@ class Preferences extends ChangeNotifier {
   String? _localeOverride;
   String? _chatDeviceLabel;
   int _sendUndoSeconds = _defaultSendUndoSeconds;
+  Set<String> _collapsedSections = {};
 
   Preferences([FlutterSecureStorage? store])
       : _store = store ?? const FlutterSecureStorage();
@@ -46,6 +47,7 @@ class Preferences extends ChangeNotifier {
   static const _kLocaleOverrideKey = 'prefs.locale_override';
   static const _kChatDeviceLabelKey = 'prefs.chat_device_label';
   static const _kSendUndoSecondsKey = 'prefs.send_undo_seconds';
+  static const _kCollapsedSectionsKey = 'prefs.collapsed_sections';
 
   /// Plan/117 — send-undo window (seconds). `0` = no undo.
   static const int _defaultSendUndoSeconds = 3;
@@ -149,6 +151,10 @@ class Preferences extends ChangeNotifier {
   /// this long.
   int get sendUndoSeconds => _sendUndoSeconds;
 
+  /// Plan/120 — true when the settings section is folded away.
+  bool isSectionCollapsed(String sectionId) =>
+      _collapsedSections.contains(sectionId);
+
   /// Hydrate from secure storage. Safe to call multiple times.
   Future<void> load() async {
     var changed = false;
@@ -225,6 +231,18 @@ class Preferences extends ChangeNotifier {
     final undoSeconds = _sendUndoSecondsFromRaw(undoRaw);
     if (undoSeconds != _sendUndoSeconds) {
       _sendUndoSeconds = undoSeconds;
+      changed = true;
+    }
+
+    final collapsedRaw = await _store.read(key: _kCollapsedSectionsKey);
+    final collapsedNext = (collapsedRaw ?? '')
+        .split(',')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final sameSet = collapsedNext.length == _collapsedSections.length &&
+        collapsedNext.containsAll(_collapsedSections);
+    if (!sameSet) {
+      _collapsedSections = collapsedNext;
       changed = true;
     }
 
@@ -394,6 +412,20 @@ class Preferences extends ChangeNotifier {
       _sendUndoSecondsValues.contains(value)
       ? value
       : _defaultSendUndoSeconds;
+
+  /// Plan/120 — collapsed settings sections persist as a comma-joined id set.
+  Future<void> setSectionCollapsed(String sectionId, bool collapsed) async {
+    final next = <String>{..._collapsedSections};
+    if (collapsed) {
+      next.add(sectionId);
+    } else {
+      next.remove(sectionId);
+    }
+    if (next.length == _collapsedSections.length) return;
+    _collapsedSections = next;
+    await _store.write(key: _kCollapsedSectionsKey, value: next.join(','));
+    notifyListeners();
+  }
 
   static int _sendUndoSecondsFromRaw(String? raw) {
     final parsed = int.tryParse(raw ?? '');
