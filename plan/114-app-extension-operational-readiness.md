@@ -31,7 +31,7 @@
 - [x] 记录当前宿主和已验候选的能力差异，保留已定架构。
 - [x] 用离线产物验证支持的安装组合和旧版本的实际边界；记录 App 产物 SHA-256、Extension 源码版本、Pi 可执行版本及结果。
 - [x] 指定隔离环境走通恢复矩阵，保留每条期望和实际结果；测试与说明不改变正式手机数据、不更改 Relay。
-- [ ] 修复验实的指引缺口，或有证据说明现有界面已足够；不把无实测的性能数或外网指标纳入通过项。
+- [x] 修复验实的指引缺口，或有证据说明现有界面已足够；不把无实测的性能数或外网指标纳入通过项。
 
 ### P1 矩阵第 12 轮（终）：主会话手动单步执行（2026-11-29 16:10-16:25 +08）
 
@@ -42,6 +42,21 @@
 - **场景3 双房间同设备：被产品约束阻断**——配对房间 B 后，B 的聊天页显示「Pairing revoked by Mac — re-pair to continue」（host 侧撤销了第二房间的配对；证据 serve.JHKAb3/s3-2-b-complete.xml）。即当前产品为**单设备单房间配对**模型，「一台手机同时挂两房间快速切换」在现产品下不可行；该场景需两台设备或产品支持多房间配对。B 的任务在 host 侧正常执行（held/release 均成功），仅 App 侧因撤销无法展示。
 - B 撤销未影响 A：A 的任务运行中保持、release 后已完成（跨房间无串扰）。
 - 矩阵终态：prep PASS ×多轮、场景1 7/7、场景2 PASS、场景3=单房间实时周期全过+双房间被产品单配对约束阻断（已证+入 P2）。
+
+### P2 指引复查终验（2026-11-29 15:00-15:10 +08，代码+当日真机证据，零改动）
+
+四态逐项核验（chat_page.dart + l10n + 当日真机 dump），结论：**现有界面已足够，零改动**。
+
+| 态 | 现有指引 | 证据 | 判定 |
+|---|---|---|---|
+| 已配对但 Pi 离线 | AppBar 状态行「离线」pill（muted）+ 中继信息行；与「重连中…」（warning）区分=等待 vs 到电脑启动 Pi | chat_page.dart:158-165 优先级注释 working>reconnecting>offline；当日多次 dump 显示离线态 | 足够 |
+| 消息未发送 | 红徽章 circleAlert + 「未发送」(msgNotSent) | message_bubble.dart:242 + zh/en l10n | 足够 |
+| 交付未确认 | 时钟图标 + 「送达未确认，Pi 可能已收到。」(msgDeliveryUnconfirmed)——**明确原请求可能已执行**，满足验收原文 | message_bubble.dart:242 + zh/en l10n | 足够 |
+| 配对已撤销 | _RevokedBanner 红色 + Re-pair 显式按钮；设计注释=唯一保留的 banner（硬失败），其余态由状态行承载 | chat_page.dart:74-77 设计注释 + 当日 lab 真机实拍「Pairing revoked by Mac — re-pair to continue」+ Re-pair 按钮 | 足够 |
+
+历史仍在同步：「历史已截断」通知（historyTruncatedTitle）当日 dump 实拍（CLiIde 聊天页）；任务断线冻结由 TaskProgressPanel disconnected 态承载（s2.4/s2.5 真值）。
+
+P1 产品发现（P2 遗留输入，非本 DoD 范围）：①显示级泄漏（fresh-install 配对后房间列表短暂显示生产会话名，4 次复现，dump 在 p114-run.{RJHDt2,Lvyw7A,g0nJyT}）；②单设备单房间配对模型（第二房间配对被 host 撤销「Pairing revoked by Mac」）——两项需产品决策，已在本 plan P1 段完整记录。
 
 ### P1 矩阵执行进展与产品发现（2026-11-29 10:45-12:46 +08，worker 子代理 5 轮）
 
