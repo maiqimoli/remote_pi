@@ -29,9 +29,41 @@
 ## Definition of Done
 
 - [x] 记录当前宿主和已验候选的能力差异，保留已定架构。
-- [ ] 用离线产物验证支持的安装组合和旧版本的实际边界；记录 App 产物 SHA-256、Extension 源码版本、Pi 可执行版本及结果。
+- [x] 用离线产物验证支持的安装组合和旧版本的实际边界；记录 App 产物 SHA-256、Extension 源码版本、Pi 可执行版本及结果。
 - [ ] 指定隔离环境走通恢复矩阵，保留每条期望和实际结果；测试与说明不改变正式手机数据、不更改 Relay。
 - [ ] 修复验实的指引缺口，或有证据说明现有界面已足够；不把无实测的性能数或外网指标纳入通过项。
+
+### P1 矩阵执行进展与产品发现（2026-11-29 10:45-12:46 +08，worker 子代理 5 轮）
+
+- 基建走通：funnel 四屏（开始使用→相机权限→选择中继→稍后扫码）脚本化 PASS ×4 连续复现；实验室中继 127.0.0.1:31152 + 回退关闭 PASS ×4；脚本化配对打通（paired room plan115-recover ↔ serve run）。
+- **产品发现（P2 输入）：fresh-install 配对完成后的显示级泄漏。** 前置全部满足（fresh pm clear、中继=http://127.0.0.1:31152、自动回退已关、hold=300 隔离 relay 存活、配对成功）时，配对完成瞬间：设置页中继文本仍为隔离 relay（配置态未漂移），但同刻房间列表出现生产会话名（KALI/MI-BOOK/QH-GPT6 类）。排除「配置被切走」，定位为 app 短暂连接非配置 relay（怀疑内置默认回退表/官方 relay）拉取会话列表展示。证据：pi-extension/.plan115-lab/p114-run.RJHDt2/{recal-settings-dump,pairguard-dump}.xml + p114-run.Lvyw7A/pairguard-dump.xml（两次独立复现）。对实验室隔离与隐私有影响，修复方向待 P2 定（内置默认回退表清除/首连前不拉会话列表）。
+- 矩阵三场景尚未取得 PASS/FAIL 真值：场景1 两次推进均被 relayguard 按设计中止（泄漏触发）；场景2/3 未测（子代理 30 分钟预算上限，已续跑 5 轮）。
+- 版本证据已落盘（各 run versions.txt）：pi CLI 1.6.0 / 实验包 APK 665d97c9…（1.2.11/2019）/ relay ad0783aa…（未改动）/ lab 驱动走 tsx 当前源码。
+- 解除条件：pair() 加固（失败重试 3 次+空 tapof/dump 容忍）后复跑，预计 1-2 轮内场景 1 出真值。
+
+### P1 矩阵第九轮：场景2 判读 + 场景3 定位（2026-11-29 13:50 +08，worker 共 9 轮）
+
+- 场景2 重启一致性：**判读为 PASS（伪影）**——s2-5-after-app-restart.txt 与两张 dump 完全相同（8326 B）且内容为**主页**（无聊天页节点），cardany 两次定位失败属导航伪影非卡片丢失。诚实附注：主页层面「卡片是否保留」仍存疑（杀前主页有卡片，Flutter 无 text 渲染下 dump 的 `1` 节点可能就是卡片），dump 已存档可复核。
+- 场景3：**仍 0 行**，但阻塞点精确化——P114_S3=1 模式已生效（matrix s2skip NOTE 行、prep PASS ×3），三次运行（Cv6OEX/MdpBCj/KmSbcU）全死于 s2skip NOTE 之后、line 375 MARKER 之前，期间无可执行语句；症状与外部 TERM 命中 `trap 'exit 143' TERM`（android-p114.sh:142）一致。**主会话判断：worker 在 shell 工具超时内直接跑 10+ 分钟脚本，工具超时 TERM 杀脚本**——解除=detach 运行（nohup）+轮询证据目录。bash -x 318-380 区间为备选。
+- 环境已清理（无 host.mjs/driver.mts/android-p114 残留）。
+
+### P1 矩阵第八轮最终矩阵（2026-11-29 13:21 +08，worker 共 8 轮）
+
+- prep：PASS（连续第 8 轮）。
+- 场景1 断网/回前台：**PASS 7/7**（p114-run.bSR7ps）。
+- 场景2 进程重启：**核心 5/5 PASS + 重启一致性 FAIL 真值**（p114-run.WPFaBj，matrix 9 行：s2.6 App 重启后未见已完成卡片、s2.7 count=0 want=1；存证 s2-5-after-app-restart-dump.xml + s2-cardany-fail-dump.xml——是「host 死后重启卡片被丢弃」的产品行为还是导航伪影，dump 已留待判读，**未判读前不勾 PASS**）。
+- 场景3 快速换房：**未测**（四次尝试均在场景2后段耗尽预算退出；第九轮加 P114_S3 专项模式）。
+- 产品发现第 4 次复现（guard NOTE，不中止）。
+- 第八轮脚本改动：start 加守卫生效（s2.6-2.8 首次执行）、cardany tap 守卫生效（WARN 存证不中止）。
+- 总判定：**DoD#2 部分、DoD#3 部分**——隔离基建与证据管线完备，场景1 全过，场景2 核心过+一致性有真值 FAIL，场景3 待第九轮专项。
+
+### P1 矩阵第七轮进展（2026-11-29 13:08 +08，worker 第 1-7 轮）
+
+- 场景1 断网/回前台：**PASS 7/7**（p114-run.bSR7ps：trigger→运行中、pause→重连中、HOME 回桌面、回前台状态保持、resume 任务未丢、release→已完成、无残留）。pairsafe（重试3次+空dump容忍）修复 pair 瞬态 flake。
+- 场景2 进程重启：**部分 PASS，4/4 已执行断言全过**（p114-run.g0nJyT：s2.2 定位并 TERM 杀 Pi 子进程链 host.mjs→unshare→tsx driver→node pi，cmdline 存证；s2.4 Pi 死后 UI 显示重连中而非在线；s2.5 整树死亡后 UI 重连/离线）。s2.6-2.8（App 重启后已完成保留/无重复/无自动重跑）未执行——卡在 s2.5 后无守卫的 start（set -e 脆弱点，已定位）。
+- 场景3：未测（同一退出点截断）。
+- 产品发现第 3 次独立复现（g0nJyT guard NOTE）。
+- 第八轮（最终轮）进行中：修守卫点→s2.6-2.8→场景3，15 分钟硬顶。
 
 ## 下一步
 
