@@ -335,9 +335,9 @@ impl PeerRegistry {
     /// (see [`RoomMetaPatch`]). The broadcast carries the **post-patch**
     /// full state of the mutable fields — subscribers replace their cached
     /// `meta` wholesale instead of merging field-by-field. Nullable fields
-    /// that are still `None` after the patch are omitted from `meta` (matching
-    /// the `skip_serializing_if` convention used for `RoomMeta` itself); the
-    /// non-nullable `working` bool is always present in the broadcast.
+    /// that are `None` after the patch are omitted, except explicit clears of
+    /// `quota`, `run_mode`, and `supervised`, which are sent as `null`.
+    /// The non-nullable `working` bool is always present in the broadcast.
     ///
     /// An empty patch (no fields present) still returns `true` if the
     /// `(peer, room)` pair exists, but skips the broadcast — nothing changed.
@@ -347,7 +347,14 @@ impl PeerRegistry {
         room_id: &str,
         patch: RoomMetaPatch,
     ) -> bool {
-        let (current_model, current_thinking, current_working, current_quota) = {
+        let (
+            current_model,
+            current_thinking,
+            current_working,
+            current_quota,
+            current_run_mode,
+            current_supervised,
+        ) = {
             let mut lock = self.senders.lock().unwrap();
             let key = (peer_id.to_string(), room_id.to_string());
             match lock.get_mut(&key) {
@@ -365,6 +372,12 @@ impl PeerRegistry {
                         if let Some(ref q) = patch.quota {
                             meta.quota = q.clone();
                         }
+                        if let Some(ref m) = patch.run_mode {
+                            meta.run_mode = m.clone();
+                        }
+                        if let Some(ref s) = patch.supervised {
+                            meta.supervised = *s;
+                        }
                     }
                     // All conns at this key carry the same post-patch state
                     // now; read the first as the canonical snapshot.
@@ -374,6 +387,8 @@ impl PeerRegistry {
                         head.1.thinking.clone(),
                         head.1.working,
                         head.1.quota.clone(),
+                        head.1.run_mode.clone(),
+                        head.1.supervised,
                     )
                 }
                 _ => return false,
@@ -400,6 +415,24 @@ impl PeerRegistry {
                 "working".to_string(),
                 serde_json::Value::Bool(current_working),
             );
+            match (current_run_mode, &patch.run_mode) {
+                (Some(m), _) => {
+                    meta_obj.insert("run_mode".to_string(), serde_json::Value::String(m));
+                }
+                (None, Some(None)) => {
+                    meta_obj.insert("run_mode".to_string(), serde_json::Value::Null);
+                }
+                (None, _) => {}
+            }
+            match (current_supervised, &patch.supervised) {
+                (Some(s), _) => {
+                    meta_obj.insert("supervised".to_string(), serde_json::Value::Bool(s));
+                }
+                (None, Some(None)) => {
+                    meta_obj.insert("supervised".to_string(), serde_json::Value::Null);
+                }
+                (None, _) => {}
+            }
             match (&current_quota, &patch.quota) {
                 (Some(q), _) => {
                     if let Ok(v) = serde_json::to_value(q) {
@@ -520,6 +553,8 @@ mod tests {
             thinking: None,
             working: false,
             quota: None,
+            run_mode: None,
+            supervised: None,
             started_at: 0,
         }
     }

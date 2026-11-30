@@ -44,6 +44,8 @@ async fn subscribe_rooms_then_peer_opens_room_pushes_announced() {
     assert_eq!(v["type"], "room_announced", "got: {v}");
     assert_eq!(v["peer"], peer_pi);
     assert_eq!(v["room_id"], "aB12CD34eF56");
+    assert!(v.get("run_mode").is_none());
+    assert!(v.get("supervised").is_none());
     assert!(
         v["started_at"].as_i64().is_some(),
         "started_at must be epoch-ms"
@@ -584,7 +586,7 @@ async fn room_meta_update_with_only_model_preserves_thinking() {
 /// in `room_announced` (flat, top-level, matching the existing `model` shape)
 /// and in `rooms_check` snapshots.
 #[tokio::test]
-async fn room_announced_and_rooms_check_include_thinking_from_hello() {
+async fn room_announced_and_late_snapshot_include_metadata_from_hello() {
     let port = start_relay().await;
     let sk_pi = random_key();
     use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
@@ -616,6 +618,8 @@ async fn room_announced_and_rooms_check_include_thinking_from_hello() {
                     "name": "deep-think",
                     "model": "claude-sonnet-4-6",
                     "thinking": "medium",
+                    "run_mode": "headless",
+                    "supervised": false,
                 },
             })
             .to_string(),
@@ -651,15 +655,18 @@ async fn room_announced_and_rooms_check_include_thinking_from_hello() {
     );
     assert_eq!(v["model"], "claude-sonnet-4-6");
     assert_eq!(v["name"], "deep-think");
+    assert_eq!(v["run_mode"], "headless");
+    assert_eq!(v["supervised"], false);
 
-    // rooms_check should also carry the thinking on the per-room object.
-    ws_app
+    // A client that missed the announcement sees the same fields via rooms_check.
+    let (mut ws_late, _) = connect_and_auth(port).await;
+    ws_late
         .send(Message::text(
             json!({"type": "rooms_check", "peers": [&peer_pi]}).to_string(),
         ))
         .await
         .unwrap();
-    let snap = tokio::time::timeout(tokio::time::Duration::from_secs(1), ws_app.next())
+    let snap = tokio::time::timeout(tokio::time::Duration::from_secs(1), ws_late.next())
         .await
         .expect("timed out on rooms snapshot")
         .unwrap()
@@ -673,6 +680,97 @@ async fn room_announced_and_rooms_check_include_thinking_from_hello() {
         "thinking flat on rooms snapshot: {s}"
     );
     assert_eq!(rooms[0]["model"], "claude-sonnet-4-6");
+    assert_eq!(rooms[0]["run_mode"], "headless");
+    assert_eq!(rooms[0]["supervised"], false);
+}
+
+#[tokio::test]
+async fn session_icon_patches_distinguish_omission_null_and_false() {
+    let port = start_relay().await;
+    let (mut ws_pi, peer_pi) = connect_and_auth(port).await;
+    let (mut ws_app, _) = connect_and_auth(port).await;
+    for frame in ["subscribe_rooms", "rooms_check"] {
+        ws_app
+            .send(Message::text(
+                json!({"type": frame, "peers": [&peer_pi]}).to_string(),
+            ))
+            .await
+            .unwrap();
+    }
+    // The snapshot confirms both that the subscription is installed and that
+    // an older peer's hello with neither field still omits them on the wire.
+    let msg = tokio::time::timeout(tokio::time::Duration::from_secs(1), ws_app.next())
+        .await
+        .expect("timed out on legacy rooms snapshot")
+        .unwrap()
+        .unwrap();
+    let snap: serde_json::Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+    assert_eq!(snap["type"], "rooms");
+    assert_eq!(snap["rooms"][0]["room_id"], "main");
+    assert!(snap["rooms"][0].get("run_mode").is_none());
+    assert!(snap["rooms"][0].get("supervised").is_none());
+
+    for (patch, expected) in [
+        (
+            json!({"model": "test-model", "run_mode": "tui", "supervised": true}),
+            json!({"model": "test-model", "working": false, "run_mode": "tui", "supervised": true}),
+        ),
+        (
+            json!({"supervised": false}),
+            json!({"model": "test-model", "working": false, "run_mode": "tui", "supervised": false}),
+        ),
+        (
+            json!({"working": true}),
+            json!({"model": "test-model", "working": true, "run_mode": "tui", "supervised": false}),
+        ),
+        (
+            json!({"run_mode": null}),
+            json!({"model": "test-model", "working": true, "run_mode": null, "supervised": false}),
+        ),
+        (
+            json!({"supervised": null}),
+            json!({"model": "test-model", "working": true, "supervised": null}),
+        ),
+        (
+            json!({"working": false}),
+            json!({"model": "test-model", "working": false}),
+        ),
+    ] {
+        ws_pi
+            .send(Message::text(
+                json!({"type": "room_meta_update", "room_id": "main", "meta": patch}).to_string(),
+            ))
+            .await
+            .unwrap();
+        let msg = tokio::time::timeout(tokio::time::Duration::from_secs(1), ws_app.next())
+            .await
+            .expect("timed out waiting for room_meta_updated")
+            .unwrap()
+            .unwrap();
+        let update: serde_json::Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+        assert_eq!(
+            update,
+            json!({"type": "room_meta_updated", "peer": peer_pi, "room_id": "main", "meta": expected}),
+            "patch: {patch}",
+        );
+    }
+
+    ws_app
+        .send(Message::text(
+            json!({"type": "rooms_check", "peers": [&peer_pi]}).to_string(),
+        ))
+        .await
+        .unwrap();
+    let msg = tokio::time::timeout(tokio::time::Duration::from_secs(1), ws_app.next())
+        .await
+        .expect("timed out on cleared rooms snapshot")
+        .unwrap()
+        .unwrap();
+    let snap: serde_json::Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+    assert_eq!(snap["type"], "rooms");
+    assert_eq!(snap["rooms"][0]["model"], "test-model");
+    assert!(snap["rooms"][0].get("run_mode").is_none());
+    assert!(snap["rooms"][0].get("supervised").is_none());
 }
 
 /// Plan 32 (Part B Wave 1): `room_meta_update` with `meta.working` propagates

@@ -71,6 +71,8 @@ fn test_room_meta() -> RoomMeta {
         instance: None,
         thinking: None,
         quota: None,
+        run_mode: None,
+        supervised: None,
         working: false,
         started_at: 0,
     }

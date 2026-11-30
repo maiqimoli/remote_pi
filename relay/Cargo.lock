@@ -1059,6 +1059,7 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "rand 0.8.6",
+ "regress",
  "reqwest",
  "rusqlite",
  "schemars",

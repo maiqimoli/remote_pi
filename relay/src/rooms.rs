@@ -58,6 +58,14 @@ pub struct RoomMeta {
     /// report it; absent = unknown. Wholesale-replaced on update.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<QuotaInfo>,
+    /// plan/122: how the daemon is hosted — "headless" (pi --mode rpc) or
+    /// "tui" (interactive terminal). Lets the app badge tiles. None = legacy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_mode: Option<String>,
+    /// plan/122: true when pi-supervisord spawned this daemon
+    /// (REMOTE_PI_DAEMON=1). None = legacy/hand-launched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supervised: Option<bool>,
     /// Whether this room currently has an in-flight agent turn (plano 32).
     /// A plain bool with the same merge-patch semantics as `thinking`: a
     /// `room_meta_update` that omits `working` leaves it unchanged — it never
@@ -87,6 +95,10 @@ pub struct RoomMetaPatch {
     /// `Some(None)` = explicit clear (wire `quota: null`);
     /// `Some(Some(q))` = wholesale replace of the whole quota object.
     pub quota: Option<Option<QuotaInfo>>,
+    /// plan/122: outer `None` = key absent (leave current); `Some(m)` = set.
+    pub run_mode: Option<Option<String>>,
+    /// plan/122: outer `None` = key absent (leave current); `Some(b)` = set.
+    pub supervised: Option<Option<bool>>,
 }
 
 impl RoomMetaPatch {
@@ -98,6 +110,8 @@ impl RoomMetaPatch {
             && self.thinking.is_none()
             && self.working.is_none()
             && self.quota.is_none()
+            && self.run_mode.is_none()
+            && self.supervised.is_none()
     }
 }
 

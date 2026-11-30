@@ -170,6 +170,12 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
         let quota = room_meta_val
             .and_then(|m| m.get("quota"))
             .and_then(|v| serde_json::from_value::<QuotaInfo>(v.clone()).ok());
+        let run_mode = room_meta_val
+            .and_then(|m| m.get("run_mode"))
+            .and_then(|v| v.as_str().map(|s| s.to_string()));
+        let supervised = room_meta_val
+            .and_then(|m| m.get("supervised"))
+            .and_then(|v| v.as_bool());
         let started_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -183,6 +189,8 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             thinking,
             working,
             quota,
+            run_mode,
+            supervised,
             started_at,
         }
     };
@@ -355,11 +363,25 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                                 .map(Some),
                                             None => None,
                                         };
+                                    let run_mode_patch: Option<Option<String>> =
+                                        match meta_obj.and_then(|m| m.get("run_mode")) {
+                                            Some(serde_json::Value::Null) => Some(None),
+                                            Some(v) => v.as_str().map(|s| Some(s.to_string())),
+                                            None => None,
+                                        };
+                                    let supervised_patch: Option<Option<bool>> =
+                                        match meta_obj.and_then(|m| m.get("supervised")) {
+                                            Some(serde_json::Value::Null) => Some(None),
+                                            Some(v) => v.as_bool().map(Some),
+                                            None => None,
+                                        };
                                     let patch = RoomMetaPatch {
                                         model: model_patch,
                                         thinking: thinking_patch,
                                         working: working_patch,
                                         quota: quota_patch,
+                                        run_mode: run_mode_patch,
+                                        supervised: supervised_patch,
                                     };
                                     if !registry
                                         .update_room_meta(&peer_id, &target_room, patch)
