@@ -84,16 +84,35 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install ctrl_c handler");
-        info!("ctrl_c received, shutting down");
-    })
+    .with_graceful_shutdown(shutdown_signal())
     .await
     .context("axum::serve failed")?;
 
     Ok(())
+}
+
+/// Resolves to the first of SIGINT / SIGTERM / SIGHUP (a `docker stop` sends
+/// SIGTERM, so the server gets to finish in-flight frames instead of being
+/// killed after the 10s grace period).
+#[cfg(unix)]
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut sigint = signal(SignalKind::interrupt()).expect("failed to install SIGINT handler");
+    let mut sigterm = signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
+    let mut sighup = signal(SignalKind::hangup()).expect("failed to install SIGHUP handler");
+    tokio::select! {
+        _ = sigint.recv() => info!("SIGINT received, shutting down"),
+        _ = sigterm.recv() => info!("SIGTERM received, shutting down"),
+        _ = sighup.recv() => info!("SIGHUP received, shutting down"),
+    }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    tokio::signal::ctrl_c()
+        .await
+        .expect("failed to install ctrl_c handler");
+    info!("ctrl_c received, shutting down");
 }
 
 /// Resolves the bind address and opens the listener.

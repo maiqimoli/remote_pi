@@ -1,3 +1,8 @@
+/// Git commit this crate was built from, baked in by `build.rs` so `/health`
+/// can tell two builds of the same Cargo version apart. `unknown` when built
+/// outside a git checkout (source tarball, CI export without `.git`).
+pub const GIT_COMMIT: &str = env!("RELAY_GIT_COMMIT");
+
 pub mod auth;
 pub mod handlers;
 mod identity;

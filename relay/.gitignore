@@ -7,3 +7,6 @@
 /mesh.db-journal
 /mesh.db-wal
 /mesh.db-shm
+
+# CI/交叉构建产物（arm64 运行时镜像的输入二进制）
+/relay.bin

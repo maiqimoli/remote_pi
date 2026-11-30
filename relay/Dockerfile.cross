@@ -1,0 +1,32 @@
+# Runtime-only image for a PREBUILT relay binary (cross-compiled outside
+# Docker) — the exact recipe behind the deployed relay:0.3.3-plan122 image.
+# No apt here: buildx qemu on the deploy path couldn't run apt-get (exit 100)
+# and the runtime needs nothing beyond bash for the /dev/tcp health check.
+#
+#   cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.34
+#   cp target/aarch64-unknown-linux-gnu*/release/relay relay.bin
+#   docker buildx build --platform linux/arm64 -f relay/Dockerfile.cross \
+#     -t relay:<tag> relay/
+FROM debian:bookworm-slim
+
+COPY relay.bin /usr/local/bin/relay
+RUN chmod +x /usr/local/bin/relay && mkdir -p /data
+
+# Persistent state — mesh_versions SQLite lives here.
+# Mount a host volume at /data to keep it across restarts
+# (e.g. `-v remote-pi-data:/data`).
+VOLUME ["/data"]
+
+ENV REMOTEPI_RELAY_PORT=3000
+ENV REMOTEPI_MESH_DB_PATH=/data/mesh.db
+
+EXPOSE 3000
+
+# No curl in this image (no apt) — health check via bash /dev/tcp,
+# byte-identical to the HEALTHCHECK of the deployed image.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  # exec form with explicit bash: /bin/sh is dash on bookworm-slim and dash
+  # has no /dev/tcp — a shell-form CMD would silently fail forever.
+  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${REMOTEPI_RELAY_PORT} && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ok <&3"]
+
+CMD ["relay"]
