@@ -71,6 +71,7 @@ import type {
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
 import { QuotaPublisher, createQuotaSource } from "./quota.js";
 import { QuotaHistory, buildTrend } from "./quota_history.js";
+import { RELAY_STABLE_MS, reconnectDelayMs } from "./relay_backoff.js";
 import type { QuotaWire } from "@remote-pi/protocol";
 import { PlainPeerChannel, type MessageSource } from "./transport/peer_channel.js";
 import { LanServer } from "./transport/lan_server.js";
@@ -89,6 +90,8 @@ import {
   handleModelSet,
   handleThinkingSet,
   handleListModels,
+  handleDaemonRestart,
+  selfRestartProcess,
   type ActionCtx,
 } from "./actions/handlers.js";
 import { ensureModelRegistry } from "./actions/registry.js";
@@ -102,6 +105,8 @@ import {
 import { acquireCwdLock, type AcquiredLock } from "./session/cwd_lock.js";
 import { addDaemon, listDaemons, removeDaemon } from "./daemon/registry.js";
 import { callSupervisor, supervisorOnline, SupervisorOfflineError } from "./daemon/client.js";
+import { daemonIdForCwd } from "./daemon/id.js";
+import { writeRelayOnline, writeViewers, writeWorking } from "./daemon/relay_state.js";
 import type { ControlRequest, DaemonInfo } from "./daemon/control_protocol.js";
 import { EXIT_DAEMON_FRESH_SESSION } from "./daemon/rpc_child.js";
 import { installService, uninstallService, linkCliBinaries, unlinkCliBinaries, LAUNCHD_LABEL, SYSTEMD_UNIT, WINDOWS_TASK_NAME } from "./daemon/install.js";
@@ -123,12 +128,13 @@ import { spawnSync } from "node:child_process";
 import { homedir, hostname, tmpdir } from "node:os";
 import {
   kDefaultRelayUrl,
-  resolveRelayUrl,
+  resolveRelayFallbacks, resolveRelayUrl,
   saveConfig,
   isValidRelayUrl,
   isWebSocketScheme,
   toWebSocketUrl,
 } from "./config.js";
+import { classifyRelayPath, relayPathLabel, type RelayPath } from "./relay_path.js";
 import { Box, Container, Image, Text } from "@earendil-works/pi-tui";
 
 // ── State machine ─────────────────────────────────────────────────────────────
@@ -149,9 +155,10 @@ let _state: RemoteState = "idle";
 let _relay: RelayClient | null = null;
 
 /** Relay connectivity as seen by an RPC client (Cockpit). Derived from
- *  `_state` + `_relay`: "disconnected" = relay off (idle); "connected" = live
- *  WS; "reconnecting" = was on, WS dropped, retrying. Surfaced via the
- *  `remote-pi:relay-state` custom message (see `_emitRelayState`). */
+ *  `_state` + `_relay` + the pending start retry: "disconnected" = relay off
+ *  (idle, nothing retrying); "connected" = live WS; "reconnecting" = retrying
+ *  in the background — after a dropped WS or after a failed initial connect.
+ *  Surfaced via the `remote-pi:relay-state` custom message (`_emitRelayState`). */
 export type RelayConnectivity = "connected" | "reconnecting" | "disconnected";
 
 /** Last `RelayConnectivity` emitted, for change-dedup. Starts "disconnected"
@@ -165,6 +172,25 @@ let _lastRelayStatus: RelayConnectivity | null = null;
  *  and doesn't begin with "/" (which would route to the command parser). */
 export const CTRL_PREFIX = "\x00remote-pi-ctrl:";
 let _relayUrl: string | null = null;  // URL used by current _relay connection
+/** plan/126: [primary, ...fallbacks]; a failed connect advances `_relayCandidateIdx`. */
+let _relayCandidates: string[] = [];
+let _relayCandidateIdx = 0;
+/** Path of the live relay connection (LAN / WAN v6 / CF tunnel); null when down. */
+let _relayPath: RelayPath | null = null;
+
+/**
+ * Advance to the next relay candidate (primary ↔ fallbacks, round-robin) so
+ * an unreachable primary (e.g. IPv6-only AAAA on a v4-only network) hands
+ * over to the tunnel hostname on the next attempt — and back once the
+ * primary is reachable again. No sticky memory: the ladder keeps its place.
+ */
+function _rotateRelayCandidate(): string {
+  if (_relayCandidates.length > 1) {
+    _relayCandidateIdx = (_relayCandidateIdx + 1) % _relayCandidates.length;
+  }
+  _relayUrl = _relayCandidates[_relayCandidateIdx] ?? _relayUrl ?? null;
+  return _relayUrl ?? resolveRelayUrl().url;
+}
 /**
  * Owners currently connected via the relay. Key = app peer pubkey (Ed25519,
  * base64 standard); value = the dedicated PlainPeerChannel routing messages
@@ -244,7 +270,7 @@ let _myRoomId: string | null = null;   // this Pi's room id (derived from cwd)
 // open instead of starting null. The SDK fires `thinking_level_select`
 // on every change (initial load + user toggle), mirrored to room_meta
 // the same way model is — apps subscribe to one channel for both.
-let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; working?: boolean } | null = null;
+let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; working?: boolean; run_mode?: "tui" | "headless"; supervised?: boolean } | null = null;
 let _currentModel: string | undefined = undefined;  // last-known model name
 let _currentThinking: ThinkingLevel | undefined = undefined;  // last-known thinking level
 
@@ -395,6 +421,7 @@ function _ensureQuotaPublisher(relay: RelayClient): void {
  * so room_meta.working must be bracketed manually around compaction.
  */
 function _publishWorking(working: boolean): void {
+  _writeWorkingStateIfDaemon(working);
   if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working };
   if (_relay && _myRoomId) {
     _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working } });
@@ -1252,10 +1279,18 @@ function _getSyncLimit(): number {
 }
 
 // ── Relay reconnect state ─────────────────────────────────────────────────────
-// Backoffs in ms: 1s, 2s, 5s, 10s, 30s, then stays at 30s.
-const RECONNECT_BACKOFFS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+// Backoff ladder + jitter live in relay_backoff.ts: 1s, 2s, 5s, 10s, 30s, then
+// stays at 60s.
 let _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let _reconnectAttempt = 0;
+// `_reconnectAttempt` only resets once a (re)connect stayed up for
+// RELAY_STABLE_MS — see _armReconnectStableTimer.
+let _reconnectStableTimer: ReturnType<typeof setTimeout> | null = null;
+// A failed *initial* connect (`/remote-pi` start) is retried by re-running
+// _cmdStart on its own ladder — see _scheduleStartRetry.
+let _startRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let _startRetryAttempt = 0;
+let _startRetryAt = 0;  // epoch ms of the pending retry, 0 when none
 // Every initial connect/reconnect candidate captures this generation. Stop,
 // relay-off, and an unexpected close invalidate older async continuations.
 let _relayLifecycleGeneration = 0;
@@ -1279,6 +1314,11 @@ function _isCurrentRootLifecycle(generation: number): boolean {
 /** Test-only: exposes pending reconnect timer state. */
 export function _hasPendingReconnect(): boolean {
   return _reconnectTimer !== null;
+}
+
+/** Test-only: a failed initial connect is being retried in the background. */
+export function _hasPendingStartRetry(): boolean {
+  return _startRetryTimer !== null;
 }
 
 /**
@@ -1518,7 +1558,9 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
     clearTimeout(_reconnectTimer);
     _reconnectTimer = null;
   }
+  _clearReconnectStableTimer();
   _reconnectAttempt = 0;
+  _cancelStartRetry();
 
   _stopAutoListener?.();
   _stopAutoListener = null;
@@ -1562,6 +1604,9 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
   const relay = _relay;
   _relay = null;
   _relayUrl = null;
+  _relayPath = null;
+  _relayCandidates = [];
+  _relayCandidateIdx = 0;
   relay?.close();
 
   // Preserve _sessionStartedAt + _messageBuffer across stop/start cycles.
@@ -1585,11 +1630,40 @@ function _goIdle(byeReason?: import("./protocol/types.js").ByeReason): void {
  * existing auto-listener via `peers.json` lookup, so we don't need to track
  * the prior peer here; we just go back to `started` and wait.
  */
+/** plan/123 L2 (narrow): supervised daemons record relay health for the
+ *  supervisor's list op (relay_online in DaemonInfo). Interactive sessions
+ *  never write the state file — they are not in the daemon registry. */
+function _writeRelayStateIfDaemon(online: boolean): void {
+  if (process.env["REMOTE_PI_DAEMON"] !== "1") return;
+  try { writeRelayOnline(daemonIdForCwd(process.cwd()), process.pid, online); }
+  catch { /* best-effort — state reporting must not break the session */ }
+}
+
+/** plan/123 E4 — mirror the working flag into the supervisor state file so
+ *  Cockpit session rows can show it. No-op outside supervised daemons. */
+function _writeWorkingStateIfDaemon(working: boolean): void {
+  if (process.env["REMOTE_PI_DAEMON"] !== "1") return;
+  try { writeWorking(daemonIdForCwd(process.cwd()), process.pid, working); }
+  catch { /* best-effort — state reporting must not break the session */ }
+}
+
+/** plan/123 E2 — mirror the room's viewer count (relay peers subscribed to
+ *  this room, per the broker's list_peers) into the supervisor state file. */
+function _writeViewerStateIfDaemon(viewers: number): void {
+  if (process.env["REMOTE_PI_DAEMON"] !== "1") return;
+  try { writeViewers(daemonIdForCwd(process.cwd()), process.pid, viewers); }
+  catch { /* best-effort — state reporting must not break the session */ }
+}
+
 function _onRelayClose(closedRelay: RelayClient): void {
   if (_relay !== closedRelay) return; // delayed close from a replaced Relay
+  // Relay WS is gone (or being torn down) — record it even on idle teardown,
+  // so the Cockpit sees the room as unreachable, not just the SSH link.
+  _writeRelayStateIfDaemon(false);
   if (_state === "idle") return;  // already torn down (e.g. /remote-pi stop)
 
   _relayLifecycleGeneration += 1;
+  _clearReconnectStableTimer();  // a dropped WS never counts as stable
   _stopAutoListener?.();
   _stopAutoListener = null;
 
@@ -1608,6 +1682,7 @@ function _onRelayClose(closedRelay: RelayClient): void {
   _resetQueuedItems();
 
   _relay = null;  // _relayUrl preserved for retry
+  _relayPath = null;
 
   // Cross-PC routing relies on _relay; bring it down. Will be re-instated
   // by _attemptReconnect on success.
@@ -1643,8 +1718,7 @@ function _scheduleReconnect(
   if (!_cachedEd25519) return;  // can't reconnect without the cached identity
   if (!_isCurrentReconnect(lifecycleGeneration, url)) return;
 
-  const idx = Math.min(_reconnectAttempt, RECONNECT_BACKOFFS_MS.length - 1);
-  const delay = RECONNECT_BACKOFFS_MS[idx]!;
+  const delay = reconnectDelayMs(_reconnectAttempt);
   _reconnectAttempt += 1;
 
   // The timer belongs to the lifecycle that scheduled it. Re-check that exact
@@ -1688,7 +1762,7 @@ async function _attemptReconnect(
     // candidate is deterministically closed before stale-return or retry.
     try { relay.close(); } catch { /* best-effort rejected candidate cleanup */ }
     if (!_isCurrentReconnect(lifecycleGeneration, url)) return;
-    _scheduleReconnect(lifecycleGeneration, url);
+    _scheduleReconnect(lifecycleGeneration, _rotateRelayCandidate());
     return;
   }
 
@@ -1698,7 +1772,9 @@ async function _attemptReconnect(
   }
 
   _relay = relay;
-  _reconnectAttempt = 0;
+  _writeRelayStateIfDaemon(true);
+  _relayPath = classifyRelayPath(url, relay.remoteAddress);
+  _armReconnectStableTimer(relay);
   _ensureQuotaPublisher(relay);
   // A restarted relay lost in-memory room meta — republish last known
   // quota so a phone joining the new instance still sees it (plan/73).
@@ -1718,8 +1794,99 @@ async function _attemptReconnect(
 
 // ── Relay state event + transparent control channel (Cockpit toggle) ─────────
 
-/** Current relay connectivity, derived from `_state` + `_relay`. */
+/**
+ * Flap guard: a (re)connect only resets the backoff ladder after it stayed up
+ * for RELAY_STABLE_MS. Until then `_reconnectAttempt` keeps its position, so a
+ * relay that accepts the WebSocket and drops it right away walks the ladder
+ * (1s → 2s → … → 60s) instead of restarting at 1s on every drop.
+ */
+function _armReconnectStableTimer(relay: RelayClient): void {
+  _clearReconnectStableTimer();
+  _reconnectStableTimer = setTimeout(() => {
+    _reconnectStableTimer = null;
+    // A newer Relay (or none) owns the lifecycle now — leave its ladder alone.
+    if (_relay === relay) _reconnectAttempt = 0;
+  }, RELAY_STABLE_MS);
+}
+
+function _clearReconnectStableTimer(): void {
+  if (_reconnectStableTimer !== null) {
+    clearTimeout(_reconnectStableTimer);
+    _reconnectStableTimer = null;
+  }
+}
+
+/**
+ * Background retry of a failed initial connect. Re-runs the complete
+ * `_cmdStart` path — not `_attemptReconnect` — because nothing was published
+ * yet: a late success must create the same room identity, SelfRevoke producer
+ * and footer a manual start would. Own ladder, separate from the reconnect
+ * one. Stop, relay-off, session teardown and a manual start all advance the
+ * relay lifecycle generation, so a dequeued stale timer stays quiet.
+ */
+function _scheduleStartRetry(lifecycleGeneration: number, cwd: string): void {
+  if (_startRetryTimer !== null) return;  // already scheduled
+  if (
+    _disposed ||
+    lifecycleGeneration !== _relayLifecycleGeneration ||
+    _state !== "idle" ||
+    _relay !== null
+  ) {
+    return;
+  }
+  const delay = reconnectDelayMs(_startRetryAttempt);
+  _startRetryAttempt += 1;
+  _startRetryAt = Date.now() + delay;
+  _startRetryTimer = setTimeout(() => {
+    _startRetryTimer = null;
+    _startRetryAt = 0;
+    if (
+      _disposed ||
+      lifecycleGeneration !== _relayLifecycleGeneration ||
+      _state !== "idle" ||
+      _relay !== null
+    ) {
+      _startRetryAttempt = 0;
+      return;
+    }
+    void _cmdStart(_startRetryCtx(cwd), { retry: true }).catch((err: unknown) => {
+      // _cmdStart handles its own connect failures; anything else (keypair,
+      // LAN listener) is a start error like any other — report, keep trying.
+      _safeNotify(`[remote-pi] relay start retry failed: ${String(err)}`, "error");
+      _scheduleStartRetry(lifecycleGeneration, cwd);
+    });
+  }, delay);
+}
+
+function _cancelStartRetry(): boolean {
+  const wasPending = _startRetryTimer !== null;
+  if (_startRetryTimer !== null) {
+    clearTimeout(_startRetryTimer);
+    _startRetryTimer = null;
+  }
+  _startRetryAt = 0;
+  _startRetryAttempt = 0;
+  return wasPending;
+}
+
+/**
+ * Command ctx for background start retries. The room id derives from the cwd
+ * that failed; notifications resolve the live session ctx at call time instead
+ * of holding a command ctx that may have gone stale (issue #55).
+ */
+function _startRetryCtx(cwd: string): Pick<ExtensionContext, "ui" | "cwd"> {
+  return {
+    cwd,
+    ui: {
+      notify: (message: string, level?: "info" | "warning" | "error") =>
+        _safeNotify(message, level ?? "info"),
+    },
+  } as unknown as Pick<ExtensionContext, "ui" | "cwd">;
+}
+
+/** Current relay connectivity, derived from `_state` + `_relay` + start retry. */
 function _relayStatus(): RelayConnectivity {
+  if (_startRetryTimer !== null) return "reconnecting";  // initial connect retrying
   if (_getState() === "idle") return "disconnected";
   return _relay ? "connected" : "reconnecting";
 }
@@ -1748,6 +1915,7 @@ function _emitRelayState(force = false): void {
         status,
         connected: status === "connected",
         ...(_relayUrl ? { relayUrl: _relayUrl } : {}),
+        ...(_relayPath ? { path: _relayPath, pathLabel: relayPathLabel(_relayPath) } : {}),
         ...(_myRoomId ? { room: _myRoomId } : {}),
       },
       display: false,
@@ -1807,6 +1975,8 @@ export async function _handleControl(cmd: string): Promise<void> {
     case "relay:off":
       if (_getState() !== "idle") _goIdle("peer_stop");
       else {
+        // Idle but retrying a failed initial connect — that stops too.
+        _cancelStartRetry();
         _rootLifecycleGeneration += 1;
         _relayLifecycleGeneration += 1;
       }
@@ -2016,6 +2186,7 @@ function _feedLanMeshLine(line: string): void {
 async function _ensureLanServer(
   edKp: { publicKey: Uint8Array; secretKey: Uint8Array },
   roomId?: string,
+  opts: { quiet?: boolean } = {},
 ): Promise<void> {
   const resolvedRoomId = roomId ?? _myRoomId;
   if (!resolvedRoomId) return;
@@ -2050,7 +2221,8 @@ async function _ensureLanServer(
     server.off("message", _feedLanMeshLine);
   };
   const addr = server.advertisedAddr();
-  if (addr) {
+  // Background start retries re-create the listener on every attempt — don't spam the notify.
+  if (addr && !opts.quiet) {
     _safeNotify(`[remote-pi] LAN direct listener up at ${addr} (plan/15)`, "info");
   }
 }
@@ -2099,6 +2271,16 @@ function _installAutoListener(relay: MessageSource): () => void {
         for (const state of outer.states) {
           if (state?.online === false && typeof state.peer === "string") detachOffline(state.peer);
         }
+      } else if (
+        outer.type === "room_viewers" &&
+        typeof (outer as { count?: unknown }).count === "number"
+      ) {
+        // plan/123 E2: relay pushes the live subscriber count for our rooms
+        // after any app subscribe/unsubscribe/disconnect. Mirror it into the
+        // supervisor state file so Cockpit session rows can render it.
+        _writeViewerStateIfDaemon(
+          Math.max(0, Math.floor((outer as { count: number }).count)),
+        );
       }
       return;
     }
@@ -2631,12 +2813,10 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
         if (name) _setCurrentModel(name);
       } catch { /* defensive — never block a turn on a model lookup */ }
     }
-    // Plan/32 Part B: publish working=true as room_meta (raw, no debounce —
-    // the debounce lives in the app). Same shape as the model/thinking updates.
-    if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working: true };
-    if (_relay && _myRoomId) {
-      _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working: true } });
-    }
+    // Plan/32 Part B + plan/123 E4: room_meta AND supervisor state file.
+    // (turn_start previously only sent room_meta, so relay-state never saw
+    // working:true on a normal turn — only compaction did.)
+    _publishWorking(true);
   });
   pi.on("turn_end", (event) => {
     // The 1.6.1 boundary supplies the persisted assistant entry ID. Record an
@@ -2650,11 +2830,8 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
         pi.appendEntry(HISTORY_REPLY, { entryId, replyTo, failureTurnId: failureTurnId ?? undefined });
       }
     }
-    // Plan/32 Part B: publish working=false as room_meta (raw, no debounce).
-    if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working: false };
-    if (_relay && _myRoomId) {
-      _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working: false } });
-    }
+    // Plan/32 Part B + plan/123 E4: see turn_start.
+    _publishWorking(false);
     _maybeDrainQueuedItem();
   });
 
@@ -2839,6 +3016,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       _goIdle();
     } else {
       _meshNode?.detachBridge();
+      _cancelStartRetry();  // a deferred initial start dies with its session
     }
 
     const meshNode = _meshNode;
@@ -3004,12 +3182,17 @@ function _cmdStatus(ctx: Pick<ExtensionContext, "ui">): void {
 
   // Relay line — paired state is derived from _activePeers.size now.
   let relayLine: string;
-  if (_state === "idle") {
+  if (_startRetryTimer !== null) {
+    const nextInSec = Math.max(0, Math.round((_startRetryAt - Date.now()) / 1_000));
+    const attempts = `${_startRetryAttempt} failed attempt${_startRetryAttempt === 1 ? "" : "s"}`;
+    relayLine = `🟡 Relay: unreachable, retrying in background (${relayUrl}) — ${attempts}, next in ~${nextInSec}s`;
+  } else if (_state === "idle") {
     relayLine = `⚪ Relay: off (${relayUrl}) — run /remote-pi to start`;
   } else if (_activePeers.size > 0) {
     const count = _activePeers.size;
     const shortids = [..._activePeers.keys()].map((peerId) => peerId.slice(0, 8)).join(", ");
-    relayLine = `🟢 Relay: ${count} owner${count === 1 ? "" : "s"} online (${shortids}) (${relayUrl})`;
+    const via = _relayPath ? ` · ${relayPathLabel(_relayPath)}` : "";
+    relayLine = `🟢 Relay: ${count} owner${count === 1 ? "" : "s"} online (${shortids}) (${relayUrl}${via})`;
   } else {
     relayLine = _hasGlobalPairings
       ? `🟢 Relay: on, waiting for an app to connect (${relayUrl})`
@@ -3249,11 +3432,17 @@ async function _cmdSetup(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   );
 }
 
-async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<void> {
+async function _cmdStart(
+  ctx: Pick<ExtensionContext, "ui" | "cwd">,
+  opts: { retry?: boolean } = {},
+): Promise<void> {
   if (_state !== "idle") {
     ctx.ui.notify("[remote-pi] Already started.", "warning");
     return;
   }
+  // A manual start supersedes any background retry of an earlier failure
+  // (and restarts that ladder); a background retry continues its own.
+  if (!opts.retry) _cancelStartRetry();
   const lifecycleGeneration = ++_relayLifecycleGeneration;
   const isCurrentCandidate = (): boolean => (
     !_disposed &&
@@ -3310,7 +3499,15 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   if (!isCurrentCandidate()) return;
   _cachedEd25519 = edKp;
 
-  const { url: relayUrl, source } = resolveRelayUrl();
+  const resolvedRelay = resolveRelayUrl();
+  // A manual start always begins at the primary; background retries continue
+  // from the candidate the previous failure rotated to.
+  if (!opts.retry || _relayCandidates.length === 0) {
+    _relayCandidates = [resolvedRelay.url, ...resolveRelayFallbacks()];
+    _relayCandidateIdx = 0;
+  }
+  const relayUrl = _relayCandidates[_relayCandidateIdx] ?? resolvedRelay.url;
+  const source = resolvedRelay.source;
   const myShort = Buffer.from(edKp.publicKey).toString("base64").slice(0, 8);
 
   const cwd = "cwd" in ctx ? (ctx as ExtensionCommandContext).cwd : process.cwd();
@@ -3372,8 +3569,14 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
     _currentThinking = _pi?.getThinkingLevel() as ThinkingLevel | undefined;
   } catch { /* defensive — never block /remote-pi start on this */ }
 
-  const roomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; instance?: string } =
-    { name: sessionName, cwd, instance: String(process.pid) };
+  // plan/122 follow-up — run-mode visibility for the app tiles: "headless"
+  // (pi --mode rpc, e.g. supervisor-managed) vs "tui" (interactive terminal).
+  // `supervised` keys off REMOTE_PI_DAEMON which only pi-supervisord sets.
+  const isRpcChild = process.argv.some(
+    (a, i) => a === "--mode" && process.argv[i + 1] === "rpc",
+  );
+  const roomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; instance?: string; run_mode?: "tui" | "headless"; supervised?: boolean } =
+    { name: sessionName, cwd, instance: String(process.pid), run_mode: isRpcChild ? "headless" : "tui", supervised: process.env.REMOTE_PI_DAEMON === "1" };
   const modelName = _currentModelName();
   if (modelName) roomMeta.model = modelName;
   if (_currentThinking) roomMeta.thinking = _currentThinking;
@@ -3382,7 +3585,11 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   // entry that surfaces in the app as a phantom legacy session.
   _myRoomMeta = roomMeta;
 
-  ctx.ui.notify(`[remote-pi] Connecting to relay ${relayUrl} (source: ${source}, room: ${roomId})…`, "info");
+  // A background retry stays quiet — a "Connecting…" line per attempt would
+  // just be noise; the first failure already said it is retrying.
+  if (!opts.retry) {
+    ctx.ui.notify(`[remote-pi] Connecting to relay ${relayUrl} (source: ${source}, room: ${roomId})…`, "info");
+  }
 
   // Transport opens WebSocket; convert the canonical http(s):// stored
   // form to ws(s):// at this boundary. The relayUrl variable keeps the
@@ -3390,10 +3597,13 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   // plan/15: start the LAN-direct listener first so the relay hello can
   // advertise the direct endpoint. Best-effort — a bind failure or a
   // `lan:false` config leaves the session relay-only.
-  await _ensureLanServer(edKp, roomId);
+  await _ensureLanServer(edKp, roomId, { quiet: opts.retry === true });
   const lanAddr = _lanServer?.advertisedAddr() ?? undefined;
 
   const relay = new RelayClient(toWebSocketUrl(relayUrl), edKp);
+  // Connecting (or about to fail) — record "offline" up front so a child that
+  // never completes the hello is not reported online forever.
+  _writeRelayStateIfDaemon(false);
   try {
     await relay.connect({ roomId, roomMeta, ...(lanAddr ? { lanAddr } : {}) });
   } catch (err) {
@@ -3412,7 +3622,18 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
       );
       return;
     }
-    ctx.ui.notify(`[remote-pi] relay connect failed: ${String(err)}`, "error");
+    if (opts.retry) {
+      // Background retry: the first failure already announced the retry loop.
+      _scheduleStartRetry(lifecycleGeneration, ctx.cwd);
+      return;
+    }
+    ctx.ui.notify(
+      `[remote-pi] relay connect failed: ${String(err)} — retrying in background`,
+      "error",
+    );
+    _rotateRelayCandidate();
+    _emitRelayState();  // → reconnecting
+    _scheduleStartRetry(lifecycleGeneration, ctx.cwd);
     return;
   }
 
@@ -3426,14 +3647,26 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   }
 
   _relay = relay;
+  _writeRelayStateIfDaemon(true);
   _relayUrl = relayUrl;
+  _relayPath = classifyRelayPath(relayUrl, relay.remoteAddress);
   _peerShort = myShort;
   // plan/73 W2 fix: _myRoomId must exist before the quota publisher's
   // first refresh, otherwise the initial room_meta_update is swallowed
   // and lastSent makes later refreshes skip the retry.
   _myRoomId = roomId;
   _ensureQuotaPublisher(relay);
+  // plan/122: announce run-mode via a room_meta patch — the hello's new
+  // keys can be dropped by older relays' typed RoomMeta parsing; the
+  // patch path flows through as a loose merge.
+  relay.sendControl({
+    type: "room_meta_update",
+    room_id: roomId,
+    meta: { run_mode: roomMeta.run_mode, supervised: roomMeta.supervised },
+  });
   _state = "started";
+  // A background start retry that finally connected starts from a clean ladder.
+  _cancelStartRetry();
   // Set _sessionStartedAt ONLY on first /remote-pi start since process boot.
   // Subsequent start cycles (after stop) preserve the original epoch so the
   // app keeps treating it as the same session (and merges new events from
@@ -3635,6 +3868,14 @@ async function _cmdStop(ctx: Pick<ExtensionContext, "ui">): Promise<void> {
   const relayUp = _state !== "idle";
   if (!meshUp && !relayUp) {
     _relayLifecycleGeneration += 1;
+    // A background start retry keeps the relay ambition alive even though
+    // nothing is published yet — an explicit stop has to cancel it.
+    if (_cancelStartRetry()) {
+      _emitRelayState();
+      ctx.ui.notify("[remote-pi] Stopped — cancelled the pending relay start retry.", "info");
+      _refreshFooter(ctx);
+      return;
+    }
     ctx.ui.notify("[remote-pi] Already stopped — nothing to do.", "info");
     return;
   }
@@ -3858,11 +4099,20 @@ async function _cmdRelay(arg: string, ctx: ExtensionContext): Promise<void> {
       return;
     case "stop":
     case "off":
-      if (_getState() === "idle") {
-        ctx.ui.notify("[remote-pi] Relay already disconnected.", "info");
-      } else {
+      if (_getState() !== "idle") {
         _goIdle("peer_stop");
         ctx.ui.notify("[remote-pi] Relay disconnected (local mesh untouched).", "info");
+      } else {
+        // Idle, but a failed initial connect may still be retrying (timer
+        // pending or attempt in flight) — that stops too.
+        const wasRetrying = _cancelStartRetry();
+        _rootLifecycleGeneration += 1;
+        _relayLifecycleGeneration += 1;
+        ctx.ui.notify(
+          wasRetrying ? "[remote-pi] Relay start retry cancelled." : "[remote-pi] Relay already disconnected.",
+          "info",
+        );
+        _refreshFooter(ctx);
       }
       _emitRelayState(true);
       _refreshFooter(ctx);
@@ -5037,6 +5287,14 @@ export function _routeClientMessageFrom(
       break;
     case "thinking_set":
       handleThinkingSet(_pi, sender, msg);
+      break;
+    case "daemon_restart":
+      void handleDaemonRestart(sender, msg, {
+        busy: () => _currentTurnId !== null || _myRoomMeta?.working === true,
+        daemonId: () => daemonIdForCwd(process.cwd()),
+        supervisorRestart: (id) => callSupervisor({ op: "restart", id }),
+        selfRestart: selfRestartProcess,
+      });
       break;
     case "list_models":
       handleListModels(

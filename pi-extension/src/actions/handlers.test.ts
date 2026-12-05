@@ -17,6 +17,7 @@ import {
   handleModelSet,
   handleThinkingSet,
   handleListModels,
+  handleDaemonRestart,
   wireFromModel,
   type ActionCtx,
   type ActionPi,
@@ -24,6 +25,7 @@ import {
   type SdkModelLike,
 } from "./handlers.js";
 import type { ServerMessage } from "../protocol/types.js";
+import { SupervisorOfflineError } from "../daemon/client.js";
 
 function makeSender() {
   const sent: ServerMessage[] = [];
@@ -378,5 +380,58 @@ describe("wireFromModel", () => {
   test("vision=false when model.input is text-only", () => {
     const textOnly: SdkModelLike = { ...sampleModel, input: ["text"] };
     expect(wireFromModel(textOnly).vision).toBe(false);
+  });
+});
+
+describe("handleDaemonRestart", () => {
+  const baseMsg = { type: "daemon_restart", id: "r9" } as const;
+
+  test("idle daemon → action_ok first, supervisor restart deferred", async () => {
+    const sender = makeSender();
+    const restarts: string[] = [];
+    await handleDaemonRestart(sender, baseMsg, {
+      busy: () => false,
+      daemonId: () => "a1b2c3d4",
+      supervisorRestart: async (id) => { restarts.push(id); },
+      selfRestart: () => { throw new Error("selfRestart must not run"); },
+      deferMs: 1,
+    });
+    expect(sender.sent[0]).toMatchObject({ type: "action_ok", action: "daemon_restart" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(restarts).toEqual(["a1b2c3d4"]);
+  });
+
+  test("busy daemon → action_error, nothing restarted", async () => {
+    const sender = makeSender();
+    let called = 0;
+    await handleDaemonRestart(sender, baseMsg, {
+      busy: () => true,
+      daemonId: () => "a1b2c3d4",
+      supervisorRestart: async () => { called += 1; },
+      selfRestart: () => { called += 100; },
+      deferMs: 1,
+    });
+    expect(sender.sent[0]).toMatchObject({
+      type: "action_error", action: "daemon_restart",
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(called).toBe(0);
+  });
+
+  test("supervisor offline → falls back to selfRestart after the ack", async () => {
+    const sender = makeSender();
+    let selfCalled = 0;
+    await handleDaemonRestart(sender, baseMsg, {
+      busy: () => false,
+      daemonId: () => "a1b2c3d4",
+      supervisorRestart: async () => {
+        throw new SupervisorOfflineError("/tmp/no-such.sock");
+      },
+      selfRestart: () => { selfCalled += 1; },
+      deferMs: 1,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sender.sent[0]).toMatchObject({ type: "action_ok", action: "daemon_restart" });
+    expect(selfCalled).toBe(1);
   });
 });

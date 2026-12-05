@@ -26,6 +26,15 @@ export interface DaemonInfo {
   pid?: number;          // current process pid, when running
   uptime_s?: number;     // since last successful spawn, when running
   restart_count?: number;
+  /** plan/123 L2 (narrow): child's relay WebSocket is currently connected.
+   *  Omitted when unknown (child predates this field, state file missing). */
+  relay_online?: boolean;
+  /** plan/123 E4: child has an in-flight agent turn right now.
+   *  Omitted when unknown (same conditions as relay_online). */
+  working?: boolean;
+  /** plan/123 E2: number of relay peers currently subscribed to the child's
+   *  room (paired apps watching this session). Omitted when unknown. */
+  viewers?: number;
 }
 
 /** Requests sent CLI → supervisor. */

@@ -14,7 +14,12 @@ const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
  */
 export const kDefaultRelayUrl = "https://relay-rp1.jacobmoura.work";
 
-export type RemotePiConfig = { relay?: string };
+/**
+ * `relay` is the primary entry. `relayFallbacks` are tried in order when the
+ * primary stays unreachable (plan/126 — e.g. a v4-only network cannot reach
+ * an IPv6-only AAAA record, so the Cloudflare-tunnel hostname takes over).
+ */
+export type RemotePiConfig = { relay?: string; relayFallbacks?: string[] };
 
 export function loadConfig(): RemotePiConfig {
   try {
@@ -35,6 +40,19 @@ export function saveConfig(patch: Partial<RemotePiConfig>): void {
 }
 
 export type RelayResolution = { url: string; source: "env" | "config" | "default" };
+
+/**
+ * Additional relay entries to try when the primary keeps failing. Only the
+ * config file carries them (env/default never do); invalid entries are
+ * dropped so a typo cannot wedge the fallback chain.
+ */
+export function resolveRelayFallbacks(): string[] {
+  const list = loadConfig().relayFallbacks;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (entry): entry is string => typeof entry === "string" && isValidRelayUrl(entry),
+  ).map((entry) => toHttpUrl(entry));
+}
 
 /**
  * Resolves the effective relay URL in **canonical http(s):// form**.

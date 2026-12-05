@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { addDaemon, listDaemons, migrateRegistryNames, removeDaemon } from "./registry.js";
 import { daemonIdForCwd } from "./id.js";
+import { clearRelayState, readRelayState } from "./relay_state.js";
 import { defaultAgentName, type LocalConfig } from "../session/local_config.js";
 import { ipcAddress, usesNamedPipe } from "../session/ipc.js";
 import { EXIT_DAEMON_FRESH_SESSION, RpcChild, type RpcChildExitEvent, type RpcChildOptions } from "./rpc_child.js";
@@ -29,6 +30,11 @@ import {
   type NewJobInput,
 } from "./cron_registry.js";
 import { appendCronLog, readCronLog, type CronResult } from "./cron_log.js";
+import { FleetPeer, type FleetPeerOptions } from "./fleet_peer.js";
+
+/** plan/123: fleet peer options as supplied by the operator — the request
+ *  handler is always bound internally to the supervisor's dispatcher. */
+type FleetPeerConfig = Omit<FleetPeerOptions, "handleRequest">;
 
 /**
  * Central process that owns the daemon fleet (plan/26).
@@ -100,6 +106,11 @@ export interface SupervisorOptions {
   extensionPath: string;
   /** Override the `pi` binary path. Defaults to "pi" on PATH. */
   piBin?: string;
+  /** plan/123 D1: relay presence for the supervisor itself (fleet peer).
+   *  Omit → no relay connection (tests, headless CI). When present the peer
+   *  joins `fleet-<hostname>` and serves Owner-authorized ControlRequests
+   *  from the app through the same dispatcher as the CLI UDS. */
+  fleet?: FleetPeerConfig;
 }
 
 /** Pure decision for `fireJob` (plan/39) — picks the action from the daemon's
@@ -130,6 +141,7 @@ export class Supervisor {
   /** Live croner schedules, keyed by cron job id (plan/39). */
   private readonly cronJobs = new Map<string, Cron>();
   private shuttingDown = false;
+  private fleetPeer: FleetPeer | null = null;
 
   constructor(private readonly opts: SupervisorOptions) {}
 
@@ -144,11 +156,29 @@ export class Supervisor {
     // Cron (plan/39): schedule all enabled jobs, then run any missed catchup.
     this._reconcileCron();
     this._runCatchup();
+    // plan/123 D1: relay presence so the app can reach this machine even
+    // with zero daemons running. Failures here never block the supervisor —
+    // the peer retries on its own and logs to stderr.
+    if (this.opts.fleet) {
+      this.fleetPeer = new FleetPeer({
+        ...this.opts.fleet,
+        handleRequest: (req) => this.handleRequest(req),
+      });
+      this.fleetPeer.start().catch(() => { /* logged by the peer */ });
+    }
+  }
+
+  /** plan/123: the single control dispatcher — CLI UDS and fleet peer both
+   *  go through here, so remote and local requests share one behavior. */
+  async handleRequest(req: unknown): Promise<ControlReply<unknown>> {
+    return this._handleRequest(JSON.stringify(req ?? null));
   }
 
   /** Graceful shutdown: stop all children, close UDS. */
   async stop(): Promise<void> {
     this.shuttingDown = true;
+    await this.fleetPeer?.stop();
+    this.fleetPeer = null;
     // Stop all cron schedules (plan/39) so no fire races with teardown.
     for (const c of this.cronJobs.values()) c.stop();
     this.cronJobs.clear();
@@ -272,6 +302,17 @@ export class Supervisor {
         if (slot.child.pid !== undefined) info.pid = slot.child.pid;
         if (slot.child.uptimeMs !== undefined) info.uptime_s = Math.floor(slot.child.uptimeMs / 1000);
         info.restart_count = slot.child.restartCount;
+        // plan/123 L2 (narrow): report the child's relay WS health. Omitted
+        // when unknown (old child, no state file) so old Cockpits see nothing.
+        if (slot.child.state === "running") {
+          const rs = readRelayState(entry.id, slot.child.pid);
+          if (rs !== undefined) {
+            if (rs.relayOnline !== undefined) info.relay_online = rs.relayOnline;
+            // plan/123 E4 — in-flight turn flag; E2 — room viewer count.
+            if (rs.working !== undefined) info.working = rs.working;
+            if (rs.viewers !== undefined) info.viewers = rs.viewers;
+          }
+        }
       }
       return info;
     });
@@ -593,6 +634,9 @@ export class Supervisor {
     if (this.shuttingDown) return;
     const slot = this.children.get(id);
     if (!slot) return;
+    // plan/123 L2 (narrow): the child's relay-state file is pid-guarded, so
+    // cleanup is cosmetic — still do it so ~/.pi/remote/relay-state stays tidy.
+    clearRelayState(id);
 
     if (!evt.isCrash) {
       // Clean shutdown (e.g. via `stop_all`). Don't auto-restart.

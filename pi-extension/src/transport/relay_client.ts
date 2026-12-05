@@ -44,6 +44,13 @@ export interface RoomMeta {
    *  known). Seeded in the hello when available; updates flow as
    *  room_meta_update patches. Older relays/apps ignore it. */
   quota?: QuotaWire | null;
+  /** plan/122: how this daemon is hosted — "headless" (pi --mode rpc,
+   *  e.g. supervisor-managed) or "tui" (interactive terminal). Lets the
+   *  app badge tiles so backend-run daemons are visible as such. */
+  run_mode?: "tui" | "headless";
+  /** plan/122: true when pi-supervisord spawned this daemon
+   *  (REMOTE_PI_DAEMON=1). Undefined = legacy/hand-launched. */
+  supervised?: boolean;
 }
 
 /** Control frame sent to relay (not routed to app peer). */
@@ -112,6 +119,17 @@ export class RelayClient extends EventEmitter {
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
+
+  /**
+   * Remote address of the established socket (IPv6 in bracketed form), or
+   * null before open / after close. Feeds relay-path classification
+   * (plan/126): LAN vs WAN-v6-direct vs tunnel. `ws` exposes it on the
+   * underlying net socket; guarded because the field is not in ws's types.
+   */
+  get remoteAddress(): string | null {
+    const sock = (this.ws as unknown as { _socket?: { remoteAddress?: string } } | null)?._socket;
+    return sock?.remoteAddress ?? null;
+  }
 
   /**
    * Connects and completes Ed25519 auth.  Resolves when relay is ready.

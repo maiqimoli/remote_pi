@@ -1,8 +1,51 @@
-# Daemon mode — troubleshooting
+# Daemon mode — CLI and troubleshooting
 
 Companion to the README's [Daemon mode](../README.md#daemon-mode) section.
-Each scenario starts with the symptom you'd actually observe, followed by
-likely causes and how to fix.
+
+## `remote-pi-daemon` for Cockpit SSH (POSIX)
+
+On Linux and macOS, install a version of `remote-pi` that includes this npm
+bin with `npm install -g remote-pi`. npm exposes `remote-pi-daemon` on the
+npm global bin path; `pi install npm:remote-pi` alone does not put it on
+`PATH`. From a checkout, `pnpm build` in `pi-extension` produces
+`dist/bin/daemon.js`, which can also be run with `node`.
+
+The CLI connects to the **existing** supervisor as the SSH user via
+`$HOME/.pi/remote/supervisor.sock`. `REMOTE_PI_SUPERVISOR_SOCK` overrides that
+path. Installing the npm CLI or linking it does not start a supervisor.
+For Cockpit, make `remote-pi-daemon` available on the non-interactive SSH
+`PATH`, or create this optional stable path using the installed npm bin:
+
+```sh
+bin="$(command -v remote-pi-daemon)" && test -x "$bin" &&
+  mkdir -p "$HOME/.pi/remote/bin" &&
+  ln -s "$bin" "$HOME/.pi/remote/bin/remote-pi-daemon"
+```
+
+This does not overwrite an existing link or file. Even when using the
+stable path, `node` must be on the SSH command's `PATH`.
+
+```text
+remote-pi-daemon list | status
+remote-pi-daemon start <id> | stop <id> | restart <id>
+remote-pi-daemon start_all | stop_all | restart_all
+remote-pi-daemon register <cwd> | unregister <id>
+```
+
+| Result | stdout | stderr | Exit |
+|---|---|---|---|
+| Supervisor replied with `ok: true` | One newline-terminated JSON document | Empty | `0` |
+| Supervisor replied with `ok: false` | One newline-terminated JSON document (including the supervisor error) | Empty | `1` |
+| No usable reply (connection error, malformed reply, or timeout) | Empty | Diagnostic | `1` |
+| Invalid usage | Empty | Usage and diagnostic | `2` |
+
+Parse stdout as a complete JSON document, not one JSON line: it is
+pretty-printed. The CLI sends one request and waits up to 10 seconds for a
+reply, including connection time. It never retries. If a mutation gets no
+usable reply, its outcome is unknown: the supervisor may already have
+applied it or may still be processing it (especially `stop_all` and
+`restart_all`). Use the read-only `list` or `status` to investigate; do not
+automatically retry the mutation.
 
 ---
 

@@ -27,6 +27,9 @@ import type {
   WireModel,
   ActionName,
 } from "../protocol/types.js";
+import { spawn } from "node:child_process";
+import { callSupervisor, SupervisorOfflineError } from "../daemon/client.js";
+import { daemonIdForCwd } from "../daemon/id.js";
 
 /**
  * Structural subset of the SDK's `Model<Api>` interface (defined in
@@ -357,3 +360,95 @@ export function handleListModels(
     }
   })();
 }
+
+// ── daemon_restart ───────────────────────────────────────────────────────
+
+type DaemonRestartMsg = Extract<ClientMessage, { type: "daemon_restart" }>;
+
+/** Dependencies for `daemon_restart`, injected so tests need no supervisor. */
+export interface DaemonRestartDeps {
+  /** True while a turn is running — restarting would drop it mid-flight. */
+  busy: () => boolean;
+  /** 8-hex supervisor id for this daemon's cwd (`daemonIdForCwd`). */
+  daemonId: () => string;
+  /** Ask the supervisor to restart the daemon. */
+  supervisorRestart: (id: string) => Promise<unknown>;
+  /** Fallback for hand-launched daemons (no supervisor): re-exec self. */
+  selfRestart: () => void;
+  /** Delay between the ack and the actual restart so the reply flushes. */
+  deferMs?: number;
+}
+
+/** POSIX single-quote, for building the detached relaunch command. */
+function shq(s: string): string {
+  return "'" + s.replaceAll("'", "'\\''") + "'";
+}
+
+/**
+ * Re-exec this process detached (same cwd/env) then exit — the reload path
+ * for daemons launched by hand instead of `pi-supervisord`. A TUI-hosted
+ * daemon cannot relaunch as a TUI (no terminal in the detached child), and
+ * `pi --mode rpc` is exactly the headless shape the supervisor spawns, so
+ * interactive daemons come back as headless RPC daemons; supervisor
+ * children (already rpc) keep their original argv.
+ *
+ * The child is launched through a detached intermediate shell with nohup so
+ * it owns no pipe from this (dying) process, and its output lands in
+ * /tmp/remote-pi-selfrestart.log for post-mortem.
+ */
+export function selfRestartProcess(): void {
+  const args = [...process.argv.slice(1)];
+  const isRpcChild = args.some(
+    (a, i) => a === "--mode" && args[i + 1] === "rpc",
+  );
+  if (!isRpcChild) args.push("--mode", "rpc");
+  const argv0 = process.argv[0] ?? "pi";
+  const inner =
+    `tail -f /dev/null | exec ${shq(argv0)} ${args.map(shq).join(" ")}`;
+  const script =
+    `cd ${shq(process.cwd())} && nohup bash -c ${shq(inner)} >> /tmp/remote-pi-selfrestart.log 2>&1 &\n` +
+    `echo "[$(date +%T)] selfrestart child=$! argv0=${shq(argv0)} args=${shq(args.join(" "))}" >> /tmp/remote-pi-selfrestart.log\n`;
+  const child = spawn("/bin/bash", ["-c", script], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: "ignore",
+    env: process.env,
+  });
+  child.unref();
+  setTimeout(() => process.exit(0), 250);
+}
+
+/**
+ * `daemon_restart` — reload the daemon so on-disk changes take effect
+ * (extension dist rebuilds, settings.json edits, pi-zcode account
+ * registration). The ack must reach the client BEFORE the process dies,
+ * so this handler only validates + acks and defers the restart by
+ * `deferMs` (default 1200ms). Supervisor restart resets crash backoff and
+ * respawns with the fleet's extension path; without a supervisor we
+ * re-exec ourselves detached and exit.
+ */
+export async function handleDaemonRestart(
+  sender: ActionReplySender,
+  msg: DaemonRestartMsg,
+  deps: DaemonRestartDeps,
+): Promise<void> {
+  try {
+    if (deps.busy()) throw new Error("daemon is working — cancel the turn first");
+    const id = deps.daemonId();
+    ok(sender, msg, "daemon_restart");
+    setTimeout(() => {
+      void deps
+        .supervisorRestart(id)
+        .catch((e: unknown) => {
+          if (e instanceof SupervisorOfflineError) {
+            deps.selfRestart();
+            return;
+          }
+          console.error("[remote-pi] daemon_restart failed:", e);
+        });
+    }, deps.deferMs ?? 1200);
+  } catch (e) {
+    fail(sender, msg, "daemon_restart", e);
+  }
+}
+

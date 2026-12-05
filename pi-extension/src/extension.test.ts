@@ -216,6 +216,7 @@ const {
   _setMessageBufferForTest,
   _setSessionStartedAtForTest,
   _hasPendingReconnect,
+  _hasPendingStartRetry,
   _getMessageBufferForTest,
   _setCurrentModelForTest,
   _setPiForTest,
@@ -4903,6 +4904,21 @@ describe("relay control channel + relay-state event", () => {
     expect(_getState()).toBe("idle");
   });
 
+  test("relay:on with an unreachable relay reports 'reconnecting' until relay:off", async () => {
+    const sendMessage = vi.fn();
+    captureHandler("remote-pi");
+    _setPiForTest(makeSpyPi(sendMessage));
+    _defaultConnectImpl = () => Promise.reject(new Error("ECONNREFUSED"));
+
+    await _handleControl("relay:on");
+    expect(_getState()).toBe("idle");
+    expect(_hasPendingStartRetry()).toBe(true);
+    expect(lastRelayState(sendMessage)!.details).toMatchObject({ status: "reconnecting", connected: false });
+
+    await _handleControl("relay:off");
+    expect(_hasPendingStartRetry()).toBe(false);
+    expect(lastRelayState(sendMessage)!.details).toMatchObject({ status: "disconnected", connected: false });
+  });
   test("rename:<name> renames live (broker re-register + relay swap), process/session survive", async () => {
     const sendMessage = vi.fn();
     captureHandler("remote-pi");
@@ -5096,8 +5112,14 @@ describe("session_start auto-init skips relay in print/-p mode (#44)", () => {
 // ── relay reconnect with backoff ──────────────────────────────────────────────
 
 describe("relay reconnect", () => {
+  let randomSpy: ReturnType<typeof vi.spyOn> | undefined;
+  afterEach(() => { randomSpy?.mockRestore(); });
+
   beforeEach(async () => {
     vi.clearAllMocks();
+    // Backoff jitter samples Math.random — pin the midpoint so every ladder
+    // step lands exactly on its nominal delay for the fake-timer tests below.
+    randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
     _knownPeers.length = 0;
     _addedPeers.length = 0;
     _removedPeers.length = 0;
@@ -5389,7 +5411,7 @@ describe("relay reconnect", () => {
     }
   });
 
-  test("backoff progression 1s, 2s, 5s, 10s, 30s, 30s (capped) when connects keep failing", async () => {
+  test("backoff progression 1s, 2s, 5s, 10s, 60s, 60s (capped) when connects keep failing", async () => {
     vi.useFakeTimers();
     try {
       captureHandler("remote-pi");
@@ -5400,7 +5422,7 @@ describe("relay reconnect", () => {
       _defaultConnectImpl = () => Promise.reject(new Error("ECONNREFUSED"));
 
       relayInstances[0]!.emit("close");
-      const backoffs = [1_000, 2_000, 5_000, 10_000, 30_000, 30_000, 30_000];
+      const backoffs = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000];
       let prevCount = relayInstances.length;
       for (const delay of backoffs) {
         await vi.advanceTimersByTimeAsync(delay);
@@ -5728,7 +5750,7 @@ describe("relay reconnect", () => {
     }
   });
 
-  test("reconnect that succeeds clears attempt counter (next close starts at 1s again)", async () => {
+  test("reconnect that succeeds only resets the ladder once it stayed up 30s (flap guard)", async () => {
     vi.useFakeTimers();
     try {
       captureHandler("remote-pi");
@@ -5739,15 +5761,126 @@ describe("relay reconnect", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(relayInstances).toHaveLength(2);
 
-      // Second close → must reschedule at 1s (not 2s)
+      // Drops again inside the 30s stable window → the ladder keeps climbing
+      // (next step 2s) instead of restarting at 1s.
       relayInstances[1]!.emit("close");
-      expect(_hasPendingReconnect()).toBe(true);
-      // Advance just below 1s — no new attempt yet
       await vi.advanceTimersByTimeAsync(999);
       expect(relayInstances).toHaveLength(2);
-      // Cross the 1s boundary — attempt fires
-      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1_001);
       expect(relayInstances).toHaveLength(3);
+
+      // This one stays up past the stable window → the ladder is reset, so
+      // the next close is back to 1s.
+      await vi.advanceTimersByTimeAsync(30_000);
+      relayInstances[2]!.emit("close");
+      expect(_hasPendingReconnect()).toBe(true);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(relayInstances).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(relayInstances).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("initial connect failure is retried in the background until it succeeds", async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeMockCtx();
+      _defaultConnectImpl = () => Promise.reject(new Error("TLS handshake failed"));
+      await _startRelayForTest(ctx);
+
+      // Nothing published (still idle), but a retry is pending and the
+      // failure was announced exactly once.
+      expect(_getState()).toBe("idle");
+      expect(_hasPendingStartRetry()).toBe(true);
+      const failedNotices = () =>
+        ctx.ui.notify.mock.calls.filter(([msg]) => String(msg).includes("relay connect failed")).length;
+      expect(failedNotices()).toBe(1);
+
+      // Own ladder: 1s, 2s, 5s … — every step dials again, quietly.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(relayInstances).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(relayInstances).toHaveLength(3);
+      expect(failedNotices()).toBe(1);
+      expect(_getState()).toBe("idle");
+
+      // The relay comes back → the retry runs the full start path: published,
+      // ladder cleared.
+      _defaultConnectImpl = async () => undefined;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(relayInstances).toHaveLength(4);
+      expect(_getState()).toBe("started");
+      expect(_hasPendingStartRetry()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("/remote-pi stop cancels a pending background start retry", async () => {
+    vi.useFakeTimers();
+    try {
+      _defaultConnectImpl = () => Promise.reject(new Error("ECONNREFUSED"));
+      await _startRelayForTest(makeMockCtx());
+      expect(_hasPendingStartRetry()).toBe(true);
+
+      const stop = captureHandler("remote-pi stop");
+      await stop("", makeMockCtx());
+      expect(_hasPendingStartRetry()).toBe(false);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(relayInstances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("/remote-pi relay stop cancels a pending background start retry", async () => {
+    vi.useFakeTimers();
+    try {
+      _defaultConnectImpl = () => Promise.reject(new Error("ECONNREFUSED"));
+      await _startRelayForTest(makeMockCtx());
+      expect(_hasPendingStartRetry()).toBe(true);
+
+      const ctx = makeMockCtx();
+      await captureHandler("remote-pi relay")("stop", ctx);
+      expect(_hasPendingStartRetry()).toBe(false);
+      expect(ctx.ui.notify).toHaveBeenCalledWith("[remote-pi] Relay start retry cancelled.", "info");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(relayInstances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("relay:off cancels a pending background start retry", async () => {
+    vi.useFakeTimers();
+    try {
+      _defaultConnectImpl = () => Promise.reject(new Error("ECONNREFUSED"));
+      await _startRelayForTest(makeMockCtx());
+      expect(_hasPendingStartRetry()).toBe(true);
+
+      await _handleControl("relay:off");
+      expect(_hasPendingStartRetry()).toBe(false);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(relayInstances).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("initial RoomAlreadyOpen failure is final — no background retry", async () => {
+    vi.useFakeTimers();
+    try {
+      _defaultConnectImpl = () => Promise.reject(new MockRoomAlreadyOpenError("room-1"));
+      const ctx = makeMockCtx();
+      await _startRelayForTest(ctx);
+
+      expect(_hasPendingStartRetry()).toBe(false);
+      expect(ctx.ui.notify).toHaveBeenCalledWith(
+        "[remote-pi] Already running in this cwd. Stop the other terminal first.",
+        "error",
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -6247,6 +6380,9 @@ describe("model meta", () => {
 
   test("reconnect after model_select carries the updated model in room_meta", async () => {
     vi.useFakeTimers();
+    // Reconnect delay is 1s ± 20% jitter — pin the midpoint so advancing
+    // exactly 1s fires the reconnect deterministically.
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
     try {
       const capturedOpts: Array<{ roomMeta?: { model?: string } }> = [];
       _defaultConnectImpl = async (opts?: unknown) => {
@@ -6277,6 +6413,7 @@ describe("model meta", () => {
       expect(capturedOpts[0]!.roomMeta?.model).toBe("claude-sonnet-4.5");  // initial
       expect(capturedOpts[1]!.roomMeta?.model).toBe("gpt-4o");             // post-switch
     } finally {
+      randomSpy.mockRestore();
       vi.useRealTimers();
     }
   });

@@ -242,7 +242,7 @@ export const ExtensionUiResponseWireSchema = z.union(ExtensionUiResponseVariants
 
 // ── ClientMessage (app / cockpit → pi) ───────────────────────────────────
 
-export const ActionNameSchema = z.enum(["session_new", "session_compact", "model_set", "thinking_set"]);
+export const ActionNameSchema = z.enum(["session_new", "session_compact", "model_set", "thinking_set", "daemon_restart"]);
 
 export const ClientMessageVariants = [
   frame("pair_request", { id: z.string(), token: z.string(), device_name: z.string() }),
@@ -271,6 +271,9 @@ export const ClientMessageVariants = [
   frame("model_set", { id: z.string(), provider: z.string(), model_id: z.string() }),
   frame("thinking_set", { id: z.string(), level: ThinkingLevelSchema }),
   frame("list_models", { id: z.string() }),
+  // Reload the daemon process so on-disk changes (dist rebuild, settings,
+  // pi-zcode registration) take effect without touching the machine.
+  frame("daemon_restart", { id: z.string() }),
   ...ExtensionUiResponseVariants,
 ];
 

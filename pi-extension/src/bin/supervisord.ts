@@ -19,6 +19,8 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { Supervisor, SupervisorAlreadyRunningError } from "../daemon/supervisor.js";
+import { resolveRelayUrl } from "../config.js";
+import { getOrCreateEd25519Keypair } from "../pairing/storage.js";
 
 const HELP_TEXT = `pi-supervisord — Remote Pi daemon supervisor
 
@@ -67,7 +69,19 @@ async function main(): Promise<void> {
   const distRoot = dirname(dirname(here));  // dist/bin → dist
   const extensionPath = join(distRoot, "index.js");
 
-  const supervisor = new Supervisor({ extensionPath });
+  // plan/123 D1: the supervisor keeps its own relay presence (fleet peer)
+  // so the app can start/stop daemons even when none are running. The
+  // long-term identity is the machine's existing paired key — the app's
+  // Owner allowlist (peers.json) authorizes fleet requests. Set
+  // REMOTE_PI_FLEET=0 to opt out (e.g. air-gapped hosts).
+  const fleetEnabled = process.env["REMOTE_PI_FLEET"] !== "0";
+  const fleet = fleetEnabled
+    ? {
+        relayUrl: resolveRelayUrl().url,
+        keypair: await getOrCreateEd25519Keypair(),
+      }
+    : undefined;
+  const supervisor = new Supervisor({ extensionPath, fleet });
   await supervisor.start();
   process.stderr.write(
     `[pi-supervisord] up — UDS: ~/.pi/remote/supervisor.sock, extension: ${extensionPath}\n`,

@@ -498,14 +498,15 @@ mobile prompts at 3am, processing cron jobs, monitoring a folder while
 you're not at the keyboard), promote it to a **daemon** managed by a
 single OS-level supervisor.
 
-See [`docs/daemon.md`](./docs/daemon.md) for troubleshooting.
+See [`docs/daemon.md`](./docs/daemon.md) for the POSIX `remote-pi-daemon`
+CLI (including Cockpit SSH setup) and troubleshooting.
 
 ### One-time setup
 
 ```bash
-# Install the package globally so `remote-pi` and `pi-supervisord`
-# are on your PATH (`pi install npm:remote-pi` alone makes the Pi
-# extension available but does NOT expose the CLI binaries — see
+# Install the package globally so `remote-pi`, `pi-supervisord`, and
+# `remote-pi-daemon` are on your PATH (`pi install npm:remote-pi` alone
+# makes the Pi extension available but does NOT expose the CLI binaries — see
 # https://docs.npmjs.com/cli/v10/configuring-npm/package-json#bin).
 npm install -g remote-pi
 
