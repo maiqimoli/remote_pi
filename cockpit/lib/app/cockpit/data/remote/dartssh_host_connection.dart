@@ -73,6 +73,8 @@ class DartSshHostConnection {
     required HostKeyVerifier verifyHostKey,
     List<String> identityPems = const [],
     String? password,
+    this._lookup = InternetAddress.lookup,
+    this._connectTimeout = const Duration(seconds: 15),
   }) : _verifyHostKey = verifyHostKey, // ignore: prefer_initializing_formals
        _identityPems = identityPems, // ignore: prefer_initializing_formals
        _password = password; // ignore: prefer_initializing_formals
@@ -87,31 +89,37 @@ class DartSshHostConnection {
 
   SSHClient? _client;
 
-  static const _connectTimeout = Duration(seconds: 15);
+  final Future<List<InternetAddress>> Function(
+    String, {
+    InternetAddressType type,
+  })
+  _lookup;
+  final Duration _connectTimeout;
 
   Future<void> get done => _client?.done ?? Future<void>.value();
 
   /// Abre (autentica) a conexão SSH. Idempotente enquanto viva.
   Future<void> connect() async {
     if (_client != null && !_client!.isClosed) return;
-    final identities = [
-      for (final pem in _identityPems) ...SSHKeyPair.fromPem(pem),
-    ];
+    final elapsed = Stopwatch()..start();
+    Duration remaining() {
+      final time = _connectTimeout - elapsed.elapsed;
+      return time.isNegative ? Duration.zero : time;
+    }
 
     String? rejection;
-    final SSHClient client;
+    Socket? socket;
+    SSHClient? client;
+    var authenticated = false;
     try {
-      final socket = await _NoDelaySshSocket.connect(
-        _endpoint.host,
-        _endpoint.port,
-        timeout: _connectTimeout,
-      );
+      final identities = [
+        for (final pem in _identityPems) ...SSHKeyPair.fromPem(pem),
+      ];
+      socket = await _dial(remaining);
       client = SSHClient(
-        socket,
+        _NoDelaySshSocket(socket),
         username: _endpoint.user,
-        // Auth por senha: sem identidades (evita tentar a chave do device e
-        // falhar antes de chegar na senha). Auth por chave: identidades do
-        // Keychain, sem callback de senha.
+        // Auth por senha não tenta as identidades do dispositivo.
         identities: _password != null ? const [] : identities,
         onPasswordRequest: _password != null ? () => _password : null,
         onVerifyHostKey: (type, fingerprint) async {
@@ -120,20 +128,71 @@ class DartSshHostConnection {
           return accepted;
         },
       );
-      // Teto no handshake/auth: o timeout do [SSHSocket.connect] cobre só o
-      // connect TCP. Um host que aceita a conexão e não completa a autenticação
-      // (rede meia-boca, servidor sobrecarregado) deixaria isto pendurado sem
-      // limite, e a UI eternamente em "conectando" — sem falhar nem reagendar.
+      // A resolução, o TCP e o handshake/auth compartilham o mesmo prazo.
       await client.authenticated.timeout(
-        _connectTimeout,
+        remaining(),
         onTimeout: () => throw const DartSshException('ssh_auth_timeout'),
       );
+      _client = client;
+      authenticated = true;
     } on DartSshException {
       rethrow;
     } catch (e) {
       throw DartSshException(rejection ?? 'ssh_connect_failed', '$e');
+    } finally {
+      if (!authenticated) {
+        client?.close();
+        socket?.destroy();
+      }
     }
-    _client = client;
+  }
+
+  Future<Socket> _dial(Duration Function() remaining) async {
+    final host = _endpoint.host;
+    final port = _endpoint.port;
+    try {
+      return await Socket.connect(host, port, timeout: remaining());
+    } on SocketException catch (error) {
+      // Keep the SDK's regular multi-address dial. Its native resolver uses
+      // this message for lookup failure (including no addresses); TCP errors
+      // and TCP timeouts must not trigger another lookup.
+      if (error.message != "Failed host lookup: '$host'" ||
+          host.contains(':') ||
+          InternetAddress.tryParse(host) != null) {
+        rethrow;
+      }
+      final lookupBudget = remaining();
+      if (lookupBudget == Duration.zero) {
+        throw DartSshException('ssh_dns_failed', '$error');
+      }
+      final List<InternetAddress> addresses;
+      try {
+        addresses = await _lookup(
+          host,
+          type: InternetAddressType.IPv6,
+        ).timeout(lookupBudget);
+      } on SocketException catch (ipv6Error) {
+        throw DartSshException('ssh_dns_failed', '$error\n$ipv6Error');
+      } on TimeoutException catch (ipv6Error) {
+        throw DartSshException('ssh_dns_failed', '$error\n$ipv6Error');
+      }
+      if (addresses.isEmpty) {
+        throw DartSshException('ssh_dns_failed', '$error');
+      }
+      // Pass the resolved address, not its string or hostname: no re-lookup.
+      // The host-key verifier above is still bound to the configured endpoint.
+      SocketException? lastError;
+      for (final address in addresses) {
+        final dialBudget = remaining();
+        if (dialBudget == Duration.zero) break;
+        try {
+          return await Socket.connect(address, port, timeout: dialBudget);
+        } on SocketException catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError ?? const DartSshException('ssh_connect_timeout');
+    }
   }
 
   /// Encaminha pro socket UNIX remoto (`direct-streamlocal@openssh.com`) e
@@ -230,19 +289,11 @@ class DartSshHostConnection {
 /// anterior — dezenas de ms numa rede móvel, sentidos direto no eco da
 /// digitação. Terminal interativo é o caso clássico em que Nagle atrapalha.
 class _NoDelaySshSocket implements SSHSocket {
-  _NoDelaySshSocket._(this._socket);
+  _NoDelaySshSocket(this._socket) {
+    _socket.setOption(SocketOption.tcpNoDelay, true);
+  }
 
   final Socket _socket;
-
-  static Future<SSHSocket> connect(
-    String host,
-    int port, {
-    Duration? timeout,
-  }) async {
-    final socket = await Socket.connect(host, port, timeout: timeout);
-    socket.setOption(SocketOption.tcpNoDelay, true);
-    return _NoDelaySshSocket._(socket);
-  }
 
   @override
   Stream<Uint8List> get stream => _socket;

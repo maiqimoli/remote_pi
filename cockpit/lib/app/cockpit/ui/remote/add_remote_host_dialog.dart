@@ -17,6 +17,8 @@ class RemoteHostDraft {
     required this.auth,
     this.password,
     this.identityFile,
+    this.endpoints = const [],
+    this.activeLink = RemoteLink.wan,
   });
 
   final String name;
@@ -32,6 +34,13 @@ class RemoteHostDraft {
   /// Chave privada escolhida (auth por chave, desktop). `null` no mobile e na
   /// auth por senha.
   final String? identityFile;
+
+  /// Endereços cadastrados, agrupados por L (LAN) / N (remoto). Vazio só em
+  /// registro antigo, que continua usando `sshTarget`+`port` para os dois.
+  final List<RemoteAddress> endpoints;
+
+  /// Grupo marcado no formulário — vira o `activeLink` do host.
+  final RemoteLink activeLink;
 }
 
 /// Dialog "Add remote host" (plano 60, Wave C): coleta usuário, host, porta,
@@ -44,6 +53,10 @@ Future<RemoteHostDraft?> showAddRemoteHostDialog(
   int initialPort = 22,
   RemoteHostAuth initialAuth = RemoteHostAuth.key,
   String? initialIdentityFile,
+  List<RemoteAddress> initialEndpoints = const [],
+  // Host novo nasce apontando para a LAN: é onde a pessoa está quando
+  // cadastra, e o rail mostra o N ao lado para quem está fora.
+  RemoteLink initialActiveLink = RemoteLink.lan,
   bool hasStoredPassword = false,
   bool edit = false,
 }) {
@@ -59,10 +72,31 @@ Future<RemoteHostDraft?> showAddRemoteHostDialog(
       initialPort: initialPort,
       initialAuth: initialAuth,
       initialIdentityFile: initialIdentityFile,
+      initialEndpoints: initialEndpoints,
+      initialActiveLink: initialActiveLink,
       hasStoredPassword: hasStoredPassword,
       edit: edit,
     ),
   );
+}
+
+/// Uma linha de endereço do formulário (host + porta).
+class _AddressRow {
+  _AddressRow(String host, int port)
+    : host = TextEditingController(text: host),
+      port = TextEditingController(text: port.toString());
+
+  final TextEditingController host;
+  final TextEditingController port;
+
+  String get hostTrimmed => host.text.trim();
+  int get portValue => int.tryParse(port.text.trim()) ?? 22;
+  bool get isEmpty => hostTrimmed.isEmpty;
+
+  void dispose() {
+    host.dispose();
+    port.dispose();
+  }
 }
 
 class _AddRemoteHostDialog extends StatefulWidget {
@@ -72,6 +106,8 @@ class _AddRemoteHostDialog extends StatefulWidget {
     this.initialPort = 22,
     this.initialAuth = RemoteHostAuth.key,
     this.initialIdentityFile,
+    this.initialEndpoints = const [],
+    this.initialActiveLink = RemoteLink.lan,
     this.hasStoredPassword = false,
     this.edit = false,
   });
@@ -81,6 +117,8 @@ class _AddRemoteHostDialog extends StatefulWidget {
   final int initialPort;
   final RemoteHostAuth initialAuth;
   final String? initialIdentityFile;
+  final List<RemoteAddress> initialEndpoints;
+  final RemoteLink initialActiveLink;
   final bool hasStoredPassword;
   final bool edit;
 
@@ -90,9 +128,10 @@ class _AddRemoteHostDialog extends StatefulWidget {
 
 class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
   late final _user = TextEditingController(text: _splitUser());
-  late final _host = TextEditingController(text: _splitHost());
-  late final _port = TextEditingController(text: widget.initialPort.toString());
   late final _name = TextEditingController(text: widget.initialName ?? '');
+  late final List<_AddressRow> _lan = _seedRows(RemoteLink.lan);
+  late final List<_AddressRow> _wan = _seedRows(RemoteLink.wan);
+  late final RemoteLink _activeLink = widget.initialActiveLink;
   late final _password = TextEditingController();
   late RemoteHostAuth _auth = widget.initialAuth;
   late String? _identityFile = widget.initialIdentityFile;
@@ -119,21 +158,65 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
   @override
   void dispose() {
     _user.dispose();
-    _host.dispose();
-    _port.dispose();
+    for (final row in [..._lan, ..._wan]) {
+      row.dispose();
+    }
     _name.dispose();
     _password.dispose();
     super.dispose();
   }
 
   String get _userTrimmed => _user.text.trim();
-  String get _hostTrimmed => _host.text.trim();
   String get _nameTrimmed => _name.text.trim();
+
+  /// Linhas do formulário de um grupo (LAN tem no máximo uma; remoto, duas).
+  List<_AddressRow> _rowsFor(RemoteLink link) =>
+      link == RemoteLink.lan ? _lan : _wan;
+
+  /// Semeia as linhas a partir dos endereços salvos.
+  ///
+  /// Registro antigo (sem grupos) entra no grupo que estava ativo — o outro
+  /// nasce vazio, para o usuário cadastrar o endereço de fora de casa.
+  List<_AddressRow> _seedRows(RemoteLink link) {
+    final existing = [
+      for (final e in widget.initialEndpoints)
+        if (e.link == link) e,
+    ];
+    if (existing.isNotEmpty) {
+      return [for (final e in existing) _AddressRow(e.host, e.port)];
+    }
+    if (widget.initialEndpoints.isEmpty && link == widget.initialActiveLink) {
+      final host = _splitHost();
+      if (host.isNotEmpty) return [_AddressRow(host, widget.initialPort)];
+    }
+    return [];
+  }
+
+  /// Endereços preenchidos, na ordem em que o connector vai tentar.
+  List<RemoteAddress> get _addresses => [
+    for (final link in RemoteLink.values)
+      for (final row in _rowsFor(link))
+        if (!row.isEmpty)
+          RemoteAddress(link: link, host: row.hostTrimmed, port: row.portValue),
+  ];
+
+  void _addRow(RemoteLink link) => setState(() {
+    // Porta nova herda a do último endereço já digitado: quase sempre é o
+    // mesmo sshd nas duas redes, e evita redigitar 3022 em cada linha.
+    final existing = _addresses;
+    _rowsFor(link).add(
+      _AddressRow('', existing.isEmpty ? widget.initialPort : existing.last.port),
+    );
+  });
+
+  void _removeRow(RemoteLink link, int index) => setState(() {
+    _rowsFor(link).removeAt(index).dispose();
+  });
 
   // Usuário e host obrigatórios; porta cai em 22 se inválida. Com auth por
   // senha, exige senha — exceto ao editar mantendo a já guardada.
   bool get _valid {
-    if (_userTrimmed.isEmpty || _hostTrimmed.isEmpty) return false;
+    if (_userTrimmed.isEmpty || _addresses.isEmpty) return false;
     if (_passwordMissing) return false;
     if (_identityMissing) return false;
     return true;
@@ -176,6 +259,67 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
     ),
   );
 
+  /// Seção de endereços de um grupo (L ou N), com adicionar/remover.
+  Widget _addressSection(BuildContext context, RemoteLink link) {
+    final colors = context.colors;
+    final tr = context.t.cockpit.remoteHost;
+    final rows = _rowsFor(link);
+    // LAN: um endereço. Remoto: até dois (domínio DDNS + IPv6 literal, por
+    // exemplo) — o connector tenta na ordem em que aparecem aqui.
+    final canAdd = link == RemoteLink.wan ? rows.length < 2 : rows.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          link == RemoteLink.lan ? tr.addressesLan : tr.addressesWan,
+          style: context.typo.label.copyWith(color: colors.text2),
+        ),
+        for (var i = 0; i < rows.length; i++) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: rows[i].host,
+                  inputFormatters: [_denySpaces],
+                  placeholder: Text(tr.hostLabel),
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _submit(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 72,
+                child: TextField(
+                  controller: rows[i].port,
+                  placeholder: Text(tr.portLabel),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => _submit(),
+                ),
+              ),
+              const SizedBox(width: 4),
+              OutlineButton(
+                size: ButtonSize.small,
+                onPressed: () => _removeRow(link, i),
+                child: const Text('×'),
+              ),
+            ],
+          ),
+        ],
+        if (canAdd) ...[
+          const SizedBox(height: 4),
+          OutlineButton(
+            size: ButtonSize.small,
+            onPressed: () => _addRow(link),
+            child: Text(tr.addAddress),
+          ),
+        ],
+      ],
+    );
+  }
+
   /// Senha obrigatória e ainda não informada (auth por senha sem senha guardada).
   bool get _passwordMissing =>
       _auth == RemoteHostAuth.password &&
@@ -201,13 +345,26 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
       setState(() => _attempted = true); // revela as mensagens de erro
       return;
     }
-    final target = '$_userTrimmed@$_hostTrimmed';
-    final port = int.tryParse(_port.text.trim()) ?? 22;
+    final addresses = _addresses;
+    // O `sshTarget`/`port` legados apontam para o endereço do grupo ativo —
+    // quem ainda lê esses campos (known_hosts, mensagens) continua coerente.
+    final primary = addresses.firstWhere(
+      (a) => a.link == _activeLink,
+      // Nenhum endereço do grupo ativo? LAN tem preferência: quem está
+      // cadastrando um host novo normalmente está na rede local.
+      orElse: () => addresses.firstWhere(
+        (a) => a.link == RemoteLink.lan,
+        orElse: () => addresses.first,
+      ),
+    );
+    final target = '$_userTrimmed@${primary.host}';
     Navigator.of(context).pop(
       RemoteHostDraft(
         name: _nameTrimmed.isEmpty ? target : _nameTrimmed,
         sshTarget: target,
-        port: port,
+        port: primary.port,
+        endpoints: addresses,
+        activeLink: primary.link,
         auth: _auth,
         // Só faz sentido guardar a chave na auth por chave; trocar pra senha
         // limpa a escolha em vez de deixá-la pendurada no registro.
@@ -242,7 +399,7 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Usuário + host lado a lado; porta estreita à direita.
+              // Usuário + nome lado a lado (o endereço SSH virou lista).
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -262,21 +419,9 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
                   Expanded(
                     flex: 3,
                     child: TextField(
-                      controller: _host,
-                      inputFormatters: [_denySpaces],
-                      placeholder: Text(tr.hostLabel),
+                      controller: _name,
+                      placeholder: Text(tr.hostName),
                       onChanged: (_) => setState(() {}),
-                      onSubmitted: (_) => _submit(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 72,
-                    child: TextField(
-                      controller: _port,
-                      placeholder: Text(tr.portLabel),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       onSubmitted: (_) => _submit(),
                     ),
                   ),
@@ -284,15 +429,12 @@ class _AddRemoteHostDialogState extends State<_AddRemoteHostDialog> {
               ),
               if (_attempted && _userTrimmed.isEmpty)
                 _errorText(context, tr.errUser),
-              if (_attempted && _hostTrimmed.isEmpty)
-                _errorText(context, tr.errHost),
+              const SizedBox(height: 12),
+              _addressSection(context, RemoteLink.lan),
               const SizedBox(height: 10),
-              TextField(
-                controller: _name,
-                placeholder: Text(tr.hostName),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _submit(),
-              ),
+              _addressSection(context, RemoteLink.wan),
+              if (_attempted && _addresses.isEmpty)
+                _errorText(context, tr.errAddress),
               const SizedBox(height: 12),
               // Modo de autenticação.
               Text(

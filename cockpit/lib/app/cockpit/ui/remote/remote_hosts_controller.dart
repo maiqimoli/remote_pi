@@ -71,6 +71,9 @@ class RemoteHostsController extends ChangeNotifier {
     final connector = RemoteHostConnector(
       host,
       localServerBinaryResolver: _resolveLocalServerBinary,
+      // Fallback automático trocou L↔N e conectou: guarda a escolha real para
+      // o rail não continuar mostrando o grupo que falhou.
+      onLinkSwitched: (link) => unawaited(_persistActiveLink(host.id, link)),
       // Senha (auth por senha) lida do Keychain sob demanda; null pra auth por
       // chave. Fica fora do JSON de hosts (decisão A).
       passwordResolver: host.auth == RemoteHostAuth.password
@@ -172,6 +175,8 @@ class RemoteHostsController extends ChangeNotifier {
     RemoteHostAuth auth = RemoteHostAuth.key,
     String? password,
     String? identityFile,
+    List<RemoteAddress> endpoints = const [],
+    RemoteLink activeLink = RemoteLink.wan,
   }) async {
     final id = _nextId();
     final host = RemoteHost(
@@ -181,6 +186,8 @@ class RemoteHostsController extends ChangeNotifier {
       port: port,
       auth: auth,
       identityFile: identityFile,
+      endpoints: endpoints,
+      activeLink: activeLink,
     );
     if (auth == RemoteHostAuth.password) {
       await _passwords.write(id, password);
@@ -196,6 +203,10 @@ class RemoteHostsController extends ChangeNotifier {
 
   /// Pins de workspace remoto (pastas fixadas).
   List<RemoteWorkspacePin> get pins => _store.pins();
+
+  /// Cwds de Pi já abertos no app Remote Pi — a rail usa para o símbolo de link.
+  List<String> get linkedPiCwds => _store.linkedPiCwds();
+  Future<void> markPiLinked(String cwd) => _store.markPiLinked(cwd);
 
   /// Fixa uma pasta [path] do host [hostId] como workspace (idempotente por
   /// (host, pasta)); devolve o pin.
@@ -273,6 +284,8 @@ class RemoteHostsController extends ChangeNotifier {
     RemoteHostAuth? auth,
     String? password,
     String? identityFile,
+    List<RemoteAddress>? endpoints,
+    RemoteLink? activeLink,
   }) async {
     RemoteHost? host;
     for (final h in _store.hosts()) {
@@ -290,6 +303,8 @@ class RemoteHostsController extends ChangeNotifier {
         : host.sshTarget;
     final newPort = port ?? host.port;
     final newAuth = auth ?? host.auth;
+    final newEndpoints = endpoints ?? host.endpoints;
+    final newActiveLink = activeLink ?? host.activeLink;
     // Trocar pra senha limpa a chave: guardá-la seria estado morto que
     // reaparece se o usuário voltar pra auth por chave.
     final newIdentity = newAuth == RemoteHostAuth.password
@@ -299,7 +314,9 @@ class RemoteHostsController extends ChangeNotifier {
     if (newTarget != host.sshTarget ||
         newPort != host.port ||
         newAuth != host.auth ||
-        newIdentity != host.identityFile) {
+        newIdentity != host.identityFile ||
+        newActiveLink != host.activeLink ||
+        !_sameEndpoints(newEndpoints, host.endpoints)) {
       // Endpoint/auth mudou → a conexão atual não vale mais.
       await _connectors.remove(id)?.dispose();
     }
@@ -310,6 +327,8 @@ class RemoteHostsController extends ChangeNotifier {
         port: newPort,
         auth: newAuth,
         identityFile: newIdentity,
+        endpoints: newEndpoints,
+        activeLink: newActiveLink,
       ),
     );
     notifyListeners();
@@ -326,6 +345,59 @@ class RemoteHostsController extends ChangeNotifier {
                 : Future<void>.value())
           : _passwords.remove(id),
     );
+  }
+
+  /// Grupo de endereços escolhido no rail (botão L/N).
+  ///
+  /// Derruba o connector cacheado: ele guarda o [RemoteHost] da criação, e a
+  /// próxima abertura precisa enxergar o `activeLink` novo.
+  Future<void> switchLink(String id, RemoteLink link) async {
+    RemoteHost? host;
+    for (final h in _store.hosts()) {
+      if (h.id == id) {
+        host = h;
+        break;
+      }
+    }
+    if (host == null || host.activeLink == link) return;
+    await _store.save(_withLink(host, link));
+    await _connectors.remove(id)?.dispose();
+    notifyListeners();
+  }
+
+  /// Endpoint que abriu a conexão atual do host (mostra qual endereço do grupo
+  /// conectou). `null` se o host nunca abriu.
+  RemoteAddress? usedEndpointOf(String hostId) =>
+      _connectors[hostId]?.usedEndpoint;
+
+  /// Persiste a troca feita pelo fallback automático do connector.
+  /// Troca o grupo ativo levando o alvo principal junto.
+  ///
+  /// `sshTarget`/`port` são o «endereço principal» que aparece no card e no
+  /// diálogo de sessões Pi. Se eles ficassem presos no grupo antigo, o card
+  /// mostraria o domínio enquanto o rail disca a LAN (ou o contrário). Com
+  /// grupos cadastrados o principal passa a ser o 1º endereço do grupo ativo.
+  static RemoteHost _withLink(RemoteHost host, RemoteLink link) {
+    final group = host.endpointsFor(link);
+    if (group.isEmpty) return host.copyWith(activeLink: link);
+    return host.forAddress(group.first);
+  }
+
+  Future<void> _persistActiveLink(String id, RemoteLink link) async {
+    for (final h in _store.hosts()) {
+      if (h.id != id || h.activeLink == link) continue;
+      await _store.save(_withLink(h, link));
+      notifyListeners();
+      return;
+    }
+  }
+
+  static bool _sameEndpoints(List<RemoteAddress> a, List<RemoteAddress> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   /// Remove o host, seus workspaces (pins) e encerra a conexão.

@@ -13,4 +13,9 @@ abstract class RemoteHostsStore {
   List<RemoteWorkspacePin> pins();
   Future<void> savePin(RemoteWorkspacePin pin);
   Future<void> removePin(String id);
+
+  /// Sessões de Pi já abertas no app Remote Pi (por cwd), para a rail marcar
+  /// com o símbolo de link. Sobrevive ao restart; só a lista interessa.
+  List<String> linkedPiCwds();
+  Future<void> markPiLinked(String cwd);
 }

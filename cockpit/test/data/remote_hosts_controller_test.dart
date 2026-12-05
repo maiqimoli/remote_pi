@@ -51,6 +51,72 @@ void main() {
 
     expect(store.hosts(), isEmpty);
   });
+
+  test('switchLink troca o grupo ativo e persiste', () async {
+    await store.save(
+      const RemoteHost(
+        id: '1',
+        name: 'KaLi',
+        sshTarget: 'moli@192.168.31.40',
+        port: 3022,
+        endpoints: [
+          RemoteAddress(
+            link: RemoteLink.lan,
+            host: '192.168.31.40',
+            port: 3022,
+          ),
+          RemoteAddress(
+            link: RemoteLink.wan,
+            host: 'kali.clawedu.xin',
+            port: 3022,
+          ),
+        ],
+        activeLink: RemoteLink.lan,
+      ),
+    );
+
+    await controller
+        .switchLink('1', RemoteLink.wan)
+        .timeout(const Duration(seconds: 2));
+
+    expect(store.hosts().single.activeLink, RemoteLink.wan);
+    // Nada conectado ainda: sem endpoint usado para mostrar.
+    expect(controller.usedEndpointOf('1'), isNull);
+  });
+
+  test('editHost grava os endereços e o grupo ativo', () async {
+    await store.save(
+      const RemoteHost(id: '1', name: 'KaLi', sshTarget: 'moli@192.168.31.40'),
+    );
+
+    await controller
+        .editHost(
+          '1',
+          sshTarget: 'moli@192.168.31.40',
+          port: 3022,
+          endpoints: const [
+            RemoteAddress(
+              link: RemoteLink.lan,
+              host: '192.168.31.40',
+              port: 3022,
+            ),
+            RemoteAddress(
+              link: RemoteLink.wan,
+              host: 'kali.clawedu.xin',
+              port: 3022,
+            ),
+          ],
+          activeLink: RemoteLink.wan,
+        )
+        .timeout(const Duration(seconds: 2));
+
+    final host = store.hosts().single;
+    expect(host.endpoints.map((e) => e.host), [
+      '192.168.31.40',
+      'kali.clawedu.xin',
+    ]);
+    expect(host.activeLink, RemoteLink.wan);
+  });
 }
 
 /// Keychain que NUNCA responde — o pior caso, e o que não deixava rastro.
@@ -79,6 +145,12 @@ class _FakeStore implements RemoteHostsStore {
 
   @override
   List<RemoteWorkspacePin> pins() => const [];
+
+  @override
+  List<String> linkedPiCwds() => const [];
+
+  @override
+  Future<void> markPiLinked(String cwd) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

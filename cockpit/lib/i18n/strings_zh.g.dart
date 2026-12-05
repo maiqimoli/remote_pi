@@ -1149,6 +1149,9 @@ class _Translations$cockpit$topbar$zh extends Translations$cockpit$topbar$en {
 	@override String get toggleFiles => '显示/隐藏文件';
 	@override String get filesUnavailable => 'Cockpit 中文件功能不可用';
 	@override String get hideKeyboard => '隐藏键盘';
+	@override String get piSessions => 'Pi 会话';
+	@override String get piSessionsNoHost => '此工作区未绑定 SSH 主机，无法查看它的 Pi 会话。';
+	@override String get piSessionsNoRoot => '此工作区缺少远端目录，无法查看它的 Pi 会话。';
 }
 
 // Path: cockpit.tasks
@@ -1212,6 +1215,14 @@ class _Translations$cockpit$remoteHost$zh extends Translations$cockpit$remoteHos
 
 	// Translations
 	@override String get addHost => '添加远程主机';
+	@override String get linkLan => 'L · 局域网';
+	@override String get linkWan => 'N · 远程';
+	@override String get addressesLan => '局域网地址';
+	@override String get addressesWan => '远程地址（按顺序尝试）';
+	@override String get addAddress => '添加地址';
+	@override String get errAddress => '至少填一个地址。';
+	@override String switchedLink({required Object link}) => '已切换到 ${link}';
+	@override String get removeHost => '移除主机';
 	@override String get hostName => '名称';
 	@override String get sshTarget => 'SSH 目标（user@host）';
 	@override String connecting({required Object host}) => '正在连接 ${host}…';
@@ -2087,11 +2098,15 @@ class _Translations$settings$remoteHosts$piDaemons$zh extends Translations$setti
 	@override String get start => '启动';
 	@override String get stop => '停止';
 	@override String get restart => '重启';
+	@override String get openInRemotePi => '在 Remote Pi 里打开';
+	@override String get relayOffline => 'Remote Pi 连不上（中继离线）';
+	@override String get openInRemotePiMissing => '没找到 Remote Pi 应用，先安装或启动一次。';
 	@override String get running => '运行中';
 	@override String get stopped => '已停止';
 	@override String get starting => '启动中';
 	@override String get crashed => '已崩溃';
 	@override String get cwdLabel => '目录';
+	@override String get workspaceEmpty => '此工作区暂无已注册的 Pi 会话';
 	@override String pid({required Object value}) => 'PID ${value}';
 	@override String confirmStop({required Object name}) => '是否停止“${name}”？正在执行的 Pi 任务可能会中断。';
 	@override String confirmRestart({required Object name}) => '是否重启“${name}”？正在执行的 Pi 任务可能会中断。';
@@ -2729,6 +2744,9 @@ extension on TranslationsZh {
 			'cockpit.topbar.toggleFiles' => '显示/隐藏文件',
 			'cockpit.topbar.filesUnavailable' => 'Cockpit 中文件功能不可用',
 			'cockpit.topbar.hideKeyboard' => '隐藏键盘',
+			'cockpit.topbar.piSessions' => 'Pi 会话',
+			'cockpit.topbar.piSessionsNoHost' => '此工作区未绑定 SSH 主机，无法查看它的 Pi 会话。',
+			'cockpit.topbar.piSessionsNoRoot' => '此工作区缺少远端目录，无法查看它的 Pi 会话。',
 			'cockpit.tasks.hotReload' => '热重载',
 			'cockpit.tasks.hotRestart' => '热重启',
 			'cockpit.tasks.toggleDebugPaint' => '切换调试绘制',
@@ -2747,6 +2765,14 @@ extension on TranslationsZh {
 			'cockpit.terminal.cwdFallbackWarning' => ({required Object requested, required Object path}) => '警告：文件夹「${requested}」不存在。此终端在「${path}」中打开。',
 			'cockpit.terminal.workspaceEnvTracked' => ({required Object keys}) => '注意：.env.cockpit 被 git 跟踪（它随仓库一起提供）。已注入：${keys}',
 			'cockpit.remoteHost.addHost' => '添加远程主机',
+			'cockpit.remoteHost.linkLan' => 'L · 局域网',
+			'cockpit.remoteHost.linkWan' => 'N · 远程',
+			'cockpit.remoteHost.addressesLan' => '局域网地址',
+			'cockpit.remoteHost.addressesWan' => '远程地址（按顺序尝试）',
+			'cockpit.remoteHost.addAddress' => '添加地址',
+			'cockpit.remoteHost.errAddress' => '至少填一个地址。',
+			'cockpit.remoteHost.switchedLink' => ({required Object link}) => '已切换到 ${link}',
+			'cockpit.remoteHost.removeHost' => '移除主机',
 			'cockpit.remoteHost.hostName' => '名称',
 			'cockpit.remoteHost.sshTarget' => 'SSH 目标（user@host）',
 			'cockpit.remoteHost.connecting' => ({required Object host}) => '正在连接 ${host}…',
@@ -3153,6 +3179,8 @@ extension on TranslationsZh {
 			'settings.page.automations.modelAccountOnly' => '仅列出你的账户可用的模型。',
 			'settings.page.automations.generateFromSourceControl' => '从源代码管理生成',
 			'settings.page.automations.generateFromSourceControlDescription' => 'Cockpit 只发送选定的差异和最近的提交主题。常见凭据模式和敏感文件会在工具运行前被脱敏。',
+			_ => null,
+		} ?? switch (path) {
 			'settings.page.automations.discoveryFailed' => '无法发现已安装的自动化工具。',
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => '模型「${model}」在 ${harness} 中已不可用。改用 CLI 默认模型——如有需要，请在设置中选择其他模型。',
 			'settings.page.automations.recommendedSuffix' => '推荐',
@@ -3164,19 +3192,21 @@ extension on TranslationsZh {
 			'settings.remoteHosts.piDaemons.subtitle' => '这里的每个条目是主机上的一个 Pi 助手进程；正在运行的可在 Remote Pi 中直接对话。',
 			'settings.remoteHosts.piDaemons.loading' => '正在读取 Pi 会话…',
 			'settings.remoteHosts.piDaemons.applying' => '正在执行操作并刷新列表…',
-			_ => null,
-		} ?? switch (path) {
 			'settings.remoteHosts.piDaemons.empty' => '此主机还没有注册任何 Pi 会话。在主机上注册后，点「刷新状态」。',
 			'settings.remoteHosts.piDaemons.refresh' => '刷新状态',
 			'settings.remoteHosts.piDaemons.close' => '关闭',
 			'settings.remoteHosts.piDaemons.start' => '启动',
 			'settings.remoteHosts.piDaemons.stop' => '停止',
 			'settings.remoteHosts.piDaemons.restart' => '重启',
+			'settings.remoteHosts.piDaemons.openInRemotePi' => '在 Remote Pi 里打开',
+			'settings.remoteHosts.piDaemons.relayOffline' => 'Remote Pi 连不上（中继离线）',
+			'settings.remoteHosts.piDaemons.openInRemotePiMissing' => '没找到 Remote Pi 应用，先安装或启动一次。',
 			'settings.remoteHosts.piDaemons.running' => '运行中',
 			'settings.remoteHosts.piDaemons.stopped' => '已停止',
 			'settings.remoteHosts.piDaemons.starting' => '启动中',
 			'settings.remoteHosts.piDaemons.crashed' => '已崩溃',
 			'settings.remoteHosts.piDaemons.cwdLabel' => '目录',
+			'settings.remoteHosts.piDaemons.workspaceEmpty' => '此工作区暂无已注册的 Pi 会话',
 			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
 			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => '是否停止“${name}”？正在执行的 Pi 任务可能会中断。',
 			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => '是否重启“${name}”？正在执行的 Pi 任务可能会中断。',

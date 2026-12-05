@@ -2672,6 +2672,15 @@ class Translations$cockpit$topbar$en {
 
 	/// en: 'Hide keyboard'
 	String get hideKeyboard => 'Hide keyboard';
+
+	/// en: 'Pi sessions'
+	String get piSessions => 'Pi sessions';
+
+	/// en: 'This workspace is not bound to an SSH host, so its Pi sessions cannot be listed.'
+	String get piSessionsNoHost => 'This workspace is not bound to an SSH host, so its Pi sessions cannot be listed.';
+
+	/// en: 'This workspace has no remote directory, so its Pi sessions cannot be listed.'
+	String get piSessionsNoRoot => 'This workspace has no remote directory, so its Pi sessions cannot be listed.';
 }
 
 // Path: cockpit.tasks
@@ -2771,6 +2780,30 @@ class Translations$cockpit$remoteHost$en {
 
 	/// en: 'Add remote host'
 	String get addHost => 'Add remote host';
+
+	/// en: 'L · LAN'
+	String get linkLan => 'L · LAN';
+
+	/// en: 'N · Remote'
+	String get linkWan => 'N · Remote';
+
+	/// en: 'LAN address'
+	String get addressesLan => 'LAN address';
+
+	/// en: 'Remote addresses (tried in order)'
+	String get addressesWan => 'Remote addresses (tried in order)';
+
+	/// en: 'Add address'
+	String get addAddress => 'Add address';
+
+	/// en: 'Fill in at least one address.'
+	String get errAddress => 'Fill in at least one address.';
+
+	/// en: 'Switched to ${link}'
+	String switchedLink({required Object link}) => 'Switched to ${link}';
+
+	/// en: 'Remove host'
+	String get removeHost => 'Remove host';
 
 	/// en: 'Name'
 	String get hostName => 'Name';
@@ -4649,6 +4682,15 @@ class Translations$settings$remoteHosts$piDaemons$en {
 	/// en: 'Restart'
 	String get restart => 'Restart';
 
+	/// en: 'Open in Remote Pi'
+	String get openInRemotePi => 'Open in Remote Pi';
+
+	/// en: 'Not reachable from Remote Pi (relay offline)'
+	String get relayOffline => 'Not reachable from Remote Pi (relay offline)';
+
+	/// en: 'Remote Pi app not found - install or launch it once.'
+	String get openInRemotePiMissing => 'Remote Pi app not found - install or launch it once.';
+
 	/// en: 'Running'
 	String get running => 'Running';
 
@@ -4663,6 +4705,9 @@ class Translations$settings$remoteHosts$piDaemons$en {
 
 	/// en: 'Directory'
 	String get cwdLabel => 'Directory';
+
+	/// en: 'No Pi sessions are registered in this workspace yet.'
+	String get workspaceEmpty => 'No Pi sessions are registered in this workspace yet.';
 
 	/// en: 'PID ${value}'
 	String pid({required Object value}) => 'PID ${value}';
@@ -5343,6 +5388,9 @@ extension on Translations {
 			'cockpit.topbar.toggleFiles' => 'Show/hide files',
 			'cockpit.topbar.filesUnavailable' => 'Files unavailable in Cockpit',
 			'cockpit.topbar.hideKeyboard' => 'Hide keyboard',
+			'cockpit.topbar.piSessions' => 'Pi sessions',
+			'cockpit.topbar.piSessionsNoHost' => 'This workspace is not bound to an SSH host, so its Pi sessions cannot be listed.',
+			'cockpit.topbar.piSessionsNoRoot' => 'This workspace has no remote directory, so its Pi sessions cannot be listed.',
 			'cockpit.tasks.hotReload' => 'Hot reload',
 			'cockpit.tasks.hotRestart' => 'Hot restart',
 			'cockpit.tasks.toggleDebugPaint' => 'Toggle debug paint',
@@ -5361,6 +5409,14 @@ extension on Translations {
 			'cockpit.terminal.cwdFallbackWarning' => ({required Object requested, required Object path}) => 'Warning: the folder "${requested}" does not exist. This terminal opened in "${path}".',
 			'cockpit.terminal.workspaceEnvTracked' => ({required Object keys}) => 'Notice: .env.cockpit is tracked by git (it came with the repository). Injected: ${keys}',
 			'cockpit.remoteHost.addHost' => 'Add remote host',
+			'cockpit.remoteHost.linkLan' => 'L · LAN',
+			'cockpit.remoteHost.linkWan' => 'N · Remote',
+			'cockpit.remoteHost.addressesLan' => 'LAN address',
+			'cockpit.remoteHost.addressesWan' => 'Remote addresses (tried in order)',
+			'cockpit.remoteHost.addAddress' => 'Add address',
+			'cockpit.remoteHost.errAddress' => 'Fill in at least one address.',
+			'cockpit.remoteHost.switchedLink' => ({required Object link}) => 'Switched to ${link}',
+			'cockpit.remoteHost.removeHost' => 'Remove host',
 			'cockpit.remoteHost.hostName' => 'Name',
 			'cockpit.remoteHost.sshTarget' => 'SSH target (user@host)',
 			'cockpit.remoteHost.connecting' => ({required Object host}) => 'Connecting to ${host}…',
@@ -5760,6 +5816,8 @@ extension on Translations {
 			'settings.page.automations.model' => 'Model',
 			'settings.page.automations.modelUnavailable' => 'The model list is unavailable until the harness is found.',
 			'settings.page.automations.modelCliOnly' => 'This harness uses its CLI default model.',
+			_ => null,
+		} ?? switch (path) {
 			'settings.page.automations.modelCliDefault' => 'CLI default',
 			'settings.page.automations.modelAuto' => 'Auto',
 			'settings.page.automations.modelSearch' => ({required Object count}) => 'Search among ${count} models…',
@@ -5771,8 +5829,6 @@ extension on Translations {
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => 'Model "${model}" is no longer available for ${harness}. Using the CLI default — pick another model in Settings if needed.',
 			'settings.page.automations.recommendedSuffix' => 'Recommended',
 			'settings.remoteHosts.piDaemons.entry' => 'Manage Pi sessions',
-			_ => null,
-		} ?? switch (path) {
 			'settings.remoteHosts.piDaemons.sshTarget' => ({required Object target}) => 'SSH target: ${target}',
 			'settings.remoteHosts.piDaemons.settingsHint' => 'Use Manage Pi sessions on a host to check or start Pi. You don\'t need to open a workspace.',
 			'settings.remoteHosts.piDaemons.remotePiHint' => 'Next: open Remote Pi and find this host\'s Pi sessions in the chat list to start chatting.',
@@ -5786,11 +5842,15 @@ extension on Translations {
 			'settings.remoteHosts.piDaemons.start' => 'Start',
 			'settings.remoteHosts.piDaemons.stop' => 'Stop',
 			'settings.remoteHosts.piDaemons.restart' => 'Restart',
+			'settings.remoteHosts.piDaemons.openInRemotePi' => 'Open in Remote Pi',
+			'settings.remoteHosts.piDaemons.relayOffline' => 'Not reachable from Remote Pi (relay offline)',
+			'settings.remoteHosts.piDaemons.openInRemotePiMissing' => 'Remote Pi app not found - install or launch it once.',
 			'settings.remoteHosts.piDaemons.running' => 'Running',
 			'settings.remoteHosts.piDaemons.stopped' => 'Stopped',
 			'settings.remoteHosts.piDaemons.starting' => 'Starting',
 			'settings.remoteHosts.piDaemons.crashed' => 'Crashed',
 			'settings.remoteHosts.piDaemons.cwdLabel' => 'Directory',
+			'settings.remoteHosts.piDaemons.workspaceEmpty' => 'No Pi sessions are registered in this workspace yet.',
 			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
 			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => 'Stop ‘${name}’? Active Pi work may be interrupted.',
 			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => 'Restart ‘${name}’? Active Pi work may be interrupted.',

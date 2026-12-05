@@ -150,6 +150,7 @@ class RemoteConnection {
   Future<Object?> call(
     String method, [
     Map<String, Object?> params = const {},
+    Duration? timeout,
   ]) {
     if (!_open) {
       throw const RemoteRpcException('transport', 'connection closed');
@@ -178,8 +179,15 @@ class RemoteConnection {
         }
       },
     );
-    send(RpcRequest(rid: rid, method: method, params: params));
-    return completer.future;
+    try {
+      send(RpcRequest(rid: rid, method: method, params: params));
+    } on Object {
+      unawaited(sub.cancel());
+      rethrow;
+    }
+    if (timeout == null) return completer.future;
+    // Stop listening after a timeout, so late responses cannot affect retries.
+    return completer.future.timeout(timeout).whenComplete(sub.cancel);
   }
 
   Future<void> close() async {

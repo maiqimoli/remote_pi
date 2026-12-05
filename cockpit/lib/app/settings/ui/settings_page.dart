@@ -2224,6 +2224,8 @@ class _RemoteHostsPanel extends StatelessWidget {
       auth: draft.auth,
       password: draft.password,
       identityFile: draft.identityFile,
+      endpoints: draft.endpoints,
+      activeLink: draft.activeLink,
     );
   }
 
@@ -2241,6 +2243,8 @@ class _RemoteHostsPanel extends StatelessWidget {
       initialPort: host.port,
       initialAuth: host.auth,
       initialIdentityFile: host.identityFile,
+      initialEndpoints: host.endpoints,
+      initialActiveLink: host.activeLink,
       hasStoredPassword: hasPassword,
       edit: true,
     );
@@ -2253,6 +2257,8 @@ class _RemoteHostsPanel extends StatelessWidget {
       auth: draft.auth,
       password: draft.password,
       identityFile: draft.identityFile,
+      endpoints: draft.endpoints,
+      activeLink: draft.activeLink,
     );
   }
 

@@ -25,6 +25,12 @@ class _EmptyStore implements RemoteHostsStore {
   Future<void> save(RemoteHost host) async {}
   @override
   Future<void> savePin(RemoteWorkspacePin pin) async {}
+
+  @override
+  List<String> linkedPiCwds() => const [];
+
+  @override
+  Future<void> markPiLinked(String cwd) async {}
 }
 
 Project _ws(String id, String remotePath) => Project(

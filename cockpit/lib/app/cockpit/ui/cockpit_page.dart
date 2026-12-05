@@ -2,7 +2,7 @@ import 'widgets/stable_tab_stack.dart';
 import 'widgets/stable_pane_host.dart';
 import 'package:cockpit_core/cockpit_core.dart';
 
-import 'dart:async' show StreamSubscription, unawaited;
+import 'dart:async' show StreamSubscription, Timer, unawaited;
 import 'dart:io';
 
 import 'package:cockpit/app/cockpit/ui/actions/remote_workspace_actions.dart';
@@ -36,6 +36,14 @@ import 'package:cockpit/app/cockpit/ui/viewmodels/update_viewmodel.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/layout_preview_tab.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/remote_disconnected_banner.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/terminal_key_bar.dart';
+import 'package:cockpit/app/cockpit/data/remote/remote_host_connector.dart'
+    show RemoteHostPhase;
+import 'package:cockpit/app/cockpit/ui/remote/add_remote_host_dialog.dart';
+import 'package:cockpit/app/cockpit/data/remote/pi_daemon_client.dart';
+import 'package:cockpit/app/cockpit/data/remote/remote_pi_launcher.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemon_scope.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemons_dialog.dart';
+import 'package:cockpit/app/core/ui/widgets/app_menu.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/widgets.dart';
 import 'package:cockpit/app/core/data/diagnostics/performance_diagnostics.dart';
 import 'package:cockpit/app/core/ui/automation_controller.dart';
@@ -84,7 +92,7 @@ class CockpitPage extends StatefulWidget {
   State<CockpitPage> createState() => _CockpitPageState();
 }
 
-class _CockpitPageState extends State<CockpitPage> {
+class _CockpitPageState extends State<CockpitPage> with WidgetsBindingObserver {
   CockpitViewModel get _vm => context.read<CockpitViewModel>();
 
   /// Arraste de largura em curso (qualquer um dos dois painéis). Enquanto
@@ -168,6 +176,12 @@ class _CockpitPageState extends State<CockpitPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Plan 123 / E1 — reverse hand-off: the Remote Pi app may have started
+    // this activity with a target_cwd. Drain it once the first frame is up.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_drainRemotePiTarget()),
+    );
     // Descoberta dos harnesses instalados (uma vez por processo): alimenta o
     // "Open in (agent)" do menu de pasta da árvore, além das automações.
     // Pós-frame: o `refresh` notifica de imediato (`discovering = true`) e,
@@ -639,7 +653,44 @@ class _CockpitPageState extends State<CockpitPage> {
     requestCheckForUpdates = null;
     requestOpenSettings = null;
     _searchFocusSignal.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Plan 123 / E1 — when the user comes back from the Remote Pi app, a
+  /// pending hand-off (if any) is consumed on resume. Cold starts are
+  /// covered by the post-frame drain in initState.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_drainRemotePiTarget());
+    }
+  }
+
+  /// Selects the remote workspace bound to [cwd] (exact remotePath match on
+  /// any host). Does nothing when no workspace matches — creating one from a
+  /// hand-off would surprise the user with a new pin.
+  void _selectRemoteWorkspaceFor(String cwd) {
+    final vm = _vm;
+    for (final project in vm.rootProjects) {
+      if (project.isRemoteTerminal &&
+          project.remotePath == cwd &&
+          project.remoteHostId != null) {
+        vm.selectProject(project.id);
+        return;
+      }
+    }
+  }
+
+  /// Pulls the pending target_cwd the Android side stored from the launch
+  /// intent (same `target_cwd` extra L1 sends the other way) and focuses the
+  /// matching remote workspace. The drawer stays as it is — the user came
+  /// here to land in a workspace, not to browse the rail.
+  Future<void> _drainRemotePiTarget() async {
+    if (!isMobilePlatform || !mounted) return;
+    final cwd = await takeRemotePiTarget();
+    if (cwd == null || cwd.isEmpty || !mounted) return;
+    _selectRemoteWorkspaceFor(cwd);
   }
 
   /// Cmd+P / Ctrl+P: abre a palette de busca por **nome** de arquivo (quick
@@ -785,6 +836,7 @@ class _CockpitPageState extends State<CockpitPage> {
                   // (systemTerminal) não. `activeHasFileTree` cobre os dois —
                   // `!isPathless` desabilitava indevidamente o remoto (path='').
                   filesEnabled: shell.hasFileTree,
+                  // W9: π entry follows the selected remote workspace only.
                 ),
                 // Host remoto fora do ar: faixa com o estado + botão de
                 // reconectar. Não ocupa espaço em workspace local.
@@ -903,6 +955,22 @@ class _RailPanel extends StatelessWidget {
           width: width,
           projects: vm.rootProjects,
           worktreesOf: vm.worktreesOf,
+          remoteSessionsOf: (workspace) {
+            final hostId = workspace.remoteHostId;
+            final path = workspace.remotePath;
+            if (!workspace.isRemoteTerminal || hostId == null || path == null) {
+              return null;
+            }
+            return _RemoteSessionRows(vm: vm, hostId: hostId, scope: path);
+          },
+          remoteHostNameOf: (workspace) {
+            final hostId = workspace.remoteHostId;
+            if (hostId == null) return null;
+            for (final host in vm.remoteHosts.hosts) {
+              if (host.id == hostId) return host.name;
+            }
+            return null;
+          },
           worktreesExpanded: vm.worktreesExpanded,
           onWorktreesExpanded: vm.setWorktreesExpanded,
           selectedId: vm.selectedProjectId,
@@ -957,6 +1025,9 @@ class _RailPanel extends StatelessWidget {
             onDismiss();
           },
           onNewWorkspace: (anchor) => newWorkspaceMenu(context, anchor),
+          remoteHostRows: isMobilePlatform
+              ? _RemoteHostShortcutRows(vm: vm)
+              : null,
           onSelectRemote: (id) {
             vm.selectProject(id);
             onDismiss();
@@ -1629,3 +1700,840 @@ class _LspStatusBarState extends State<_LspStatusBar> {
 }
 
 /// Ações do menu de contexto do cabeçalho de uma root (multi-root).
+
+/// The rail shortcuts use the same open path as `+`, with only the host preset.
+class _RemoteHostShortcutRows extends StatefulWidget {
+  const _RemoteHostShortcutRows({required this.vm});
+
+  final CockpitViewModel vm;
+
+  @override
+  State<_RemoteHostShortcutRows> createState() =>
+      _RemoteHostShortcutRowsState();
+}
+
+class _RemoteHostShortcutRowsState extends State<_RemoteHostShortcutRows> {
+  CockpitViewModel get vm => widget.vm;
+
+  /// Hosts com a lista de sessões recolhida. Fica só em memória: recolher é
+  /// ajuste de leitura da rail, não preferência que precise sobreviver ao app.
+  final Set<String> _collapsed = <String>{};
+
+  void _toggleCollapsed(String hostId) => setState(() {
+    if (!_collapsed.remove(hostId)) _collapsed.add(hostId);
+  });
+
+  /// Quantas sessões cada host tem agora. Vem das linhas de sessão (que é quem
+  /// faz o `list` remoto) para o host poder mostrar o número mesmo recolhido.
+  final Map<String, int> _sessionCounts = <String, int>{};
+
+  void _setSessionCount(String hostId, int count) {
+    if ((_sessionCounts[hostId] ?? 0) == count || !mounted) return;
+    setState(() {
+      if (count == 0) {
+        _sessionCounts.remove(hostId);
+      } else {
+        _sessionCounts[hostId] = count;
+      }
+    });
+  }
+
+  /// Cor do estado da conexão. O tema já tem online/warn/error, então nada de
+  /// hex solto aqui.
+  static Color _phaseColor(RemoteHostPhase phase, AppColors colors) =>
+      switch (phase) {
+        RemoteHostPhase.connected => colors.online,
+        RemoteHostPhase.connecting ||
+        RemoteHostPhase.openingTunnel ||
+        RemoteHostPhase.installingServer => colors.accent,
+        RemoteHostPhase.reconnecting => colors.warn,
+        RemoteHostPhase.failed => colors.error,
+        RemoteHostPhase.idle => colors.text3,
+      };
+
+  /// Menu do toque longo na linha do host: abrir pasta, sessões Pi, editar,
+  /// remover. Os endereços (L/N) moram em «editar», não aqui.
+  Future<void> _showHostMenu(
+    BuildContext context,
+    Offset at,
+    RemoteHost host,
+  ) async {
+    final tr = context.t.cockpit.remoteHost;
+    final pick = await showAppMenu<String>(
+      context,
+      globalPosition: at,
+      items: [
+        AppMenuItem(
+          value: 'open',
+          label: tr.pickFolderTitle(host: host.name),
+          icon: Icons.folder_open,
+        ),
+        AppMenuItem(
+          value: 'sessions',
+          label: context.t.settings.remoteHosts.piDaemons.entry,
+          icon: Icons.dns_outlined,
+        ),
+        AppMenuItem(
+          value: 'edit',
+          label: tr.editHost,
+          icon: Icons.edit_outlined,
+        ),
+        AppMenuItem(
+          value: 'remove',
+          label: tr.removeHost,
+          icon: Icons.delete_outline,
+          danger: true,
+        ),
+      ],
+    );
+    if (pick == null || !context.mounted) return;
+    switch (pick) {
+      case 'open':
+        await openRemoteFolder(context, vm, host.id);
+      case 'sessions':
+        await showPiDaemonsDialog(
+          context,
+          hostName: host.name,
+          sshTarget: host.sshTarget,
+          client: vm.remoteHosts.piDaemonsFor(host),
+        );
+      case 'edit':
+        await _editHost(context, host);
+      case 'remove':
+        await _removeHost(context, host);
+    }
+  }
+
+  Future<void> _editHost(BuildContext context, RemoteHost host) async {
+    final hasPassword = await vm.remoteHosts.hasStoredPassword(host.id);
+    if (!context.mounted) return;
+    final draft = await showAddRemoteHostDialog(
+      context,
+      initialName: host.name,
+      initialSshTarget: host.sshTarget,
+      initialPort: host.port,
+      initialAuth: host.auth,
+      initialIdentityFile: host.identityFile,
+      initialEndpoints: host.endpoints,
+      initialActiveLink: host.activeLink,
+      hasStoredPassword: hasPassword,
+      edit: true,
+    );
+    if (draft == null) return;
+    await vm.remoteHosts.editHost(
+      host.id,
+      name: draft.name,
+      sshTarget: draft.sshTarget,
+      port: draft.port,
+      auth: draft.auth,
+      password: draft.password,
+      identityFile: draft.identityFile,
+      endpoints: draft.endpoints,
+      activeLink: draft.activeLink,
+    );
+  }
+
+  Future<void> _removeHost(BuildContext context, RemoteHost host) async {
+    final tr = context.t.settings.remoteHosts;
+    final ok = await showConfirmDialog(
+      context,
+      title: tr.removeTitle,
+      message: tr.removeMessage(name: host.name),
+      confirmLabel: context.t.common.remove,
+      danger: true,
+    );
+    if (!ok) return;
+    await vm.remoteHosts.removeHost(host.id);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: vm.remoteHosts,
+    builder: (context, _) {
+      final colors = context.colors;
+      final tr = context.t.settings.remoteHosts;
+      return Column(
+        children: [
+          for (final host in vm.remoteHosts.hosts)
+            Builder(
+              builder: (context) {
+                final phase = vm.remoteHosts.phaseOf(host.id);
+                final status = switch (phase) {
+                  RemoteHostPhase.connected => tr.statusConnected,
+                  RemoteHostPhase.idle => tr.statusIdle,
+                  RemoteHostPhase.failed => tr.statusOffline,
+                  RemoteHostPhase.reconnecting => tr.statusReconnecting,
+                  _ => tr.statusConnecting,
+                };
+                final label =
+                    '${context.t.cockpit.projectsRail.newWorkspace} · ${host.name}';
+                return Column(
+                  key: ValueKey('remote-host-shortcut-${host.id}'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _toggleCollapsed(host.id),
+                        onLongPressStart: (d) => unawaited(
+                          _showHostMenu(context, d.globalPosition, host),
+                        ),
+                        child: Row(
+                          children: [
+                            // Estado da conexão como ícone de host: o ponto cheio
+                            // não dizia o que era, e a cor sozinha já carrega a
+                            // fase (verde/amarelo/laranja/vermelho/cinza). Fica
+                            // ANTES do nome porque é o que se procura primeiro.
+                            Semantics(
+                              label: status,
+                              child: AppTooltip(
+                                message: status,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Icon(
+                                    Icons.dns,
+                                    size: 16,
+                                    color: _phaseColor(phase, colors),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                host.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                // Um passo abaixo do texto padrão: o nome do
+                                // host divide a linha com L/N, contador e π —
+                                // 13dp é o que faz caber sem apertar o resto.
+                                style: context.typo.body.copyWith(
+                                  fontSize: 13,
+                                  color: colors.text,
+                                ),
+                              ),
+                            ),
+                            // Quantas sessões há embaixo, mesmo com a lista
+                            // recolhida: o número é o resumo do que está rodando.
+                            if ((_sessionCounts[host.id] ?? 0) > 0)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 6,
+                                  right: 12,
+                                ),
+                                child: AppTooltip(
+                                  message: context
+                                      .t
+                                      .settings
+                                      .remoteHosts
+                                      .piDaemons
+                                      .running,
+                                  child: Text(
+                                    '${_sessionCounts[host.id]}',
+                                    style: context.typo.label.copyWith(
+                                      fontSize: 10,
+                                      color: colors.text3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (host.availableLinks.length > 1)
+                              _LinkSwitch(
+                                host: host,
+                                onPick: (link) => unawaited(
+                                  vm.remoteHosts.switchLink(host.id, link),
+                                ),
+                              ),
+                            const SizedBox(width: 4),
+                            Semantics(
+                              label: 'π · $label',
+                              button: true,
+                              child: AppTooltip(
+                                message: label,
+                                child: HoverTap(
+                                  onTap: () => unawaited(
+                                    openRemoteFolder(context, vm, host.id),
+                                  ),
+                                  hoverColor: colors.panel3,
+                                  borderRadius: BorderRadius.circular(5),
+                                  child: const SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: Center(child: Text('π')),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Recolher/expandir as sessões Pi logo abaixo. O toque
+                            // na linha inteira faz o mesmo; o ícone só mostra o
+                            // estado — por isso mora na ponta, onde não disputa
+                            // espaço com o que se lê.
+                            Icon(
+                              _collapsed.contains(host.id)
+                                  ? Icons.chevron_right
+                                  : Icons.expand_more,
+                              size: 16,
+                              color: colors.text3,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _RemoteSessionRows(
+                      vm: vm,
+                      hostId: host.id,
+                      excludeRoots: _openRemoteRoots(host.id),
+                      collapsed: _collapsed.contains(host.id),
+                      onCount: (count) => _setSessionCount(host.id, count),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+      );
+    },
+  );
+
+  /// Pastas remotas com workspace aberto neste host: as sessões que rodam
+  /// dentro delas aparecem sob o próprio workspace, então não repetimos na
+  /// linha do host.
+  List<String> _openRemoteRoots(String hostId) => [
+    for (final project in vm.rootProjects)
+      if (project.isRemoteTerminal &&
+          project.remoteHostId == hostId &&
+          (project.remotePath ?? '').isNotEmpty)
+        project.remotePath!,
+  ];
+}
+
+/// Alternador L (LAN) / N (remoto) da linha do host.
+///
+/// Só aparece quando o host tem as duas famílias de endereço — com um grupo só
+/// não há o que alternar.
+class _LinkSwitch extends StatelessWidget {
+  const _LinkSwitch({required this.host, required this.onPick});
+
+  final RemoteHost host;
+  final ValueChanged<RemoteLink> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final tr = context.t.cockpit.remoteHost;
+    return Container(
+      padding: const EdgeInsets.all(1),
+      decoration: BoxDecoration(
+        color: colors.panel3,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final link in host.availableLinks)
+            _LinkButton(
+              label: link == RemoteLink.lan ? 'L' : 'N',
+              tooltip: link == RemoteLink.lan ? tr.linkLan : tr.linkWan,
+              selected: host.activeLink == link,
+              onTap: () => onPick(link),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkButton extends StatelessWidget {
+  const _LinkButton({
+    required this.label,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tooltip,
+      child: AppTooltip(
+        message: tooltip,
+        child: HoverTap(
+          onTap: onTap,
+          hoverColor: colors.panel2,
+          borderRadius: BorderRadius.circular(4),
+          child: Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? colors.panel : null,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Text(
+              label,
+              style: context.typo.label.copyWith(
+                fontSize: 10,
+                height: 1,
+                color: selected ? colors.text : colors.text3,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sessões Pi em execução, listadas sob a linha do host — ou sob o workspace,
+/// quando o `cwd` da sessão está dentro daquela pasta.
+///
+/// Só aparece com o host conectado: listar sessões exige um `exec` remoto, e
+/// discar sozinho a partir do rail surpreenderia quem só abriu o app. O filtro
+/// é sempre «estado == running», então sessão parada/caída não ocupa a rail.
+/// Plan 123 / L1 — o menu da sessão mistura uma ação local (abrir no app
+/// Remote Pi) com ações do daemon; manter os dois eixos separados evita
+/// alargar [PiDaemonAction] com algo que o supervisor não conhece.
+enum _SessionMenuAction { open, openInRemotePi, stop, restart }
+
+class _RemoteSessionRows extends StatefulWidget {
+  const _RemoteSessionRows({
+    required this.vm,
+    required this.hostId,
+    this.scope,
+    this.excludeRoots = const <String>[],
+    this.collapsed = false,
+    this.onCount,
+  });
+
+  final CockpitViewModel vm;
+  final String hostId;
+
+  /// Pasta do workspace: só sessões dentro dela. `null` = host inteiro.
+  final String? scope;
+
+  /// Workspaces abertos deste host: essas sessões já aparecem sob o workspace.
+  final List<String> excludeRoots;
+
+  /// Linha do host recolhida: não desenha nada e para de listar (listar exige
+  /// um `exec` remoto). Ao expandir, a lista é buscada na hora.
+  final bool collapsed;
+
+  /// Avisa a linha do host quantas sessões existem agora (0 = nenhuma).
+  final ValueChanged<int>? onCount;
+
+  @override
+  State<_RemoteSessionRows> createState() => _RemoteSessionRowsState();
+}
+
+class _RemoteSessionRowsState extends State<_RemoteSessionRows> {
+  static const _refreshEvery = Duration(seconds: 10);
+
+  List<PiDaemon> _running = const [];
+  Timer? _timer;
+  bool _inFlight = false;
+  // Host caiu depois de uma lista boa: as linhas ficam, mas atenuadas.
+  bool _stale = false;
+  StreamSubscription<RemoteHostPhase>? _phaseSub;
+  // Sessões já abertas no app Remote Pi (por cwd) — símbolo de link.
+  Set<String> _linked = const <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _linked = widget.vm.remoteHosts.linkedPiCwds.toSet();
+    _timer = Timer.periodic(_refreshEvery, (_) => unawaited(_refresh()));
+    // Host de volta: não espera o próximo tique de 10 s — a lista volta na hora.
+    _phaseSub = widget.vm.remoteHosts.phasesOf(widget.hostId)?.listen((phase) {
+      if (phase == RemoteHostPhase.connected) unawaited(_refresh());
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  @override
+  void didUpdateWidget(covariant _RemoteSessionRows oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Expandir não pode esperar o próximo tique do timer.
+    if (oldWidget.collapsed && !widget.collapsed) unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _phaseSub?.cancel();
+    super.dispose();
+  }
+
+  RemoteHost? get _host {
+    for (final host in widget.vm.remoteHosts.hosts) {
+      if (host.id == widget.hostId) return host;
+    }
+    return null;
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted || _inFlight || widget.collapsed) return;
+    final host = _host;
+    if (host == null) return;
+    // Host desconectado: nada de discar só para listar. Mas não apaga a
+    // última lista boa — a queda já está no ícone do host, e apagar fazia as
+    // linhas sumirem por mais de um minuto a cada reconexão lenta (a lista só
+    // voltava no tique seguinte). Elas ficam marcadas como desatualizadas.
+    if (widget.vm.remoteHosts.phaseOf(host.id) != RemoteHostPhase.connected) {
+      if (!_stale && mounted) setState(() => _stale = true);
+      return;
+    }
+    _inFlight = true;
+    try {
+      final daemons = await widget.vm.remoteHosts.piDaemonsFor(host).list();
+      if (!mounted) return;
+      final scope = widget.scope;
+      final roots = widget.excludeRoots;
+      setState(() {
+        _stale = false;
+        _running = [
+          for (final d in daemons)
+            if (d.state == PiDaemonState.running &&
+                (scope == null || PiDaemonScope.withinRoot(d.cwd, scope)) &&
+                !roots.any((r) => PiDaemonScope.withinRoot(d.cwd, r)))
+              d,
+        ];
+      });
+      widget.onCount?.call(_running.length);
+    } on Object {
+      // Falha de rede/CLI não vira erro na rail: mantém a última lista boa e
+      // tenta de novo no próximo tique.
+    } finally {
+      _inFlight = false;
+    }
+  }
+
+  Future<void> _openSessions(PiDaemon daemon) async {
+    final host = _host;
+    if (host == null) return;
+    await showPiDaemonsDialog(
+      context,
+      hostName: host.name,
+      sshTarget: host.sshTarget,
+      client: widget.vm.remoteHosts.piDaemonsFor(host),
+      scope:
+          PiDaemonScope.forWorkspace(daemon.cwd) ?? const PiDaemonScope.host(),
+    );
+  }
+
+  /// `/home/moli/sbox/CLiLde` → `~/sbox/CLiLde`. O caminho completo fica no
+  /// tooltip; na linha cabe a versão curta.
+  static String _prettyPath(String cwd, String user) {
+    var path = cwd;
+    if (user.isNotEmpty) {
+      for (final root in ['/home/$user', '/Users/$user']) {
+        if (path == root) return '~';
+        if (path.startsWith('$root/')) {
+          path = '~/${path.substring(root.length + 1)}';
+          break;
+        }
+      }
+    }
+    // Caminho fundo perde a cauda no ellipsis do Text — e a cauda é justamente
+    // a parte útil. Corta pelo começo, mantendo os últimos segmentos.
+    const max = 24;
+    if (path.length <= max) return path;
+    final parts = path.split('/');
+    var tail = parts.last;
+    for (var i = parts.length - 2; i >= 0; i--) {
+      final candidate = '${parts[i]}/$tail';
+      if (candidate.length + 1 > max) break;
+      tail = candidate;
+    }
+    return '…/$tail';
+  }
+
+  /// Salto direto para o app Remote Pi nesta sessão (menu ou canto da
+  /// linha). Acende o link da linha quando o app abriu.
+  Future<void> _jumpToRemotePi(PiDaemon daemon) async {
+    final tr = context.t.settings.remoteHosts.piDaemons;
+    final started = await openRemotePiSession(daemon.cwd);
+    if (started) {
+      unawaited(widget.vm.remoteHosts.markPiLinked(daemon.cwd));
+      if (mounted) setState(() => _linked = {..._linked, daemon.cwd});
+      return;
+    }
+    if (!mounted) return;
+    showToast(
+      context: context,
+      location: ToastLocation.bottomRight,
+      builder: (context, overlay) => SurfaceCard(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(tr.openInRemotePiMissing, style: context.typo.label),
+        ),
+      ),
+    );
+  }
+
+  /// Toque longo na sessão: parar ou reiniciar aquele daemon, com confirmação
+  /// (a ação interrompe o que estiver rodando no Pi).
+  Future<void> _showSessionMenu(
+    BuildContext context,
+    Offset at,
+    PiDaemon daemon,
+  ) async {
+    final host = _host;
+    if (host == null) return;
+    final tr = context.t.settings.remoteHosts.piDaemons;
+    final pick = await showAppMenu<_SessionMenuAction>(
+      context,
+      globalPosition: at,
+      items: [
+        // Cabeçalho: sem isto o menu só dizia «parar/reiniciar» e não dava
+        // para saber de qual sessão se tratava.
+        AppMenuItem(
+          value: _SessionMenuAction.open,
+          label: '${host.name} · ${_prettyPath(daemon.cwd, host.user)}',
+          icon: Icons.terminal,
+          enabled: false,
+        ),
+        const AppMenuItem.divider(),
+        // Plan 123 / L1 — saltar para a conversa desta sessão no app
+        // Remote Pi (mesmo cwd, mesmo telemóvel).
+        AppMenuItem(
+          value: _SessionMenuAction.openInRemotePi,
+          label: '${tr.openInRemotePi} · ${daemon.name}',
+          icon: Icons.open_in_new,
+        ),
+        AppMenuItem(
+          value: _SessionMenuAction.stop,
+          label: '${tr.stop} · ${daemon.name}',
+          icon: Icons.stop_circle_outlined,
+          danger: true,
+        ),
+        AppMenuItem(
+          value: _SessionMenuAction.restart,
+          label: '${tr.restart} · ${daemon.name}',
+          icon: Icons.restart_alt,
+        ),
+      ],
+    );
+    if (pick == null || !context.mounted) return;
+    if (pick == _SessionMenuAction.openInRemotePi) {
+      await _jumpToRemotePi(daemon);
+      return;
+    }
+    final action = pick == _SessionMenuAction.stop
+        ? PiDaemonAction.stop
+        : PiDaemonAction.restart;
+    final stopping = action == PiDaemonAction.stop;
+    final ok = await showConfirmDialog(
+      context,
+      title: stopping ? tr.stop : tr.restart,
+      message: stopping
+          ? tr.confirmStop(name: daemon.name)
+          : tr.confirmRestart(name: daemon.name),
+      confirmLabel: stopping ? tr.stop : tr.restart,
+      danger: stopping,
+    );
+    if (!ok || !context.mounted) return;
+    await widget.vm.remoteHosts.piDaemonsFor(host).apply(action, daemon.id);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.collapsed || _running.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+    final indent = widget.scope == null ? 20.0 : 28.0;
+    // Lista de quando o host ainda estava de pé: deixa esmaecida em vez de
+    // sumir — quem olha sabe que é memória, não estado vivo.
+    final live = !_stale;
+    return Opacity(
+      opacity: _stale ? 0.45 : 1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final daemon in _running)
+            Padding(
+              key: ValueKey('remote-session-${daemon.id}'),
+              padding: EdgeInsets.only(left: indent, right: 0),
+              child: Semantics(
+                button: true,
+                label: 'π · ${daemon.name}',
+                child: AppTooltip(
+                  message: daemon.cwd,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPressStart: live
+                        ? (d) => unawaited(
+                            _showSessionMenu(context, d.globalPosition, daemon),
+                          )
+                        : null,
+                    child: HoverTap(
+                      onTap: live
+                          ? () => unawaited(_openSessions(daemon))
+                          : null,
+                      hoverColor: colors.panel3,
+                      borderRadius: BorderRadius.circular(4),
+                      child: SizedBox(
+                        height: 34,
+                        child: Row(
+                          children: [
+                            // Fio vertical: amarra a sessão à linha do host, em
+                            // vez de flutuar solta no rail.
+                            Container(
+                              width: 1.5,
+                              height: 18,
+                              color: colors.border2,
+                            ),
+                            const SizedBox(width: 8),
+                            // plan/123 E4 — in-flight turn: a small spinner in
+                            // front of the name. It tracks the daemon's own
+                            // turn, so it only shows while the agent is busy.
+                            if (daemon.working == true) ...[
+                              const SizedBox(width: 6),
+                              SizedBox(
+                                width: 10,
+                                height: 10,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.5,
+                                  color: colors.accent,
+                                ),
+                              ),
+                            ],
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                daemon.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.typo.label.copyWith(
+                                  color: colors.text2,
+                                ),
+                              ),
+                            ),
+                            // plan/123 E2 — relay viewers (paired apps watching
+                            // this session right now). Hidden when zero so the
+                            // row stays as quiet as before for idle sessions.
+                            if ((daemon.viewers ?? 0) > 0) ...[
+                              const SizedBox(width: 6),
+                              Icon(Icons.people, size: 10, color: colors.text3),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${daemon.viewers}',
+                                key: ValueKey(
+                                  'remote-session-viewers-${daemon.id}',
+                                ),
+                                style: context.typo.label.copyWith(
+                                  fontSize: 9,
+                                  color: colors.text3,
+                                ),
+                              ),
+                            ],
+                            if (daemon.pid != null) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                '${daemon.pid}',
+                                maxLines: 1,
+                                style: context.typo.label.copyWith(
+                                  fontSize: 9,
+                                  color: colors.text4,
+                                ),
+                              ),
+                            ],
+                            // Canto direito: o ícone de terminal É o atalho
+                            // para o app Remote Pi — azul = já aberto lá por este
+                            // caminho, verde = rodando, toque abre no app.
+                            const SizedBox(width: 8),
+                            _RemotePiChip(
+                              linked: _linked.contains(daemon.cwd),
+                              live: live,
+                              relayOnline: daemon.relayOnline,
+                              onTap: live
+                                  ? () => unawaited(_jumpToRemotePi(daemon))
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ícone de terminal no canto direito da linha de sessão. É o único atalho para
+/// o app Remote Pi: azul (accent) = sessão já aberta lá por este caminho,
+/// verde (online) = rodando e o toque abre no app, cinza = host fora.
+class _RemotePiChip extends StatelessWidget {
+  const _RemotePiChip({
+    required this.linked,
+    required this.live,
+    required this.onTap,
+    this.relayOnline,
+  });
+
+  final bool linked;
+
+  final bool live;
+
+  final VoidCallback? onTap;
+
+  /// plan/123 L2 (narrow): relay reachability reported by the supervisor.
+  /// Null = host runs an older supervisor without the field.
+  final bool? relayOnline;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final tr = context.t.settings.remoteHosts.piDaemons;
+    // L2 colors: gray = host link down (no data), orange = daemon alive but
+    // its relay room is unreachable from Remote Pi app, green = healthy,
+    // blue = already opened there from this path.
+    final String message;
+    if (!live) {
+      message = tr.openInRemotePi;
+    } else if (relayOnline == false) {
+      message = tr.relayOffline;
+    } else {
+      message = tr.openInRemotePi;
+    }
+    final Color color;
+    if (!live) {
+      color = colors.text4;
+    } else if (linked) {
+      color = colors.accent;
+    } else if (relayOnline == false) {
+      color = colors.warn;
+    } else {
+      color = colors.online;
+    }
+    return AppTooltip(
+      message: message,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: message,
+        onTap: onTap,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(Icons.terminal, size: 16, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+}

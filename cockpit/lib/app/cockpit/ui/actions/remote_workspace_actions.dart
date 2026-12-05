@@ -187,17 +187,7 @@ Future<void> openRemoteFolder(
   final path = await showRemoteFolderPicker(
     context,
     hostName: host.name,
-    connect: () async {
-      final service = await vm.remoteHosts.fileServiceFor(host);
-      String initialPath;
-      try {
-        final home = await service.home();
-        initialPath = home.isNotEmpty ? home : '/';
-      } catch (_) {
-        initialPath = '/';
-      }
-      return (service: service, initialPath: initialPath);
-    },
+    connect: () => vm.remoteHosts.fileServiceFor(host),
   );
   if (path == null || !context.mounted) return;
   await vm.createRemoteWorkspace(hostId, path);

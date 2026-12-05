@@ -92,6 +92,9 @@ class ProjectsRail extends StatefulWidget {
     this.cockpit,
     required this.onSelectCockpit,
     required this.onNewWorkspace,
+    this.remoteHostRows,
+    this.remoteSessionsOf,
+    this.remoteHostNameOf,
     required this.onSelectRemote,
     required this.remoteGitInfoOf,
     required this.onRemoteWorkspaceAction,
@@ -116,6 +119,17 @@ class ProjectsRail extends StatefulWidget {
 
   /// "+": abre o menu Local vs Remoto, ancorado no [anchorContext] do botão.
   final void Function(BuildContext anchorContext) onNewWorkspace;
+  final Widget? remoteHostRows;
+
+  /// Sessões Pi do workspace (plano 123): a rail desenha o bloco devolvido
+  /// logo abaixo do card daquele workspace. `null` = workspace sem sessão.
+  final Widget? Function(Project workspace)? remoteSessionsOf;
+
+  /// Nome do host remoto a que o workspace está amarrado (nulo = local).
+  /// Vira um selo ao lado do nome do card: sem ele não dá pra saber, de
+  /// relance, se aquele workspace abre um terminal na máquina da mão ou
+  /// numa KaLi do outro lado do link.
+  final String? Function(Project workspace)? remoteHostNameOf;
 
   /// Git status do workspace remoto (badge abaixo do nome + branch do menu);
   /// `null` = sem git ou ainda carregando (lazy).
@@ -288,6 +302,7 @@ class _ProjectsRailState extends State<ProjectsRail> {
             child: _RemoteSlot(
               workspaceId: id,
               name: project.name,
+              hostName: widget.remoteHostNameOf?.call(project),
               colorValue: project.colorValue,
               imagePath: project.imagePath,
               selected: id == widget.selectedId,
@@ -411,6 +426,7 @@ class _ProjectsRailState extends State<ProjectsRail> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final projects = widget.projects;
+    final hostRows = widget.remoteHostRows;
     return Container(
       width: widget.width,
       decoration: BoxDecoration(
@@ -456,7 +472,7 @@ class _ProjectsRailState extends State<ProjectsRail> {
           // entram na lista `projects` abaixo, no realm ativo, reordenáveis e
           // arrastáveis igual aos locais (o loop ramifica por isRemoteTerminal).
           Expanded(
-            child: projects.isEmpty
+            child: projects.isEmpty && hostRows == null
                 ? const _EmptyRail()
                 : Scrollbar(
                     controller: _scroll,
@@ -471,9 +487,22 @@ class _ProjectsRailState extends State<ProjectsRail> {
                       child: ListView.builder(
                         controller: _scroll,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        itemCount: projects.length,
-                        itemBuilder: (context, i) =>
-                            _workspaceBlock(projects[i]),
+                        itemCount: projects.length + (hostRows == null ? 0 : 1),
+                        itemBuilder: (context, i) {
+                          final workspace = hostRows == null
+                              ? projects[i]
+                              : (i == 0 ? null : projects[i - 1]);
+                          if (workspace == null) return hostRows!;
+                          final block = _workspaceBlock(workspace);
+                          final sessions = widget.remoteSessionsOf?.call(
+                            workspace,
+                          );
+                          if (sessions == null) return block;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [block, sessions],
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -787,6 +816,7 @@ class _RemoteSlot extends StatelessWidget {
   const _RemoteSlot({
     required this.workspaceId,
     required this.name,
+    this.hostName,
     required this.colorValue,
     required this.imagePath,
     required this.selected,
@@ -810,6 +840,10 @@ class _RemoteSlot extends StatelessWidget {
 
   final String workspaceId;
   final String name;
+
+  /// Nome do host a que este workspace remoto está amarrado ("KaLi") — o selo
+  /// ao lado do nome. Nulo enquanto o host não resolve (host removido).
+  final String? hostName;
   final int colorValue;
 
   /// Realms de destino do "Move to realm" (vazio esconde o item). Thunk: varre
@@ -951,16 +985,26 @@ class _RemoteSlot extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        name,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.typo.body.copyWith(
-                          fontSize: 13.5,
-                          color: colors.text,
-                          fontWeight: selected
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.typo.body.copyWith(
+                                fontSize: 13.5,
+                                color: colors.text,
+                                fontWeight: selected
+                                    ? FontWeight.w500
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                          if (hostName != null) ...[
+                            const SizedBox(width: 6),
+                            _RemoteHostBadge(name: hostName!),
+                          ],
+                        ],
                       ),
                       // Mesmo badge do local: branch + contador de sujeira,
                       // quando o git remoto já foi lido (lazy); multirepo mostra
@@ -2255,6 +2299,43 @@ class _WorkspaceDragChip extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: context.typo.label.copyWith(color: colors.text),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Selo do host remoto ao lado do nome do workspace ("KaLi").
+///
+/// Deliberadamente minúsculo: é contexto, não informação de estado (o estado
+/// já vive no ponto colorido da linha do host). Usa `Icons.dns` — o mesmo
+/// ícone que marca a linha de host no rail — pra ligar visualmente os dois.
+class _RemoteHostBadge extends StatelessWidget {
+  const _RemoteHostBadge({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: colors.panel2,
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: colors.border2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.dns, size: 9, color: colors.text3),
+          const SizedBox(width: 3),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9, height: 1.2, color: colors.text3),
           ),
         ],
       ),

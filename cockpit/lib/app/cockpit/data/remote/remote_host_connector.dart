@@ -98,6 +98,7 @@ class RemoteHostConnector {
     required this.localServerBinaryResolver,
     this.passwordResolver,
     this.hostKeyPrompt,
+    this.onLinkSwitched,
     this.knownHosts = const SshKnownHosts(),
     bool Function()? isFocused,
   }) {
@@ -110,6 +111,20 @@ class RemoteHostConnector {
   static bool _alwaysFocused() => true;
 
   final RemoteHost host;
+
+  /// A abertura trocou o grupo (L↔N) por conta própria e deu certo? O
+  /// controller persiste a escolha para o rail mostrar o grupo real.
+  final void Function(RemoteLink link)? onLinkSwitched;
+
+  /// Host da tentativa atual — o mesmo registro, com o endpoint do grupo
+  /// substituído em `sshTarget`/`port`. Todo o caminho de abertura (known_hosts,
+  /// host key, forward, dartssh2) lê daqui, e não de [host].
+  RemoteHost get _dialHost => _dialTarget ?? host;
+  RemoteHost? _dialTarget;
+
+  /// Endereço que abriu a conexão atual (`null` antes da primeira abertura).
+  /// A UI usa para mostrar qual endereço do grupo conectou.
+  RemoteAddress? usedEndpoint;
 
   /// Política de retry (backoff + gate de foco). Ver [ReconnectScheduler].
   late final ReconnectScheduler _retry;
@@ -208,7 +223,27 @@ class RemoteHostConnector {
   /// preciso; usado pelo picker de pasta remota.
   Future<RemoteFileService> fileService() async {
     await ensure();
-    return RemoteFileService(_connection!);
+    return RemoteFileService(_connection!, onStale: invalidate);
+  }
+
+  /// Descarta a conexão atual para a próxima `ensure()` reabrir do zero.
+  ///
+  /// `isOpen` não basta: num par meio-morto o socket continua aberto, o
+  /// keepalive do dartssh2 fica esperando resposta numa fila sem deadline e
+  /// nenhum `done` dispara. Sem este descarte, `ensure()` reusaria o cadáver e
+  /// toda chamada RPC morreria no próprio deadline (era o que fazia o picker
+  /// de pasta remota estourar em 15 s e o Retry falhar de novo).
+  void invalidate() {
+    if (_disposed) return;
+    final connection = _connection;
+    _connection = null;
+    _service = null;
+    if (connection != null) {
+      unawaited(connection.close().catchError((Object _) {}));
+    }
+    if (phase == RemoteHostPhase.connected) {
+      _setPhase(RemoteHostPhase.reconnecting);
+    }
   }
 
   /// Serviço git do host (mesma conexão). Conecta se preciso.
@@ -229,7 +264,59 @@ class RemoteHostConnector {
     return RemoteDbService(_connection!);
   }
 
+  /// Abre a conexão tentando os endereços do grupo escolhido e, se nenhum
+  /// deles for alcançável, o outro grupo (L↔N) — uma vez só, sem pingue-pongue.
+  ///
+  /// O fallback existe porque o grupo é uma escolha do humano e ele esquece de
+  /// trocar: sair de casa com "L" selecionado deixaria o host inacessível até
+  /// alguém olhar a tela. Falha de CONFIANÇA (host key) não faz fallback — é
+  /// decisão do humano sobre aquela máquina, não sintoma de rede errada.
   Future<RemoteTerminalService> _open() async {
+    final primary = host.activeLink;
+    final secondary = primary == RemoteLink.lan
+        ? RemoteLink.wan
+        : RemoteLink.lan;
+    final tried = <String>{};
+    Object? firstError;
+    StackTrace? firstStack;
+
+    Future<RemoteTerminalService?> attempt(RemoteLink link) async {
+      for (final endpoint in host.endpointsFor(link)) {
+        if (!tried.add(endpoint.key)) continue;
+        try {
+          final service = await _openOn(host.forAddress(endpoint));
+          usedEndpoint = endpoint;
+          return service;
+        } on RemoteHostException catch (e, s) {
+          firstError ??= e;
+          firstStack ??= s;
+          if (e.kind != RemoteHostErrorKind.sshUnreachable) rethrow;
+        } on DartSshException catch (e, s) {
+          firstError ??= e;
+          firstStack ??= s;
+        }
+      }
+      return null;
+    }
+
+    final direct = await attempt(primary);
+    if (direct != null) return direct;
+    final viaOtherLink = await attempt(secondary);
+    if (viaOtherLink != null) {
+      onLinkSwitched?.call(usedEndpoint!.link);
+      return viaOtherLink;
+    }
+    final error = firstError;
+    if (error != null) Error.throwWithStackTrace(error, firstStack!);
+    _setPhase(RemoteHostPhase.failed);
+    throw const RemoteHostException(
+      RemoteHostErrorKind.sshUnreachable,
+      'no endpoint',
+    );
+  }
+
+  Future<RemoteTerminalService> _openOn(RemoteHost target) async {
+    _dialTarget = target;
     _setPhase(
       phase == RemoteHostPhase.connected
           ? RemoteHostPhase.reconnecting
@@ -289,11 +376,11 @@ class RemoteHostConnector {
     final SshTunnel tunnel;
     try {
       tunnel = await SshTunnel.open(
-        target: host.sshTarget,
+        target: _dialHost.sshTarget,
         remote: endpoint,
-        port: host.port,
+        port: _dialHost.port,
         password: _password,
-        identityFile: host.effectiveIdentityFile,
+        identityFile: _dialHost.effectiveIdentityFile,
       );
     } on SshTunnelException catch (e) {
       _setPhase(RemoteHostPhase.failed);
@@ -366,12 +453,12 @@ class RemoteHostConnector {
       String command, {
       List<int>? stdinBytes,
     }) => SshTunnel.capture(
-      host.sshTarget,
+      _dialHost.sshTarget,
       command,
       stdinBytes: stdinBytes,
-      port: host.port,
+      port: _dialHost.port,
       password: _password,
-      identityFile: host.effectiveIdentityFile,
+      identityFile: _dialHost.effectiveIdentityFile,
     );
 
     final HostProbe? probe;
@@ -398,10 +485,10 @@ class RemoteHostConnector {
     // Auth por senha já roda com `accept-new` no ssh (o canal de senha é o
     // próprio aceite); não duplicamos a pergunta.
     if (_password != null) return;
-    final status = await knownHosts.lookup(host.host, host.port);
+    final status = await knownHosts.lookup(_dialHost.host, _dialHost.port);
     if (status != SshHostKeyStatus.unknown) return;
 
-    final keys = await knownHosts.scan(host.host, host.port);
+    final keys = await knownHosts.scan(_dialHost.host, _dialHost.port);
     // Ninguém respondeu ao scan: não é problema de confiança, é host fora do
     // ar — deixa o ssh falhar e reportar o motivo real.
     if (keys.isEmpty) return;
@@ -412,7 +499,7 @@ class RemoteHostConnector {
       throw const RemoteHostException(RemoteHostErrorKind.hostKeyUnknown);
     }
     final verdict = await prompt(
-      SshKnownHosts.targetOf(host.host, host.port),
+      SshKnownHosts.targetOf(_dialHost.host, _dialHost.port),
       fingerprint,
     );
     if (verdict != HostKeyVerdict.trust) {
@@ -426,7 +513,7 @@ class RemoteHostConnector {
   /// chave trocada — o caso que nunca se aceita inline. Sem entrada, é host
   /// novo que o passo de confiança não cobriu (scan sem resposta).
   Future<RemoteHostErrorKind> _classifyHostKeyFailure() async {
-    final status = await knownHosts.lookup(host.host, host.port);
+    final status = await knownHosts.lookup(_dialHost.host, _dialHost.port);
     return status == SshHostKeyStatus.known
         ? RemoteHostErrorKind.hostKeyChanged
         : RemoteHostErrorKind.hostKeyUnknown;
@@ -468,10 +555,11 @@ class RemoteHostConnector {
 
   Future<SshWorkerConnection> _mobileSshWorker(String? password) async {
     // sshTarget é `user@host` (sem porta); a porta vive em host.port.
-    if (host.user.isEmpty || host.host.isEmpty) {
+    final target = _dialHost;
+    if (target.user.isEmpty || target.host.isEmpty) {
       throw const DartSshException('ssh_target_no_user');
     }
-    final endpoint = SshEndpoint(host.user, host.host, host.port);
+    final endpoint = SshEndpoint(target.user, target.host, target.port);
     // Chave privada e host key ficam na isolate principal (Keychain é plugin
     // Flutter): a chave vai em PEM pro worker; a host key volta como pergunta.
     final hostKeys = MobileSshHostKeyStore();

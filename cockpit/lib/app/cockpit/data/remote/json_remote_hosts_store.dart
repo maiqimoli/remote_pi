@@ -11,6 +11,7 @@ class JsonRemoteHostsStore implements RemoteHostsStore {
 
   static const String _key = 'remote_hosts';
   static const String _pinsKey = 'remote_workspace_pins';
+  static const String _linkedKey = 'remote_pi_linked_cwds';
 
   @override
   List<RemoteHost> hosts() {
@@ -55,5 +56,22 @@ class JsonRemoteHostsStore implements RemoteHostsStore {
   Future<void> removePin(String id) {
     final all = pins().where((p) => p.id != id);
     return _store.put(_pinsKey, [for (final p in all) p.toJson()]);
+  }
+
+  @override
+  List<String> linkedPiCwds() {
+    final raw = _store.get(_linkedKey);
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is String) item,
+    ];
+  }
+
+  @override
+  Future<void> markPiLinked(String cwd) async {
+    final all = linkedPiCwds();
+    if (all.contains(cwd)) return;
+    return _store.put(_linkedKey, [...all, cwd]);
   }
 }

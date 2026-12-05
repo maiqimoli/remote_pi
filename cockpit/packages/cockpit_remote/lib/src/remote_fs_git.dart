@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -8,13 +9,20 @@ import 'remote_connection.dart';
 /// [FileService] via protocolo (Wave 3). Reidrata as exceptions tipadas a
 /// partir do `code` do servidor, pra UI tratar igual ao caminho local.
 class RemoteFileService implements FileService, ExclusiveFileCreator {
-  RemoteFileService(this._connection);
+  RemoteFileService(this._connection, {this.onStale});
 
   final RemoteConnection _connection;
 
+  /// Avisado quando uma chamada estoura o deadline. O transporte pode seguir
+  /// `isOpen` num par meio-morto (o socket não fecha e o keepalive do dartssh2
+  /// espera resposta numa fila sem deadline), então quem abriu a conexão
+  /// precisa descartá-la em vez de reusar o cadáver no próximo retry.
+  final void Function()? onStale;
+  static const _folderTimeout = Duration(seconds: 15);
+
   @override
   Future<List<FileEntry>> list(String path) async {
-    final data = await _call('fs.list', {'path': path});
+    final data = await _call('fs.list', {'path': path}, _folderTimeout);
     return [
       for (final e in (data['entries'] as List).cast<Map>())
         FileEntry.fromJson(e.cast<String, Object?>()),
@@ -29,7 +37,7 @@ class RemoteFileService implements FileService, ExclusiveFileCreator {
 
   @override
   Future<String> home() async {
-    final data = await _call('fs.home', const {});
+    final data = await _call('fs.home', const {}, _folderTimeout);
     return data['home'] as String? ?? '';
   }
 
@@ -65,11 +73,15 @@ class RemoteFileService implements FileService, ExclusiveFileCreator {
 
   Future<Map<String, Object?>> _call(
     String method,
-    Map<String, Object?> params,
-  ) async {
+    Map<String, Object?> params, [
+    Duration? timeout,
+  ]) async {
     try {
-      return ((await _connection.call(method, params)) as Map)
+      return ((await _connection.call(method, params, timeout)) as Map)
           .cast<String, Object?>();
+    } on TimeoutException {
+      onStale?.call();
+      rethrow;
     } on RemoteRpcException catch (e) {
       throw FileException(_fileKind(e.code), e.detail);
     }

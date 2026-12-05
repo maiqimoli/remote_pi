@@ -11,6 +11,66 @@ enum RemoteHostAuth {
   password,
 }
 
+/// Grupo de endereços do host: rede local (casa/escritório) ou externa.
+///
+/// Quem escolhe é o humano, no rail (botão L/N) — o app não adivinha "onde
+/// estou". Cada grupo aceita mais de um endereço e o connector tenta na ordem
+/// cadastrada (ex.: domínio DDNS e, quando ele não resolve naquela rede, o
+/// IPv6 literal).
+enum RemoteLink { lan, wan }
+
+/// Um endereço SSH concreto do host, com o grupo a que pertence.
+class RemoteAddress {
+  const RemoteAddress({
+    required this.link,
+    required this.host,
+    this.port = 22,
+  });
+
+  final RemoteLink link;
+
+  /// Host puro (`192.168.31.40`, `kali.clawedu.xin`, `2408:...::23f`), sem
+  /// `user@` — o usuário vive no [RemoteHost.sshTarget].
+  final String host;
+
+  final int port;
+
+  /// Identidade estável do endereço (dedupe na UI, mensagens de erro, testes).
+  String get key => '${link.name}:$host:$port';
+
+  RemoteAddress copyWith({RemoteLink? link, String? host, int? port}) =>
+      RemoteAddress(
+        link: link ?? this.link,
+        host: host ?? this.host,
+        port: port ?? this.port,
+      );
+
+  factory RemoteAddress.fromJson(Map<String, Object?> json) => RemoteAddress(
+    link: (json['link'] as String?) == 'lan' ? RemoteLink.lan : RemoteLink.wan,
+    host: (json['host'] as String? ?? '').trim(),
+    port: (json['port'] as num?)?.toInt() ?? 22,
+  );
+
+  Map<String, Object?> toJson() => {
+    'link': link.name,
+    'host': host,
+    'port': port,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is RemoteAddress &&
+      other.link == link &&
+      other.host == host &&
+      other.port == port;
+
+  @override
+  int get hashCode => Object.hash(link, host, port);
+
+  @override
+  String toString() => 'RemoteAddress($key)';
+}
+
 /// Host remoto registrado no cliente (plano 58, decisão C): o cliente
 /// persiste APENAS isto — id, nome de exibição e endpoint SSH. Realms,
 /// workspaces e estado de sessão vivem no host dono. A senha (quando
@@ -23,6 +83,8 @@ class RemoteHost {
     this.port = 22,
     this.auth = RemoteHostAuth.key,
     this.identityFile,
+    this.endpoints = const [],
+    this.activeLink = RemoteLink.wan,
   });
 
   /// UUID estável do registro (não muda se o endpoint mudar).
@@ -54,6 +116,13 @@ class RemoteHost {
   /// respeitando o `~/.ssh/config`.
   final String? identityFile;
 
+  /// Endereços cadastrados, agrupados por [RemoteLink]. Vazio em registros
+  /// antigos — aí `sshTarget`/`port` valem para os dois grupos.
+  final List<RemoteAddress> endpoints;
+
+  /// Grupo escolhido por último (botão L/N do rail).
+  final RemoteLink activeLink;
+
   /// `user` do `user@host` (vazio se não houver `@`).
   String get user {
     final at = sshTarget.indexOf('@');
@@ -82,12 +151,56 @@ class RemoteHost {
     return File(private).existsSync() ? private : path;
   }
 
+  /// O host tem endereço cadastrado para [link]?
+  bool hasLink(RemoteLink link) => endpoints.any((e) => e.link == link);
+
+  /// Endereços a tentar para [link], na ordem cadastrada.
+  ///
+  /// Registro antigo (sem [endpoints]) só usa o alvo legado no grupo ativo:
+  /// devolvê-lo nos dois grupos faria o fallback rediscar o MESMO endereço e
+  /// trocar o L/N sozinho por causa de uma falha passageira.
+  List<RemoteAddress> endpointsFor(RemoteLink link) {
+    final list = [for (final e in endpoints) if (e.link == link) e];
+    if (list.isNotEmpty) return list;
+    if (endpoints.isEmpty && link == activeLink && host.isNotEmpty) {
+      return [RemoteAddress(link: link, host: host, port: port)];
+    }
+    return const [];
+  }
+
+  /// Grupos que têm endereço (a UI mostra L e/ou N conforme isto).
+  ///
+  /// Host antigo sem [endpoints] não mostra L/N: os dois botões apontariam para
+  /// o mesmo endereço. Eles aparecem quando o usuário cadastra os endereços em
+  /// «editar host».
+  List<RemoteLink> get availableLinks => [
+    for (final link in RemoteLink.values)
+      if (hasLink(link)) link,
+  ];
+
+  /// O mesmo host apontando para [endpoint].
+  ///
+  /// O connector abre o túnel por este `sshTarget`/`port` e o resto do código
+  /// (known_hosts, host key, forward) não precisa saber que existem grupos.
+  RemoteHost forAddress(RemoteAddress endpoint) => RemoteHost(
+    id: id,
+    name: name,
+    sshTarget: user.isEmpty ? endpoint.host : '$user@${endpoint.host}',
+    port: endpoint.port,
+    auth: auth,
+    identityFile: identityFile,
+    endpoints: endpoints,
+    activeLink: endpoint.link,
+  );
+
   RemoteHost copyWith({
     String? name,
     String? sshTarget,
     int? port,
     RemoteHostAuth? auth,
     String? identityFile,
+    List<RemoteAddress>? endpoints,
+    RemoteLink? activeLink,
   }) => RemoteHost(
     id: id,
     name: name ?? this.name,
@@ -95,6 +208,8 @@ class RemoteHost {
     port: port ?? this.port,
     auth: auth ?? this.auth,
     identityFile: identityFile ?? this.identityFile,
+    endpoints: endpoints ?? this.endpoints,
+    activeLink: activeLink ?? this.activeLink,
   );
 
   factory RemoteHost.fromJson(Map<String, Object?> json) {
@@ -123,6 +238,23 @@ class RemoteHost {
       identityFile: (json['identity'] as String?)?.trim().isEmpty ?? true
           ? null
           : (json['identity'] as String).trim(),
+      endpoints: [
+        for (final item in (json['endpoints'] as List?) ?? const [])
+          if (item is Map)
+            RemoteAddress.fromJson(item.cast<String, Object?>()),
+      ],
+      // Registro antigo sem `active`: endereço de rede privada é LAN — é o
+      // caso do KaLi em casa, e evita o rail abrir dizendo "NET" para ele.
+      activeLink: switch (json['active'] as String?) {
+        'lan' => RemoteLink.lan,
+        'wan' => RemoteLink.wan,
+        // `target` ainda tem o `user@` — a heurística olha só o host.
+        _ => _looksPrivate(
+          target.substring(target.lastIndexOf('@') + 1),
+        )
+            ? RemoteLink.lan
+            : RemoteLink.wan,
+      },
     );
   }
 
@@ -133,5 +265,25 @@ class RemoteHost {
     'port': port,
     'auth': auth == RemoteHostAuth.password ? 'password' : 'key',
     if (identityFile != null) 'identity': identityFile,
+    if (endpoints.isNotEmpty) 'endpoints': [for (final e in endpoints) e.toJson()],
+    'active': activeLink.name,
   };
+
+  /// Heurística só para MIGRAR registro antigo (sem `active`): RFC1918,
+  /// loopback, link-local e ULA são LAN. Não é usada em mais lugar nenhum.
+  static bool _looksPrivate(String host) {
+    final h = host.toLowerCase();
+    if (h == 'localhost' || h == '::1') return true;
+    if (h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) {
+      return true;
+    }
+    if (h.startsWith('10.') || h.startsWith('127.') || h.startsWith('192.168.')) {
+      return true;
+    }
+    if (h.startsWith('172.')) {
+      final second = int.tryParse(h.split('.').elementAtOrNull(1) ?? '');
+      return second != null && second >= 16 && second <= 31;
+    }
+    return false;
+  }
 }

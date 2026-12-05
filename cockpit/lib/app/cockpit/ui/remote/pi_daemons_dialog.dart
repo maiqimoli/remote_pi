@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cockpit/app/cockpit/data/remote/pi_daemon_client.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemon_scope.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/confirm_dialog.dart';
 import 'package:cockpit/app/core/ui/themes/themes.dart';
 import 'package:cockpit/i18n/strings.g.dart';
@@ -11,12 +12,19 @@ Future<void> showPiDaemonsDialog(
   required String hostName,
   required String sshTarget,
   required PiDaemonClient client,
+  // Plan 123 W9: host-level entries keep the default (whole host); the
+  // workspace π entry passes a directory scope.
+  PiDaemonScope scope = const PiDaemonScope.host(),
 }) => showDialog<void>(
   context: context,
   barrierColor: context.colors.scrim,
   barrierDismissible: false,
-  builder: (_) =>
-      PiDaemonsDialog(hostName: hostName, sshTarget: sshTarget, client: client),
+  builder: (_) => PiDaemonsDialog(
+    hostName: hostName,
+    sshTarget: sshTarget,
+    client: client,
+    scope: scope,
+  ),
 );
 
 class PiDaemonsDialog extends StatefulWidget {
@@ -25,11 +33,13 @@ class PiDaemonsDialog extends StatefulWidget {
     required this.hostName,
     required this.sshTarget,
     required this.client,
+    this.scope = const PiDaemonScope.host(),
   });
 
   final String hostName;
   final String sshTarget;
   final PiDaemonClient client;
+  final PiDaemonScope scope;
 
   @override
   State<PiDaemonsDialog> createState() => _PiDaemonsDialogState();
@@ -53,7 +63,7 @@ class _PiDaemonsDialogState extends State<PiDaemonsDialog> {
 
   Future<void> _read() async {
     try {
-      final daemons = await widget.client.list();
+      final daemons = widget.scope.filter(await widget.client.list());
       if (!mounted) return;
       setState(() {
         _daemons = daemons;
@@ -224,7 +234,7 @@ class _PiDaemonsDialogState extends State<PiDaemonsDialog> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    daemon.cwd,
+                    widget.scope.displayPath(daemon.cwd),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.typo.label.copyWith(color: colors.text2),
@@ -334,6 +344,30 @@ class _PiDaemonsDialogState extends State<PiDaemonsDialog> {
                             color: colors.text2,
                           ),
                         ),
+                        if (!widget.scope.isHost) ...[
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Text(
+                                tr.cwdLabel,
+                                style: context.typo.label.copyWith(
+                                  color: colors.text3,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  widget.scope.root!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.typo.label.copyWith(
+                                    color: colors.text2,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         if (_loading || _applying)
                           Semantics(
@@ -365,7 +399,7 @@ class _PiDaemonsDialogState extends State<PiDaemonsDialog> {
                             _listError == null &&
                             daemons?.isEmpty == true)
                           Text(
-                            tr.empty,
+                            widget.scope.isHost ? tr.empty : tr.workspaceEmpty,
                             style: context.typo.body.copyWith(
                               color: colors.text2,
                             ),

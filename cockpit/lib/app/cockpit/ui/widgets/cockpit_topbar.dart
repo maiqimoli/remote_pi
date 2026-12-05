@@ -24,6 +24,7 @@ class CockpitTopbar extends StatelessWidget {
     required this.onToggleRail,
     required this.onToggleTree,
     this.filesEnabled = true,
+    this.piEntry,
   });
 
   final String projectName;
@@ -35,6 +36,10 @@ class CockpitTopbar extends StatelessWidget {
   /// Habilita o botão de árvore de arquivos. `false` no workspace de sistema
   /// "Cockpit" (sem pasta → sem árvore): o botão fica visível porém inerte.
   final bool filesEnabled;
+
+  /// Plan 123 W9: `π` entry for the selected remote workspace, placed right
+  /// after the project name. `null` (or a zero-size widget) hides it.
+  final Widget? piEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +75,10 @@ class CockpitTopbar extends StatelessWidget {
           projectName,
           style: context.typo.title.copyWith(fontSize: 14, color: colors.text),
         ),
+        if (piEntry case final piEntry?) ...[
+          const SizedBox(width: 8),
+          piEntry,
+        ],
         const Spacer(),
         _IconBtn(
           icon: Icons.view_sidebar_outlined,

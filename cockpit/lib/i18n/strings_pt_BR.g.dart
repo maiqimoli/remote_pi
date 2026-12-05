@@ -1234,6 +1234,9 @@ class _Translations$cockpit$topbar$pt_BR extends Translations$cockpit$topbar$en 
 	@override String get toggleFiles => 'Mostrar/ocultar arquivos';
 	@override String get filesUnavailable => 'Arquivos indisponíveis no Cockpit';
 	@override String get hideKeyboard => 'Baixar teclado';
+	@override String get piSessions => 'Sessões Pi';
+	@override String get piSessionsNoHost => 'Este workspace não está vinculado a um host SSH, então não é possível listar suas sessões Pi.';
+	@override String get piSessionsNoRoot => 'Este workspace não tem diretório remoto, então não é possível listar suas sessões Pi.';
 }
 
 // Path: cockpit.tasks
@@ -1297,6 +1300,14 @@ class _Translations$cockpit$remoteHost$pt_BR extends Translations$cockpit$remote
 
 	// Translations
 	@override String get addHost => 'Adicionar host remoto';
+	@override String get linkLan => 'L · LAN';
+	@override String get linkWan => 'N · Remoto';
+	@override String get addressesLan => 'Endereço LAN';
+	@override String get addressesWan => 'Endereços remotos (tentados em ordem)';
+	@override String get addAddress => 'Adicionar endereço';
+	@override String get errAddress => 'Informe ao menos um endereço.';
+	@override String switchedLink({required Object link}) => 'Mudou para ${link}';
+	@override String get removeHost => 'Remover host';
 	@override String get hostName => 'Nome';
 	@override String get sshTarget => 'Destino SSH (usuário@host)';
 	@override String connecting({required Object host}) => 'Conectando a ${host}…';
@@ -2172,11 +2183,15 @@ class _Translations$settings$remoteHosts$piDaemons$pt_BR extends Translations$se
 	@override String get start => 'Iniciar';
 	@override String get stop => 'Parar';
 	@override String get restart => 'Reiniciar';
+	@override String get openInRemotePi => 'Abrir no Remote Pi';
+	@override String get relayOffline => 'Inacessível pelo Remote Pi (relay offline)';
+	@override String get openInRemotePiMissing => 'App Remote Pi nao encontrado - instale ou abra uma vez.';
 	@override String get running => 'Em execução';
 	@override String get stopped => 'Parado';
 	@override String get starting => 'Iniciando';
 	@override String get crashed => 'Falhou';
 	@override String get cwdLabel => 'Diretório';
+	@override String get workspaceEmpty => 'Ainda não há sessões Pi registradas neste workspace.';
 	@override String pid({required Object value}) => 'PID ${value}';
 	@override String confirmStop({required Object name}) => 'Parar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.';
 	@override String confirmRestart({required Object name}) => 'Reiniciar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.';
@@ -2821,6 +2836,9 @@ extension on TranslationsPtBr {
 			'cockpit.topbar.toggleFiles' => 'Mostrar/ocultar arquivos',
 			'cockpit.topbar.filesUnavailable' => 'Arquivos indisponíveis no Cockpit',
 			'cockpit.topbar.hideKeyboard' => 'Baixar teclado',
+			'cockpit.topbar.piSessions' => 'Sessões Pi',
+			'cockpit.topbar.piSessionsNoHost' => 'Este workspace não está vinculado a um host SSH, então não é possível listar suas sessões Pi.',
+			'cockpit.topbar.piSessionsNoRoot' => 'Este workspace não tem diretório remoto, então não é possível listar suas sessões Pi.',
 			'cockpit.tasks.hotReload' => 'Hot reload',
 			'cockpit.tasks.hotRestart' => 'Hot restart',
 			'cockpit.tasks.toggleDebugPaint' => 'Alternar debug paint',
@@ -2839,6 +2857,14 @@ extension on TranslationsPtBr {
 			'cockpit.terminal.cwdFallbackWarning' => ({required Object requested, required Object path}) => 'Aviso: a pasta "${requested}" não existe. Este terminal abriu em "${path}".',
 			'cockpit.terminal.workspaceEnvTracked' => ({required Object keys}) => 'Aviso: o .env.cockpit está rastreado pelo git (veio com o repositório). Injetado: ${keys}',
 			'cockpit.remoteHost.addHost' => 'Adicionar host remoto',
+			'cockpit.remoteHost.linkLan' => 'L · LAN',
+			'cockpit.remoteHost.linkWan' => 'N · Remoto',
+			'cockpit.remoteHost.addressesLan' => 'Endereço LAN',
+			'cockpit.remoteHost.addressesWan' => 'Endereços remotos (tentados em ordem)',
+			'cockpit.remoteHost.addAddress' => 'Adicionar endereço',
+			'cockpit.remoteHost.errAddress' => 'Informe ao menos um endereço.',
+			'cockpit.remoteHost.switchedLink' => ({required Object link}) => 'Mudou para ${link}',
+			'cockpit.remoteHost.removeHost' => 'Remover host',
 			'cockpit.remoteHost.hostName' => 'Nome',
 			'cockpit.remoteHost.sshTarget' => 'Destino SSH (usuário@host)',
 			'cockpit.remoteHost.connecting' => ({required Object host}) => 'Conectando a ${host}…',
@@ -3238,6 +3264,8 @@ extension on TranslationsPtBr {
 			'settings.page.automations.model' => 'Modelo',
 			'settings.page.automations.modelUnavailable' => 'A lista de modelos fica indisponível até o harness ser encontrado.',
 			'settings.page.automations.modelCliOnly' => 'Este harness usa o modelo padrão da própria CLI.',
+			_ => null,
+		} ?? switch (path) {
 			'settings.page.automations.modelCliDefault' => 'Padrão da CLI',
 			'settings.page.automations.modelAuto' => 'Auto',
 			'settings.page.automations.modelSearch' => ({required Object count}) => 'Buscar entre ${count} modelos…',
@@ -3249,8 +3277,6 @@ extension on TranslationsPtBr {
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => 'O modelo "${model}" não está mais disponível para ${harness}. Usando o padrão da CLI; escolha outro modelo em Configurações se precisar.',
 			'settings.page.automations.recommendedSuffix' => 'Recomendado',
 			'settings.remoteHosts.piDaemons.entry' => 'Gerenciar sessões Pi',
-			_ => null,
-		} ?? switch (path) {
 			'settings.remoteHosts.piDaemons.sshTarget' => ({required Object target}) => 'Destino SSH: ${target}',
 			'settings.remoteHosts.piDaemons.settingsHint' => 'Use Gerenciar sessões Pi no host para ver o status ou iniciar o Pi. Não é preciso abrir um workspace.',
 			'settings.remoteHosts.piDaemons.remotePiHint' => 'Próximo passo: abra o Remote Pi e encontre as sessões Pi deste host na lista de conversas para começar a conversar.',
@@ -3264,11 +3290,15 @@ extension on TranslationsPtBr {
 			'settings.remoteHosts.piDaemons.start' => 'Iniciar',
 			'settings.remoteHosts.piDaemons.stop' => 'Parar',
 			'settings.remoteHosts.piDaemons.restart' => 'Reiniciar',
+			'settings.remoteHosts.piDaemons.openInRemotePi' => 'Abrir no Remote Pi',
+			'settings.remoteHosts.piDaemons.relayOffline' => 'Inacessível pelo Remote Pi (relay offline)',
+			'settings.remoteHosts.piDaemons.openInRemotePiMissing' => 'App Remote Pi nao encontrado - instale ou abra uma vez.',
 			'settings.remoteHosts.piDaemons.running' => 'Em execução',
 			'settings.remoteHosts.piDaemons.stopped' => 'Parado',
 			'settings.remoteHosts.piDaemons.starting' => 'Iniciando',
 			'settings.remoteHosts.piDaemons.crashed' => 'Falhou',
 			'settings.remoteHosts.piDaemons.cwdLabel' => 'Diretório',
+			'settings.remoteHosts.piDaemons.workspaceEmpty' => 'Ainda não há sessões Pi registradas neste workspace.',
 			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
 			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => 'Parar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.',
 			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => 'Reiniciar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.',

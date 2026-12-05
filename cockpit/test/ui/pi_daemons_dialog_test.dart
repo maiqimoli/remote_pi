@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cockpit/app/cockpit/data/remote/pi_daemon_client.dart';
 import 'package:cockpit/app/cockpit/ui/remote/pi_daemons_dialog.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemon_scope.dart';
 import 'package:cockpit/app/core/ui/themes/themes.dart';
 import 'package:cockpit/i18n/strings.g.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ Future<void> _open(
   WidgetTester tester,
   PiDaemonClient client, {
   double textScale = 1,
+  PiDaemonScope scope = const PiDaemonScope.host(),
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(320, 500);
@@ -46,6 +48,7 @@ Future<void> _open(
                   hostName: 'KaLi',
                   sshTarget: 'moli@kali.clawedu.xin:3022',
                   client: client,
+                  scope: scope,
                 ),
                 child: const Text('Open'),
               ),
@@ -268,4 +271,116 @@ void main() {
     expect(find.textContaining('It was not retried'), findsOneWidget);
     expect(find.text('Running · PID 42'), findsOneWidget);
   });
+
+  group('workspace scope (plan 123 W9)', () {
+    const daemons =
+        '{"ok":true,"data":{"daemons":['
+        '{"id":"0000a001","name":"Root","cwd":"/srv/QingTeng","state":"running","pid":42},'
+        '{"id":"0000a002","name":"Sub","cwd":"/srv/QingTeng/packages/app","state":"stopped"},'
+        '{"id":"0000b001","name":"Sibling","cwd":"/srv/QingTeng-old","state":"running","pid":43},'
+        '{"id":"0000c001","name":"Elsewhere","cwd":"/home/moli/other","state":"crashed"}'
+        ']}}';
+
+    testWidgets('lists only sessions in the project root or below it', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      await _open(
+        tester,
+        PiDaemonClient((command) async {
+          calls.add(command.split('; exec ').last.split(' ').skip(1).join(' '));
+          return (0, daemons, '');
+        }),
+        scope: PiDaemonScope.forWorkspace('/srv/QingTeng/')!,
+      );
+      expect(calls, ['list']);
+      expect(find.text('Pi sessions on KaLi'), findsOneWidget);
+      expect(find.text('Directory'), findsNWidgets(3));
+      expect(find.text('/srv/QingTeng'), findsOneWidget);
+      expect(find.text('Root'), findsOneWidget);
+      expect(find.text('Sub'), findsOneWidget);
+      expect(find.text('Sibling'), findsNothing);
+      expect(find.text('Elsewhere'), findsNothing);
+      expect(find.text('/srv/QingTeng-old'), findsNothing);
+      // Running sessions inside the scope keep the Remote Pi guidance.
+      expect(find.textContaining('open Remote Pi'), findsOneWidget);
+      expect(find.textContaining('No Pi sessions'), findsNothing);
+    });
+
+    testWidgets('stop targets the selected session id only', (tester) async {
+      final calls = <String>[];
+      await _open(
+        tester,
+        PiDaemonClient((command) async {
+          calls.add(command.split('; exec ').last.split(' ').skip(1).join(' '));
+          return (0, daemons, '');
+        }),
+        scope: PiDaemonScope.forWorkspace('/srv/QingTeng')!,
+      );
+      await tester.tap(find.widgetWithText(GhostButton, 'Stop'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(DestructiveButton, 'Stop'));
+      await tester.pumpAndSettle();
+      expect(calls, ['list', 'stop 0000a001', 'list']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no matching session shows the workspace empty text', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      await _open(
+        tester,
+        PiDaemonClient((command) async {
+          calls.add(command);
+          return (0, daemons, '');
+        }),
+        scope: PiDaemonScope.forWorkspace('/srv/other')!,
+      );
+      expect(calls, hasLength(1));
+      expect(
+        find.textContaining('No Pi sessions are registered in this workspace'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('No Pi sessions are registered on this host'),
+        findsNothing,
+      );
+      expect(find.text('Root'), findsNothing);
+      expect(find.textContaining('open Remote Pi'), findsNothing);
+      expect(find.text('Start'), findsNothing);
+    });
+
+    testWidgets('SSH failure in a workspace scope shows the error, not rows', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        PiDaemonClient((_) async => throw PiDaemonFailure.connection),
+        scope: PiDaemonScope.forWorkspace('/srv/QingTeng')!,
+      );
+      expect(
+        find.textContaining('accepts this device’s SSH key'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No Pi sessions'), findsNothing);
+      expect(find.text('Root'), findsNothing);
+      expect(find.text('/srv/QingTeng'), findsOneWidget);
+    });
+
+    testWidgets('host-level scope still lists every session of the host', (
+      tester,
+    ) async {
+      await _open(tester, PiDaemonClient((_) async => (0, daemons, '')));
+      expect(find.text('Root'), findsOneWidget);
+      expect(find.text('Sub'), findsOneWidget);
+      expect(find.text('Sibling'), findsOneWidget);
+      expect(find.text('Elsewhere'), findsOneWidget);
+      // Host scope has no header, so the absolute path appears once — on the
+      // row that actually lives there.
+      expect(find.text('/srv/QingTeng'), findsOneWidget);
+      expect(find.text('Directory'), findsNWidgets(4));
+    });
+  });
 }
+
