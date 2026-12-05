@@ -61,20 +61,14 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   /// Effective relay URL the app is connecting to right now.
   String get effectiveRelayUrl => resolveRelayUrl(_prefs);
 
-  /// User-set override for the relay URL. If `null`, the app is using the
-  /// default endpoint [kDefaultRelayUrl].
-  String get relayUrlOverride => _prefs.relayUrl ?? kDefaultRelayUrl;
+  /// Initial value for the relay form, including the effective default.
+  String get relayUrlOverride => effectiveRelayUrl;
 
   /// Remembered relay endpoints (chips in the relay section).
   List<RelayEntry> get relayHistory => _prefs.relayHistory;
 
-  /// Make sure the seed endpoints and the current relay are in the
-  /// history so the chips offer LAN / domain / official out of the box.
-  Future<void> ensureRelayHistory(List<String> seeds, String current) async {
-    for (final u in <String>[current, ...seeds]) {
-      await _prefs.addRelayHistory(u);
-    }
-  }
+  /// Offer the same relay presets as the Home and Chat picker.
+  Future<void> ensureRelayHistory() => RelaySwitcher(_conn, _prefs).ensureSeeds();
 
   Future<void> removeRelayHistory(String url) => _prefs.removeRelayHistory(url);
 

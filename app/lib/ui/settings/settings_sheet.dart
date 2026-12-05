@@ -53,31 +53,36 @@ Future<void> showSettingsSheet(BuildContext context) {
 Iterable<({RelayEntry entry, bool urlOnly})> _relayPickerRows(
   List<RelayEntry> history,
 ) sync* {
-  // Match Settings: use the preset only while its saved label is LAN.
+  // Match Settings: one row per preset label, canonical URL wins; legacy
+  // duplicates (NETS, the old :3000 NET) stay in history for fallback but
+  // collapse into the single NET row. Custom LANs still show by URL.
   RelayEntry? lan;
   RelayEntry? net;
   RelayEntry? netV6;
-  RelayEntry? nets;
   final extras = <String, RelayEntry>{};
+  const collapsed = {'NET', 'NETv6', 'NETV6', 'NETS'};
   for (final entry in history) {
     if (extras.containsKey(entry.url)) continue;
     extras[entry.url] = entry;
     switch (entry.label) {
       case 'LAN':
         if (lan == null || entry.url == kLanRelayUrl) lan = entry;
-      case 'NET':
-        net ??= entry;
+      case 'NET' || 'NETS':
+        if (net == null || relayPresetUrl(entry.url) == kDefaultRelayUrl) {
+          net = entry;
+        }
       case 'NETv6' || 'NETV6':
-        netV6 ??= entry;
-      case 'NETS':
-        nets ??= entry;
+        if (netV6 == null || relayPresetUrl(entry.url) == kNetV6RelayUrl) {
+          netV6 = entry;
+        }
     }
   }
-  for (final entry in [lan, net, netV6, nets].nonNulls) {
+  for (final entry in [lan, net, netV6].nonNulls) {
     extras.remove(entry.url);
     yield (entry: entry, urlOnly: false);
   }
   for (final entry in extras.values) {
+    if (collapsed.contains(entry.label)) continue;
     yield (entry: entry, urlOnly: entry.label == 'LAN');
   }
 }

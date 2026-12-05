@@ -140,7 +140,6 @@ class _RelaySection extends StatefulWidget {
 }
 
 class _RelaySectionState extends State<_RelaySection> {
-  static const _presetLanUrl = 'http://192.168.31.11:3000';
 
   late final TextEditingController _ctrl;
   late final TextEditingController _labelCtrl;
@@ -186,12 +185,7 @@ class _RelaySectionState extends State<_RelaySection> {
   }
 
   Future<void> _ensureHistory(SettingsViewModel vm) async {
-    const seeds = <String>[
-      _presetLanUrl,
-      'http://relay.clawedu.xin:3000',
-      'https://relay-rp1.jacobmoura.work',
-    ];
-    await vm.ensureRelayHistory(seeds, _ctrl.text);
+    await vm.ensureRelayHistory();
     if (mounted) setState(() {});
     final cur = _labelOf(vm, vm.relayUrlOverride);
     if (_labelCtrl.text.trim().isEmpty && cur.isNotEmpty) {
@@ -217,15 +211,31 @@ class _RelaySectionState extends State<_RelaySection> {
     for (final entry in history) {
       if (entry.label != 'LAN') continue;
       lan ??= entry;
-      if (entry.url == _presetLanUrl) {
+      if (entry.url == kLanRelayUrl) {
         lan = entry;
         break;
       }
     }
-    final entries = [
-      if (lan != null) lan,
+    // One chip per following label: the canonical preset URL wins over
+    // legacy duplicates (NETS / NET-HTTPS / the old :3000 NET collapse
+    // into NET); collapsed entries stay in history for fallback.
+    RelayEntry? pickFollowing(String label) {
+      final canonical = kRelayPresets.entries
+          .where((e) => e.value == label)
+          .map((e) => e.key)
+          .firstOrNull;
+      RelayEntry? pick;
+      for (final entry in history.where((e) => displayLabel(e) == label)) {
+        pick ??= entry;
+        if (relayPresetUrl(entry.url) == canonical) return entry;
+      }
+      return pick;
+    }
+
+    final entries = <RelayEntry>[
+      ?lan,
       for (final label in followingLabels)
-        ...history.where((entry) => displayLabel(entry) == label),
+        if (pickFollowing(label) case final RelayEntry picked) picked,
       ...history.where(
         (entry) =>
             entry.label != 'LAN' &&
@@ -245,7 +255,13 @@ class _RelaySectionState extends State<_RelaySection> {
             if (mounted) setState(() {});
           },
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: EdgeInsets.symmetric(
+              horizontal:
+                  e.label == 'LAN' || followingLabels.contains(displayLabel(e))
+                  ? 8
+                  : 10,
+              vertical: 6,
+            ),
             decoration: BoxDecoration(
               color: e.url == _ctrl.text
                   ? colors.accent.withValues(alpha: 0.14)
@@ -361,7 +377,7 @@ class _RelaySectionState extends State<_RelaySection> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: Wrap(
-                  spacing: 8,
+                  spacing: 4,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -387,6 +403,9 @@ class _RelaySectionState extends State<_RelaySection> {
                       ),
                     ),
                     TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 40),
+                      ),
                       onPressed: () {
                         _ctrl.text = kDefaultRelayUrl;
                         _save();
@@ -648,54 +667,80 @@ class _ConversationSection extends StatelessWidget {
           ),
           onTap: () => _editChatDeviceLabel(context, prefs),
         ),
-        // Plan/117 — send-undo window; 0 hides the undo affordance entirely.
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-          visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
-          minVerticalPadding: 4,
-          title: Text(
-            l10n.sendUndoLabel,
-            style: context.typo.sansBody.copyWith(color: colors.text),
-          ),
-          subtitle: Text(
-            l10n.sendUndoHint,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.typo.sansBody.copyWith(
-              color: colors.muted,
-              fontSize: 12,
-            ),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 120),
-                child: Text(
-                  prefs.sendUndoSeconds == 0
-                      ? l10n.sendUndoNone
-                      : l10n.sendUndoSecondsValue(prefs.sendUndoSeconds),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.typo.sansBody.copyWith(
-                    color: colors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
-            ],
-          ),
-          onTap: () async {
-            final seconds = await showSendUndoSheet(
-              context,
-              current: prefs.sendUndoSeconds,
-            );
-            if (seconds != null) await prefs.setSendUndoSeconds(seconds);
-          },
+        _undoDurationTile(
+          context,
+          title: l10n.sendUndoLabel,
+          hint: l10n.sendUndoHint,
+          current: prefs.sendUndoSeconds,
+          onChanged: prefs.setSendUndoSeconds,
+        ),
+        _undoDurationTile(
+          context,
+          title: l10n.taskClearUndoLabel,
+          hint: l10n.taskClearUndoHint,
+          current: prefs.taskClearUndoSeconds,
+          onChanged: prefs.setTaskClearUndoSeconds,
         ),
       ],
+    );
+  }
+
+  Widget _undoDurationTile(
+    BuildContext context, {
+    required String title,
+    required String hint,
+    required int current,
+    required Future<void> Function(int) onChanged,
+  }) {
+    final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+      visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+      minVerticalPadding: 4,
+      title: Text(
+        title,
+        style: context.typo.sansBody.copyWith(color: colors.text),
+      ),
+      subtitle: Text(
+        hint,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: context.typo.sansBody.copyWith(
+          color: colors.muted,
+          fontSize: 12,
+        ),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              current == 0
+                  ? l10n.sendUndoNone
+                  : l10n.sendUndoSecondsValue(current),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.typo.sansBody.copyWith(
+                color: colors.muted,
+                fontSize: 12,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
+        ],
+      ),
+      onTap: () async {
+        final seconds = await showUndoDurationSheet(
+          context,
+          current: current,
+          title: title,
+          hint: hint,
+        );
+        if (seconds != null) await onChanged(seconds);
+      },
     );
   }
 

@@ -168,7 +168,6 @@ void main() {
         'Zed',
         _spare,
         'Alpha',
-        'NET',
         _otherLan,
         'TUNNEL',
       ]);

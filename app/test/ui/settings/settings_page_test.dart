@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_config.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -124,7 +126,7 @@ void main() {
     expect((await pairings.loadPeer(peer.remoteEpk))?.nickname, peer.nickname);
   });
 
-  testWidgets('Relay shows one LAN and keeps visual order across rows', (
+  testWidgets('Relay actions fit compact widths and wrap when needed', (
     tester,
   ) async {
     // The test runner's Ahem font makes every Latin glyph a full em, unlike
@@ -153,15 +155,23 @@ void main() {
     const entries = {
       customLan: 'LAN',
       'https://backup-z.example.test': 'Backup Z',
-      'https://ipv6.example.test': 'NETv6',
+      'http://[2408:8215:5019:1430::11]:3000': 'NETV6',
       'http://relay.clawedu.xin:3000': 'NET',
-      'https://relay-rp1.jacobmoura.work': '官方',
+      'https://relay.clawedu.xin:8443': 'NETS',
       'https://backup-a.example.test': 'Backup A',
       presetLan: 'LAN',
     };
-    for (final entry in entries.entries) {
-      await prefs.addRelayHistory(entry.key, label: entry.value);
-    }
+    const retired = 'https://RELAY-RP1.JACOBMOURA.WORK.:8443';
+    await store.write(key: 'prefs.relay_url', value: retired);
+    await store.write(
+      key: 'prefs.relay_history',
+      value: jsonEncode([
+        for (final entry in entries.entries)
+          {'u': entry.key, 'l': entry.value == 'NETS' ? 'NET-HTTPS' : entry.value},
+        {'u': retired, 'l': '官方'},
+      ]),
+    );
+    await prefs.load();
     final storedBefore = await store.readAll();
     final vm = SettingsViewModel(pairings, prefs, conn);
     addTearDown(() {
@@ -179,11 +189,6 @@ void main() {
         child: MaterialApp(
           theme: buildLightTheme(),
           locale: const Locale('zh'),
-          builder: (context, child) => MediaQuery.withClampedTextScaling(
-            minScaleFactor: 1,
-            maxScaleFactor: 1,
-            child: child!,
-          ),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: const SettingsPage(),
@@ -198,7 +203,7 @@ void main() {
     void expectRelayLayout(List<String> chips, {required bool wraps}) {
       final first = tester.getCenter(relayAction('保存'));
       var previous = first;
-      for (final label in ['恢复默认中继', ...chips]) {
+      for (final label in ['默认', ...chips]) {
         final current = tester.getCenter(relayAction(label));
         if (!wraps) {
           expect(
@@ -218,21 +223,55 @@ void main() {
     }
 
     const primaryChips = ['LAN', 'NET', 'NETV6'];
-    const extraChips = ['Backup Z', '官方', 'Backup A'];
+    const extraChips = ['Backup Z', 'Backup A'];
+    expect(vm.relayUrlOverride, kDefaultRelayUrl);
+    expect(vm.effectiveRelayUrl, vm.relayUrlOverride);
+    expect(find.text(retired), findsNothing);
+    expect(find.text('官方'), findsNothing);
+    expect(find.text('NET-HTTPS'), findsNothing);
     const chips = [...primaryChips, ...extraChips];
     expect(relayAction('LAN'), findsOneWidget);
     expectRelayLayout(chips, wraps: false);
 
+    for (final width in [375.0, 360.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 720));
+      await tester.pumpAndSettle();
+      expectRelayLayout(primaryChips, wraps: false);
+      expectRelayLayout(chips, wraps: true);
+    }
+
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
     await tester.binding.setSurfaceSize(const Size(375, 720));
     await tester.pumpAndSettle();
-    expectRelayLayout(primaryChips, wraps: false);
+    expect(
+      MediaQuery.textScalerOf(tester.element(relayAction('NET'))).scale(12),
+      24,
+    );
+    expectRelayLayout(primaryChips, wraps: true);
+    expectRelayLayout(chips, wraps: true);
+    expect(tester.takeException(), isNull);
 
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
     await tester.binding.setSurfaceSize(const Size(280, 720));
     await tester.pumpAndSettle();
+    expectRelayLayout(primaryChips, wraps: true);
     expectRelayLayout(chips, wraps: true);
-    expect(prefs.relayHistory.map((entry) => entry.url), entries.keys);
-    expect(prefs.relayHistory.map((entry) => entry.label), entries.values);
-    expect(await store.readAll(), storedBefore);
+    expect(tester.takeException(), isNull);
+    // Opening the page seeds the missing presets after the saved history.
+    expect(prefs.relayHistory.map((entry) => entry.url), [
+      ...entries.keys,
+      kTunnelRelayUrl,
+      kNetV6RelayUrl,
+    ]);
+    expect(prefs.relayHistory.map((entry) => entry.label), [
+      ...entries.values.map((l) => l == 'NETS' ? 'NET' : l),
+      'TUNNEL',
+      'NETV6',
+    ]);
+    final stripHistory = (Map<dynamic, dynamic> m) => Map.of(m)
+      ..remove('prefs.relay_history');
+    expect(stripHistory(await store.readAll()), stripHistory(storedBefore));
 
     // Removing the visible chip must remove the preset URL, not the earlier
     // custom URL. The custom LAN then becomes the visible shortcut.
@@ -240,7 +279,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       prefs.relayHistory.map((entry) => entry.url),
-      entries.keys.where((url) => url != presetLan),
+      [
+        ...entries.keys.where((url) => url != presetLan),
+        kTunnelRelayUrl,
+        kNetV6RelayUrl,
+      ],
     );
     expect(relayAction('LAN'), findsOneWidget);
     expectRelayLayout(chips, wraps: true);
@@ -255,12 +298,15 @@ void main() {
     expect(relayAction('LAN'), findsNothing);
     expect(prefs.relayHistory.map((entry) => entry.url), [
       ...entries.keys.where((url) => url != customLan && url != presetLan),
+      kTunnelRelayUrl,
+      kNetV6RelayUrl,
       presetLan,
     ]);
     expectRelayLayout([
       'NET',
       'NETV6',
       ...extraChips,
+      'TUNNEL',
       'Renamed preset',
     ], wraps: true);
   });
@@ -320,6 +366,34 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    final clearRow = find.widgetWithText(
+      ListTile,
+      'Task clear undo duration',
+    );
+    await tester.ensureVisible(clearRow);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: clearRow, matching: find.text('5s')),
+      findsOneWidget,
+    );
+    await tester.tap(clearRow);
+    await tester.pumpAndSettle();
+    final options = find.byType(RadioListTile<int>);
+    expect(
+      tester
+          .widgetList<RadioListTile<int>>(options)
+          .map((tile) => tile.value),
+      [0, 1, 3, 5, 10],
+    );
+    await tester.tap(find.widgetWithText(RadioListTile<int>, '10s'));
+    await tester.pumpAndSettle();
+    expect(prefs.taskClearUndoSeconds, 10);
+    expect(prefs.sendUndoSeconds, 3);
+    expect(
+      find.descendant(of: clearRow, matching: find.text('10s')),
+      findsOneWidget,
+    );
+
     final conversationTop = tester.getRect(find.text('CONVERSATION')).top;
     expect(
       conversationTop,
@@ -371,8 +445,14 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(375, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     const store = FlutterSecureStorage();
-    FlutterSecureStorage.setMockInitialValues({});
+    const otherRelay = kTunnelRelayUrl;
+    const defaultRelay = kDefaultRelayUrl;
+    FlutterSecureStorage.setMockInitialValues({
+      'prefs.relay_url': otherRelay,
+      'prefs.auto_relay_fallback': 'false',
+    });
     final prefs = Preferences(store);
+    await prefs.load();
     final pairings = PairingStorage(store);
     final conn = ConnectionManager(
       factory: (_, _) async => throw StateError('Should not connect'),
@@ -402,7 +482,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final relayBody = find.text('Use default Relay');
+    final relayBody = find.widgetWithText(TextButton, 'Default');
     expect(relayBody, findsOneWidget);
 
     await tester.tap(find.text('RELAY'));
@@ -421,5 +501,11 @@ void main() {
     expect(relayBody, findsOneWidget);
     await reloaded.load();
     expect(reloaded.isSectionCollapsed('relay'), isFalse);
+
+    expect(vm.effectiveRelayUrl, otherRelay);
+    await tester.tap(relayBody);
+    await tester.pumpAndSettle();
+    expect(vm.effectiveRelayUrl, defaultRelay);
+    expect(await store.read(key: 'prefs.relay_url'), defaultRelay);
   });
 }
