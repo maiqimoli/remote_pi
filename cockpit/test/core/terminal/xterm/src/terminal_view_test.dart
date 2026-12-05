@@ -351,7 +351,7 @@ void main() {
         matchesGoldenFile('_goldens/text_scale_factor@2x.png'),
       );
     });
-  });
+  }, skip: !Platform.isMacOS);
 
   group('TerminalView.inputHandler', () {
     testWidgets('works', (tester) async {
