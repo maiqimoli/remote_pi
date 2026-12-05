@@ -19,6 +19,9 @@ use crate::metrics::FirehoseMetrics;
 use crate::peers::registry::OUTBOUND_QUEUE_CAP;
 use crate::protocol::outer::{OuterEnvelope, parse_line};
 use crate::rooms::{QuotaInfo, RoomMeta, RoomMetaPatch};
+use crate::rooms::RoomManager;
+use crate::peers::registry::PeerRegistry;
+use std::sync::Arc;
 
 /// How long a socket write may stall before the peer peer is considered gone.
 /// `sink.send` only resolves once the whole frame is in the kernel socket, so
@@ -210,6 +213,13 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
         .register(peer_id.clone(), room_meta, tx, lan_addr)
         .await;
 
+    // plan/123 E2: a Pi that (re)connects while apps are already subscribed
+    // sees no subscribe frame, so push the current viewer count now. Only a
+    // watched peer has subscribers, which keeps apps out of the path.
+    if !rooms.subscribers_of(&peer_id).await.is_empty() {
+        notify_room_viewers(&registry, &rooms, std::slice::from_ref(&peer_id)).await;
+    }
+
     // Per-conn dedup state for control-frame replies. Suppress identical
     // re-emits of `presence` (single cache slot — there's only one
     // subscription set per conn) and `rooms` (one slot per target peer).
@@ -298,10 +308,21 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
 
                                 // ── rooms control frames (plano 17) ──
                                 "subscribe_rooms" => {
-                                    rooms.subscribe(peer_id.clone(), peers).await;
+                                    // Subscriptions are replaced wholesale, so
+                                    // targets dropped by this frame need a
+                                    // notification too (their count went down).
+                                    let mut touched = rooms.watched_by(&peer_id).await;
+                                    rooms.subscribe(peer_id.clone(), peers.clone()).await;
+                                    for target in &peers {
+                                        if !touched.contains(target) {
+                                            touched.push(target.clone());
+                                        }
+                                    }
+                                    notify_room_viewers(&registry, &rooms, &touched).await;
                                 }
                                 "unsubscribe_rooms" => {
-                                    rooms.unsubscribe(&peer_id, peers).await;
+                                    rooms.unsubscribe(&peer_id, peers.clone()).await;
+                                    notify_room_viewers(&registry, &rooms, &peers).await;
                                 }
                                 "rooms_check" => {
                                     for target_peer in &peers {
@@ -499,8 +520,30 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     state.metrics.sub_queued(rx.len() as u64);
 
     registry.unregister(&peer_id, &room_id, conn_id).await;
+    let former = rooms.watched_by(&peer_id).await;
     rooms.unsubscribe_all(&peer_id).await;
+    notify_room_viewers(&registry, &rooms, &former).await;
     info!(peer = %peer_short, room = %room_id, addr = %peer_addr, "disconnected");
+}
+
+/// plan/123 E2 — after a rooms-subscription change, tell every affected
+/// target Pi how many apps are now watching its rooms. The daemon mirrors
+/// the count into its supervisor state file so Cockpit session rows can
+/// render it. Fire-and-forget: a Pi that is gone just misses the update.
+async fn notify_room_viewers(
+    registry: &Arc<PeerRegistry>,
+    rooms: &Arc<RoomManager>,
+    targets: &[String],
+) {
+    for target in targets {
+        let count = rooms.subscribers_of(target).await.len();
+        let msg = serde_json::json!({
+            "type": "room_viewers",
+            "peer": target,
+            "count": count,
+        });
+        registry.forward_to_peer(target, Message::Text(msg.to_string()));
+    }
 }
 
 #[cfg(test)]

@@ -183,6 +183,17 @@ impl RoomManager {
         }
     }
 
+    /// Returns the peers `subscriber` currently watches (empty when none).
+    /// plan/123 E2: needed so a disconnect can notify the targets it used to
+    /// watch before its subscriptions are dropped.
+    pub async fn watched_by(&self, subscriber: &str) -> Vec<String> {
+        let g = self.inner.lock().await;
+        g.subscriptions_by
+            .get(subscriber)
+            .map(|s| s.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Returns everyone who subscribed to room events for `peer`.
     pub async fn subscribers_of(&self, peer: &str) -> Vec<String> {
         let g = self.inner.lock().await;
@@ -205,6 +216,23 @@ mod tests {
 
         rm.subscribe("B".into(), vec!["A".into()]).await;
         assert!(!rm.subscribers_of("C").await.contains(&"B".to_string()));
+    }
+
+    #[tokio::test]
+    async fn watched_by_tracks_replacement_and_clear() {
+        let rm = RoomManager::new();
+        assert!(rm.watched_by("B").await.is_empty());
+
+        rm.subscribe("B".into(), vec!["A".into(), "C".into()]).await;
+        let mut watched = rm.watched_by("B").await;
+        watched.sort();
+        assert_eq!(watched, vec!["A".to_string(), "C".to_string()]);
+
+        rm.subscribe("B".into(), vec!["A".into()]).await;
+        assert_eq!(rm.watched_by("B").await, vec!["A".to_string()]);
+
+        rm.unsubscribe_all("B").await;
+        assert!(rm.watched_by("B").await.is_empty());
     }
 
     #[tokio::test]
