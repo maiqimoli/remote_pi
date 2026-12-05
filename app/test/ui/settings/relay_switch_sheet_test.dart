@@ -17,7 +17,8 @@ const _lan = 'http://192.168.31.11:3000';
 const _spare = 'http://192.168.31.11:3001';
 const _otherLan = 'http://192.168.31.11:3002';
 const _net = 'http://relay.clawedu.xin:3000';
-const _netV6 = 'http://[2408:8215:5019:1430::11]:3000';
+// A user-typed v6 literal labeled NETV6 (not the canonical preset).
+const _netV6 = 'http://[2001:db8::11]:3000';
 const _nets = 'https://RELAY.CLAWEDU.XIN.:8443/';
 const _official = 'https://relay-rp1.jacobmoura.work';
 const _z = 'https://z.example.test';

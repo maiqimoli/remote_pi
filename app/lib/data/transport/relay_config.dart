@@ -48,15 +48,27 @@ const kRelayPresets = {
 
 const _retiredRelayHost = 'relay-rp1.jacobmoura.work';
 
+/// Stale v6 literals from earlier ISP prefixes. The whole /64s are gone
+/// (the PD prefix rotated), so anything under them is dead — drop the
+/// entry instead of leaving a relay that can never connect in the list.
+const _retiredV6Prefixes = [
+  '2408:8215:5019:1430:',
+  '2408:8215:5014:de70:',
+];
+
 String _relayHost(Uri uri) {
   final host = uri.host.toLowerCase();
   return host.endsWith('.') ? host.substring(0, host.length - 1) : host;
 }
 
-/// Match the retired host regardless of scheme, port, or DNS spelling.
+/// Match the retired host regardless of scheme, port, or DNS spelling, and
+/// the retired v6 literals regardless of port.
 bool isRetiredRelayUrl(String url) {
   final uri = Uri.tryParse(url.trim());
-  return uri != null && _relayHost(uri) == _retiredRelayHost;
+  if (uri == null) return false;
+  final host = _relayHost(uri);
+  return host == _retiredRelayHost ||
+      _retiredV6Prefixes.any(host.startsWith);
 }
 
 /// User-facing message returned when [isValidRelayUrl] rejects a value.
@@ -108,7 +120,7 @@ bool isValidRelayUrl(String url) {
   } catch (_) {
     return false;
   }
-  return uri.host.isNotEmpty && _relayHost(uri) != _retiredRelayHost;
+  return uri.host.isNotEmpty && !isRetiredRelayUrl(url);
 }
 
 /// Returns the machine-readable rejection code for [url]. Returns `null`
@@ -151,6 +163,21 @@ String defaultRelayLabel(String url) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null || uri.host.isEmpty) return url;
   return kRelayPresets[_presetUrl(uri)] ?? uri.host;
+}
+
+/// Line shorthand for the tight header spots, identical on every relay
+/// surface: LAN → L, NET → N, NETV6 → N6, TUNNEL → T. It follows the
+/// selected preset, never the socket's live path, so a line has one name.
+/// Custom relays keep their own label — there is no line to shorten.
+String relayShortLabel(String url, String label) {
+  final preset = relayPresetUrl(url);
+  return switch (preset) {
+    kLanRelayUrl => 'L',
+    kDefaultRelayUrl => 'N',
+    kNetV6RelayUrl => 'N6',
+    kTunnelRelayUrl => 'T',
+    _ => label,
+  };
 }
 
 /// Upgrade built-in aliases only on their corresponding endpoints.

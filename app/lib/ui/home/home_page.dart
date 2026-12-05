@@ -9,6 +9,8 @@ import 'package:app/ui/settings/settings_sheet.dart';
 import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
 import 'package:app/ui/home/widgets/widgets.dart';
 import 'package:app/ui/update/widgets/update_banner.dart';
+import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/transport/relay_config.dart' show relayShortLabel;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -222,7 +224,12 @@ class HomePage extends StatelessWidget {
       statusLabel = l10n.statusOffline;
       statusColor = colors.warning;
     }
+    // Re-render when the picker / fallback writes the relay preference, even
+    // if the connection status itself does not flip.
+    context.watch<Preferences>();
     final channelLabel = vm.relayLabel;  // shown even offline; tap opens the sheet
+    // One shorthand per line (L / N / N6 / T), the same as the chat header.
+    final lineLabel = relayShortLabel(vm.currentRelayUrl, channelLabel);
     return GestureDetector(
       onTap: () => showRelaySwitchSheet(context, vm.relaySwitcher),
       child: Row(
@@ -260,40 +267,22 @@ class HomePage extends StatelessWidget {
               fontSize: 13,
             ),
           ),
-          if (connected && vm.relayPath != null) ...[
-            const SizedBox(width: 6),
-            Text(
-              '·',
-              style: TextStyle(
-                fontFamily: kMonoFamily,
-                color: colors.muted,
-                fontSize: 13,
-              ),
+          const SizedBox(width: 6),
+          Text(
+            '·',
+            style: TextStyle(
+              fontFamily: kMonoFamily,
+              color: colors.muted,
+              fontSize: 13,
             ),
-            const SizedBox(width: 6),
-            Text(
-              vm.relayPath!,
-              style: TextStyle(
-                fontFamily: kMonoFamily,
-                color: colors.accent,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-          ...[
-            const SizedBox(width: 6),
-            Text(
-              '·',
-              style: TextStyle(
-                fontFamily: kMonoFamily,
-                color: colors.muted,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '$channelLabel ▾',
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: '$channelLabel · ${vm.currentRelayUrl}',
+            excludeFromSemantics: true,
+            child: Text(
+              '$lineLabel ▾',
+              semanticsLabel: channelLabel,
               style: TextStyle(
                 fontFamily: kMonoFamily,
                 color: connected ? colors.accent : colors.muted,
@@ -301,7 +290,7 @@ class HomePage extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ),
             ),
-          ],
+          ),
         ],
       ),
     );

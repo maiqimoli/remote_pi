@@ -5,7 +5,6 @@ import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
 import 'package:app/data/transport/relay_fallback.dart';
-import 'package:app/data/transport/relay_path.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -33,7 +32,6 @@ class HomeViewModel extends ViewModel<HomeState> {
   StreamSubscription<ConnectionStatus>? _statusSub;
   StreamSubscription<void>? _unreadSub;
   bool _relayConnected = false;
-  Set<String> _ownV6Prefixes = const {};
   bool _disposed = false;
 
   HomeViewModel(this._storage, this._prefs, this._conn, this._unread)
@@ -45,7 +43,6 @@ class HomeViewModel extends ViewModel<HomeState> {
     _presenceSub = _conn.presenceStream.listen(_onPresence);
     _roomsSub = _conn.roomsStream.listen(_onRooms);
     _statusSub = _conn.statusStream.listen(_onStatus);
-    unawaited(_loadOwnV6Prefixes());
     // Settings (rename / revoke) and pairing flow both write through
     // PairingStorage; listening here keeps Home in sync without manual
     // notifications between screens.
@@ -73,21 +70,6 @@ class HomeViewModel extends ViewModel<HomeState> {
       if (e.url == url) return e.label;
     }
     return defaultRelayLabel(url);
-  }
-
-  /// Live relay line (L/W/T); null while the relay WS is down. Shown in
-  /// the Home subtitle so the user can tell LAN / WAN / tunnel at a glance.
-  String? get relayPath {
-    if (!_relayConnected) return null;
-    return classifyRelayPath(
-      currentRelayUrl,
-      remoteAddress: _conn.remoteAddress,
-      ownGlobalV6Prefixes: _ownV6Prefixes,
-    );
-  }
-
-  Future<void> _loadOwnV6Prefixes() async {
-    _ownV6Prefixes = await ownGlobalV6Prefixes();
   }
 
   RelaySwitcher get relaySwitcher => RelaySwitcher(_conn, _prefs);

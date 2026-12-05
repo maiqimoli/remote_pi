@@ -1889,8 +1889,8 @@ void main() {
               in [
                 (220.0, lan, 'L', 'LAN', nets, 'NET', 'N'),
                 (280.0, nets, 'N', 'NET', netV6, 'NETV6', 'N6'),
-                (375.0, netV6, 'N6', 'NETV6', tunnel, 'TUNNEL', 'TUNNEL'),
-                (375.0, tunnel, 'TUNNEL', 'TUNNEL', custom, customLabel, customLabel),
+                (375.0, netV6, 'N6', 'NETV6', tunnel, 'TUNNEL', 'T'),
+                (375.0, tunnel, 'T', 'TUNNEL', custom, customLabel, customLabel),
               ]) {
             // Tall surface so the whole shrinkWrap picker (incl. the last
             // row) is inside the viewport and built by the lazy ListView.
@@ -2044,6 +2044,7 @@ void main() {
           home: MultiProvider(
             providers: [
               ChangeNotifierProvider.value(value: home),
+              ChangeNotifierProvider<Preferences>.value(value: prefs),
               ChangeNotifierProvider.value(value: layout),
               ChangeNotifierProvider<UpdateBannerViewModel>.value(
                 value: updates,
@@ -2057,6 +2058,9 @@ void main() {
       await tester.tap(find.text('Relay'));
       await tester.pumpAndSettle();
       expect(prefs.relayUrl, lan);
+      // One shorthand per line — the preset letter, never a live-path W.
+      expect(find.text('L ▾'), findsOneWidget);
+      expect(find.text('W'), findsNothing);
       final title = find.text('Switch relay');
       expect(title, findsOneWidget);
       for (final label in ['LAN', 'NET', 'NETV6', 'TUNNEL', 'Backup fixture']) {
@@ -2073,6 +2077,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(title, findsNothing);
       expect(prefs.relayUrl, net);
+      expect(find.text('N ▾'), findsOneWidget);
       expect(find.text('Relay updated'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {

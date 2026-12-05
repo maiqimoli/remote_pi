@@ -1,5 +1,6 @@
 import 'package:app/data/preferences/preferences.dart';
-import 'package:app/data/transport/relay_config.dart' show defaultRelayLabel;
+import 'package:app/data/transport/relay_config.dart'
+    show defaultRelayLabel, relayShortLabel;
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
@@ -146,15 +147,9 @@ class ChatPage extends StatelessWidget {
             .firstOrNull
             ?.label ??
         defaultLabel;
-    // Live line (L/W/T) while the WS is up; preset shorthand otherwise.
-    final relayText =
-        vm.relayPath ??
-        switch ((defaultLabel, relayLabel)) {
-          ('LAN', 'LAN') => 'L',
-          ('NET', 'NET') => 'N',
-          ('NETV6', 'NETv6' || 'NETV6') => 'N6',
-          _ => relayLabel,
-        };
+    // One shorthand per line (L / N / N6 / T), the same as Home — it follows
+    // the selected preset; custom relays keep their own label.
+    final relayText = relayShortLabel(relayUrl, relayLabel);
     final relayDescription = '${l10n.sectionRelay}: $relayLabel · $relayUrl';
 
     // Trust the Home hint until the live room signal resolves. Preserve the

@@ -63,6 +63,20 @@ void main() {
       expect(relayUrlValidationMessage(url), kRelayUrlInvalidGeneric);
     });
 
+    test('rejects stale v6 literals from retired ISP prefixes, any port', () {
+      for (final url in const [
+        'http://[2408:8215:5019:1430::11]:3000',
+        'https://[2408:8215:5019:1430::963]:8443/',
+        'http://[2408:8215:5014:de70::c8]:18789',
+      ]) {
+        expect(isValidRelayUrl(url), isFalse, reason: url);
+        expect(relayUrlValidationMessage(url), kRelayUrlInvalidGeneric);
+      }
+      // The live preset and unrelated v6 hosts stay valid.
+      expect(isValidRelayUrl(kNetV6RelayUrl), isTrue);
+      expect(isValidRelayUrl('http://[2001:db8::11]:3000'), isTrue);
+    });
+
     test('rejects ws:// and wss:// — those are conversions only', () {
       expect(isValidRelayUrl('ws://localhost'), isFalse);
       expect(isValidRelayUrl('wss://relay.example.com'), isFalse);
@@ -125,6 +139,25 @@ void main() {
         'NET-HTTPS');
   });
 
+  group('relay_config — relayShortLabel', () {
+    test('maps each preset line to one letter, whatever it was renamed to',
+        () {
+      expect(relayShortLabel(kLanRelayUrl, 'LAN'), 'L');
+      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'N');
+      expect(relayShortLabel(kNetV6RelayUrl, 'NETv6'), 'N6');
+      expect(relayShortLabel(kTunnelRelayUrl, 'TUNNEL'), 'T');
+      expect(relayShortLabel('https://RELAY.CLAWEDU.XIN.:8443/', 'Zed'), 'N');
+    });
+
+    test('custom relays keep their own label', () {
+      expect(relayShortLabel('https://custom.test', 'Backup'), 'Backup');
+      expect(
+        relayShortLabel('https://relay.clawedu.xin/custom', 'NET'),
+        'NET',
+      );
+    });
+  });
+
   group('relay_config — toWsRelayUrl', () {
     test('translates http(s) to ws(s)', () {
       expect(toWsRelayUrl('https://relay.example.com'),
@@ -183,6 +216,26 @@ void main() {
         expect(resolveRelayUrl(prefs), custom);
         expect(prefs.relayHistory.map((entry) => entry.url), [custom]);
       }
+    });
+
+    test('stale v6 literals from retired ISP prefixes are dropped on load',
+        () async {
+      const stale = 'http://[2408:8215:5019:1430::11]:3000';
+      final store = _FakeStore();
+      await store.write(key: 'prefs.relay_url', value: stale);
+      await store.write(
+          key: 'prefs.relay_history', value: '$stale\n$kLanRelayUrl');
+      final prefs = Preferences(store);
+      addTearDown(prefs.dispose);
+      await prefs.load();
+      expect(prefs.relayUrl, isNull);
+      expect(resolveRelayUrl(prefs), kDefaultRelayUrl);
+      expect(prefs.relayHistory.map((entry) => entry.url), [kLanRelayUrl]);
+      // Nor can it be re-added as an override or a history entry.
+      await prefs.setRelayUrl(stale);
+      await prefs.addRelayHistory(stale, label: 'NETV6');
+      expect(resolveRelayUrl(prefs), kDefaultRelayUrl);
+      expect(prefs.relayHistory.map((entry) => entry.url), [kLanRelayUrl]);
     });
   });
 }

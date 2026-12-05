@@ -155,7 +155,7 @@ void main() {
     const entries = {
       customLan: 'LAN',
       'https://backup-z.example.test': 'Backup Z',
-      'http://[2408:8215:5019:1430::11]:3000': 'NETV6',
+      'http://[2001:db8::11]:3000': 'NETV6',
       'http://relay.clawedu.xin:3000': 'NET',
       'https://relay.clawedu.xin:8443': 'NETS',
       'https://backup-a.example.test': 'Backup A',

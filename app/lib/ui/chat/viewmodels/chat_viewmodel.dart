@@ -8,7 +8,6 @@ import 'package:app/data/sync/sync_events.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_fallback.dart';
-import 'package:app/data/transport/relay_path.dart';
 import 'package:app/domain/session_state.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -93,7 +92,6 @@ class ChatViewModel extends ViewModel<ChatState> {
     _uiReqSub = _sync.extensionUiRequestStream.listen(_onExtensionUiRequest);
     _roomsSub = _conn.roomsStream.listen((_) => _recompute());
     _statusSub = _conn.statusStream.listen(_onStatus);
-    unawaited(_loadOwnV6Prefixes());
     // ignore: discarded_futures
     _bootstrap();
   }
@@ -365,22 +363,6 @@ class ChatViewModel extends ViewModel<ChatState> {
   }
 
   // --- Commands (writer = SyncService; lifecycle = ConnectionManager) ---
-
-  Set<String> _ownV6Prefixes = const {};
-
-  /// Live relay line (L/W/T); null while the room's WS is down.
-  String? get relayPath {
-    if (_conn.status is! StatusOnline) return null;
-    return classifyRelayPath(
-      relaySwitcher.currentUrl,
-      remoteAddress: _conn.remoteAddress,
-      ownGlobalV6Prefixes: _ownV6Prefixes,
-    );
-  }
-
-  Future<void> _loadOwnV6Prefixes() async {
-    _ownV6Prefixes = await ownGlobalV6Prefixes();
-  }
 
   RelaySwitcher get relaySwitcher => RelaySwitcher(_conn, _prefs);
 
