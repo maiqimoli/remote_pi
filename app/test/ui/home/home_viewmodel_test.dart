@@ -152,6 +152,24 @@ ConnectionManager _conn({_FakeStorage? storage}) {
   );
 }
 
+/// `_load()` is fire-and-forget in the HomeViewModel constructor. A fixed
+/// 10 ms sleep races it on a cold isolate (fails --plain-name, passes when
+/// the whole file runs). Poll for HomeList instead.
+Future<void> waitForHomeList(HomeViewModel vm) async {
+  for (var i = 0; i < 400 && vm.state is! HomeList; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
+/// Room snapshots go through a Timer(Duration.zero) debounce even when
+/// emitDebounce is zero, then a broadcast microtask. A fixed 10 ms sleep
+/// loses that race on a cold isolate, so poll instead.
+Future<void> waitForCond(bool Function() cond) async {
+  for (var i = 0; i < 400 && !cond(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 void main() {
   group('HomeViewModel', () {
     test(
@@ -176,7 +194,7 @@ void main() {
         final prefs = Preferences(_FakeSecureStorage());
         final vm = HomeViewModel(storage, prefs, conn, UnreadStore(LocalBoxes()));
         await conn.connectTo(_peerA);
-        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await waitForHomeList(vm);
 
         // Room comes online idle.
         ch.pushControl(
@@ -348,7 +366,7 @@ void main() {
       final prefs = Preferences(_FakeSecureStorage());
       final vm = HomeViewModel(storage, prefs, conn, UnreadStore(LocalBoxes()));
       await conn.connectTo(_peerA);
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await waitForHomeList(vm);
 
       // r1 stays live; r2 is announced then ended → cached but offline
       // (grey tile — still in _roomsByPeer, dropped from _liveRoomIds).
@@ -359,7 +377,7 @@ void main() {
         const RoomAnnounced(peer: 'epk_A', roomId: 'r2', startedAt: 2),
       );
       ch.pushControl(const RoomEnded(peer: 'epk_A', roomId: 'r2', sinceTs: 3));
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await waitForCond(() => vm.counts.all == 2);
 
       // Sanity — one live, one cached/offline.
       expect(vm.isRoomLive('epk_A', 'r1'), isTrue);

@@ -667,80 +667,54 @@ class _ConversationSection extends StatelessWidget {
           ),
           onTap: () => _editChatDeviceLabel(context, prefs),
         ),
-        _undoDurationTile(
-          context,
-          title: l10n.sendUndoLabel,
-          hint: l10n.sendUndoHint,
-          current: prefs.sendUndoSeconds,
-          onChanged: prefs.setSendUndoSeconds,
-        ),
-        _undoDurationTile(
-          context,
-          title: l10n.taskClearUndoLabel,
-          hint: l10n.taskClearUndoHint,
-          current: prefs.taskClearUndoSeconds,
-          onChanged: prefs.setTaskClearUndoSeconds,
-        ),
-      ],
-    );
-  }
-
-  Widget _undoDurationTile(
-    BuildContext context, {
-    required String title,
-    required String hint,
-    required int current,
-    required Future<void> Function(int) onChanged,
-  }) {
-    final colors = context.colors;
-    final l10n = AppLocalizations.of(context)!;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-      visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
-      minVerticalPadding: 4,
-      title: Text(
-        title,
-        style: context.typo.sansBody.copyWith(color: colors.text),
-      ),
-      subtitle: Text(
-        hint,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.typo.sansBody.copyWith(
-          color: colors.muted,
-          fontSize: 12,
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 120),
-            child: Text(
-              current == 0
-                  ? l10n.sendUndoNone
-                  : l10n.sendUndoSecondsValue(current),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.typo.sansBody.copyWith(
-                color: colors.muted,
-                fontSize: 12,
-              ),
+        // Plan/117 — send-undo window; 0 hides the undo affordance entirely.
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          visualDensity: const VisualDensity(horizontal: 0, vertical: -4),
+          minVerticalPadding: 4,
+          title: Text(
+            l10n.sendUndoLabel,
+            style: context.typo.sansBody.copyWith(color: colors.text),
+          ),
+          subtitle: Text(
+            l10n.sendUndoHint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.typo.sansBody.copyWith(
+              color: colors.muted,
+              fontSize: 12,
             ),
           ),
-          const SizedBox(width: 6),
-          Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
-        ],
-      ),
-      onTap: () async {
-        final seconds = await showUndoDurationSheet(
-          context,
-          current: current,
-          title: title,
-          hint: hint,
-        );
-        if (seconds != null) await onChanged(seconds);
-      },
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  prefs.sendUndoSeconds == 0
+                      ? l10n.sendUndoNone
+                      : l10n.sendUndoSecondsValue(prefs.sendUndoSeconds),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.typo.sansBody.copyWith(
+                    color: colors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(LucideIcons.chevronRight, size: 18, color: colors.muted),
+            ],
+          ),
+          onTap: () async {
+            final seconds = await showSendUndoSheet(
+              context,
+              current: prefs.sendUndoSeconds,
+            );
+            if (seconds != null) await prefs.setSendUndoSeconds(seconds);
+          },
+        ),
+      ],
     );
   }
 
