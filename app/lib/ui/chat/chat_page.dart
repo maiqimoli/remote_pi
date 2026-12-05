@@ -146,12 +146,15 @@ class ChatPage extends StatelessWidget {
             .firstOrNull
             ?.label ??
         defaultLabel;
-    final relayText = switch ((defaultLabel, relayLabel)) {
-      ('LAN', 'LAN') => 'L',
-      ('NET', 'NET') => 'N',
-      ('NETv6', 'NETv6' || 'NETV6') => 'N6',
-      _ => relayLabel,
-    };
+    // Live line (L/W/T) while the WS is up; preset shorthand otherwise.
+    final relayText =
+        vm.relayPath ??
+        switch ((defaultLabel, relayLabel)) {
+          ('LAN', 'LAN') => 'L',
+          ('NET', 'NET') => 'N',
+          ('NETV6', 'NETv6' || 'NETV6') => 'N6',
+          _ => relayLabel,
+        };
     final relayDescription = '${l10n.sectionRelay}: $relayLabel · $relayUrl';
 
     // Trust the Home hint until the live room signal resolves. Preserve the

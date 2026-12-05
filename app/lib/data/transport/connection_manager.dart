@@ -33,6 +33,7 @@ import 'dart:async';
 
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/epk_encoding.dart';
+import 'package:app/data/transport/ws_transport.dart';
 import 'package:app/domain/contracts/service.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -306,6 +307,20 @@ class ConnectionManager extends Service {
   /// the same socket. Status/room streams alone cannot fence a pending send.
   int get chatTargetRevision => _chatTargetRevision;
   IChannel? get chatChannel => _chatTransportClosing ? null : channel;
+
+  /// Remote socket address of the active relay channel, when the active
+  /// transport is the real WS client (tests use in-memory pipes). Null
+  /// while offline. Drives the relay line badge (L/W/T).
+  String? get remoteAddress {
+    final s = _status;
+    if (s is StatusOnline) {
+      // Cast instead of promotion: WsTransport implements PeerTransport and
+      // IControlLink, not IChannel, so an `is` check cannot promote.
+      final ch = s.channel;
+      if (ch is WsTransport) return (ch as WsTransport).remoteAddress;
+    }
+    return null;
+  }
 
   void _setRoomTarget(String room) {
     if (_activeRoomId == room) return;

@@ -6,7 +6,7 @@
 // "which entry connects" implicitly identifies the network. On boot
 // (or manual switch) the current entry gets a probe window; if it
 // doesn't come Online in time, the remaining history entries are
-// tried in order (LAN -> NET -> NETv6 -> official -> ...). The working
+// tried in saved order. The working
 // URL is persisted via prefs.setRelayUrl so the watchdog keeps using
 // it. Every entry into this helper bumps a generation counter — a
 // newer boot/switch supersedes an in-flight chain so a stale loop can
@@ -29,19 +29,18 @@ class RelaySwitcher {
   List<RelayEntry> get entries => _prefs.relayHistory;
 
   Future<void> ensureSeeds() async {
-    const seeds = <String>[
-      'http://192.168.31.11:3000',
-      'http://[2408:8215:5014:de70::11]:3000',
-      'http://relay.clawedu.xin:3000',
-      kDefaultRelayUrl,
-    ];
     final current = _prefs.relayUrl;
-    for (final url in <String>[?current, ...seeds]) {
-      await _prefs.addRelayHistory(url);
+    if (current != null) {
+      await _prefs.addRelayHistory(current, keepExisting: true);
+    }
+    final savedPresets = _prefs.relayHistory.map((e) => relayPresetUrl(e.url)).toSet();
+    for (final url in kRelayPresets.keys) {
+      if (!savedPresets.contains(url)) await _prefs.addRelayHistory(url);
     }
   }
 
   Future<void> switchTo(String url) async {
+    if (isRetiredRelayUrl(url)) return;
     await _prefs.setRelayUrl(url);
     await _prefs.addRelayHistory(url);
     await _conn.disconnect();

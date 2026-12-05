@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_config.dart';
 import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
@@ -14,7 +17,8 @@ const _lan = 'http://192.168.31.11:3000';
 const _spare = 'http://192.168.31.11:3001';
 const _otherLan = 'http://192.168.31.11:3002';
 const _net = 'http://relay.clawedu.xin:3000';
-const _netV6 = 'http://[2408:8215:5014:de70::11]:3000';
+const _netV6 = 'http://[2408:8215:5019:1430::11]:3000';
+const _nets = 'https://RELAY.CLAWEDU.XIN.:8443/';
 const _official = 'https://relay-rp1.jacobmoura.work';
 const _z = 'https://z.example.test';
 const _a = 'https://a.example.test';
@@ -100,6 +104,27 @@ Future<void> _choose(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('fresh picker checks NET, without connecting or saving a choice', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const store = FlutterSecureStorage();
+    final prefs = Preferences(store);
+    final storage = PairingStorage(store);
+    final conn = _RecordingConnection(storage);
+    addTearDown(prefs.dispose);
+    addTearDown(storage.dispose);
+    addTearDown(conn.dispose);
+    await _mount(tester, RelaySwitcher(conn, prefs));
+    await _open(tester);
+    expect(_titles(tester), ['LAN', 'NET', 'NETV6', 'TUNNEL']);
+    expect(_checkedIn('NET'), findsOneWidget);
+    expect(_checkedIn('NETS'), findsNothing);
+    expect(find.text('https://relay.clawedu.xin:8443'), findsOneWidget);
+    expect(prefs.relayUrl, isNull);
+    expect(conn.boots, 0);
+  });
+
   testWidgets(
     'Plan 105: preset LAN leads but a spare is checked and selectable',
     (tester) async {
@@ -116,19 +141,26 @@ void main() {
       const history = {
         _z: 'Zed',
         _spare: 'LAN',
-        _netV6: 'NETv6',
+        _netV6: 'NETV6',
         _lan: 'LAN',
         _a: 'Alpha',
         _net: 'NET',
-        _official: 'Official',
+        _nets: 'NETS',
         _otherLan: 'LAN',
       };
-      for (final entry in history.entries) {
-        await prefs.addRelayHistory(entry.key, label: entry.value);
-      }
+      await store.write(
+        key: 'prefs.relay_history',
+        value: jsonEncode([
+          for (final entry in history.entries)
+            {'u': entry.key, 'l': entry.value == 'NETS' ? 'NET-HTTPS' : entry.value},
+          {'u': _official, 'l': 'Official'},
+        ]),
+      );
+      await prefs.load();
       final stored = await store.readAll();
       await _mount(tester, RelaySwitcher(conn, prefs));
       await _open(tester);
+      // New preset set: NETS merged into NET, TUNNEL seeded last.
       expect(_titles(tester), [
         'LAN',
         'NET',
@@ -136,10 +168,15 @@ void main() {
         'Zed',
         _spare,
         'Alpha',
-        'Official',
+        'NET',
         _otherLan,
+        'TUNNEL',
       ]);
       expect(find.text('NETv6'), findsNothing);
+      expect(find.text('NET-HTTPS'), findsNothing);
+      expect(find.text('Official'), findsNothing);
+      expect(find.text(_official), findsNothing);
+      expect(find.text(_nets), findsOneWidget);
       expect(find.text(_spare), findsOneWidget);
       expect(tester.widget<ListTile>(_tile(_spare)).subtitle, isNull);
       expect(tester.widget<ListTile>(_tile('LAN')).subtitle, isA<Text>());
@@ -180,8 +217,20 @@ void main() {
       expect(conn.disconnects, 2);
       expect(conn.boots, 2);
       expect(await store.readAll(), stored);
-      expect(prefs.relayHistory.map((entry) => entry.url), history.keys);
-      expect(prefs.relayHistory.map((entry) => entry.label), history.values);
+      // Missing presets seeded: TUNNEL first, then the refreshed NETV6 URL
+      // (old-prefix entry stays as custom history).
+      expect(prefs.relayHistory.map((entry) => entry.url), [
+        ...history.keys,
+        kTunnelRelayUrl,
+        kNetV6RelayUrl,
+      ]);
+      // _nets ('NET-HTTPS' as stored) normalizes to 'NET' in place; seeded
+      // presets append TUNNEL then the refreshed NETV6.
+      expect(prefs.relayHistory.map((entry) => entry.label), [
+        ...history.values.map((l) => l == 'NETS' ? 'NET' : l),
+        'TUNNEL',
+        'NETV6',
+      ]);
       expect(tester.takeException(), isNull);
     },
   );

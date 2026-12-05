@@ -1,5 +1,6 @@
 import 'package:app/config/dependencies.dart';
 import 'package:app/data/preferences/preferences.dart' show RelayEntry;
+import 'package:app/data/transport/relay_config.dart';
 import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/routing/adaptive.dart';
@@ -53,24 +54,26 @@ Iterable<({RelayEntry entry, bool urlOnly})> _relayPickerRows(
   List<RelayEntry> history,
 ) sync* {
   // Match Settings: use the preset only while its saved label is LAN.
-  const presetLanUrl = 'http://192.168.31.11:3000';
   RelayEntry? lan;
   RelayEntry? net;
   RelayEntry? netV6;
+  RelayEntry? nets;
   final extras = <String, RelayEntry>{};
   for (final entry in history) {
     if (extras.containsKey(entry.url)) continue;
     extras[entry.url] = entry;
     switch (entry.label) {
       case 'LAN':
-        if (lan == null || entry.url == presetLanUrl) lan = entry;
+        if (lan == null || entry.url == kLanRelayUrl) lan = entry;
       case 'NET':
         net ??= entry;
       case 'NETv6' || 'NETV6':
         netV6 ??= entry;
+      case 'NETS':
+        nets ??= entry;
     }
   }
-  for (final entry in [lan, net, netV6].nonNulls) {
+  for (final entry in [lan, net, netV6, nets].nonNulls) {
     extras.remove(entry.url);
     yield (entry: entry, urlOnly: false);
   }

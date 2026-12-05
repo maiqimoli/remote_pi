@@ -260,6 +260,27 @@ class HomePage extends StatelessWidget {
               fontSize: 13,
             ),
           ),
+          if (connected && vm.relayPath != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              '·',
+              style: TextStyle(
+                fontFamily: kMonoFamily,
+                color: colors.muted,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              vm.relayPath!,
+              style: TextStyle(
+                fontFamily: kMonoFamily,
+                color: colors.accent,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           ...[
             const SizedBox(width: 6),
             Text(

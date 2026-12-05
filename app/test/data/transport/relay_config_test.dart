@@ -54,7 +54,13 @@ void main() {
       expect(isValidRelayUrl('http://localhost'), isTrue);
       expect(isValidRelayUrl('http://127.0.0.1:8080'), isTrue);
       expect(isValidRelayUrl('https://relay.example.com'), isTrue);
-      expect(isValidRelayUrl('https://relay-rp1.jacobmoura.work'), isTrue);
+      expect(isValidRelayUrl('https://relay-rp1.jacobmoura.work.example'), isTrue);
+    });
+
+    test('rejects the exact retired hostname regardless of spelling or port', () {
+      const url = 'https://RELAY-RP1.JACOBMOURA.WORK.:8443/';
+      expect(isValidRelayUrl(url), isFalse);
+      expect(relayUrlValidationMessage(url), kRelayUrlInvalidGeneric);
     });
 
     test('rejects ws:// and wss:// — those are conversions only', () {
@@ -97,6 +103,28 @@ void main() {
     });
   });
 
+  test('preset names use exact endpoints and do not overwrite custom aliases', () {
+    expect(defaultRelayLabel(kLanRelayUrl), 'LAN');
+    expect(defaultRelayLabel(kDefaultRelayUrl), 'NET');
+    expect(defaultRelayLabel(kNetV6RelayUrl), 'NETV6');
+    expect(defaultRelayLabel('https://RELAY.CLAWEDU.XIN.:8443/'), 'NET');
+    expect(defaultRelayLabel(kTunnelRelayUrl), 'TUNNEL');
+    expect(defaultRelayLabel('https://relay.clawedu.xin.evil.test'),
+        'relay.clawedu.xin.evil.test');
+    expect(defaultRelayLabel('https://other.test/relay.clawedu.xin'),
+        'other.test');
+    expect(defaultRelayLabel('https://relay.clawedu.xin:3000'), 'relay.clawedu.xin');
+    expect(normalizeRelayLabel(kDefaultRelayUrl, 'NETS'), 'NET');
+    expect(normalizeRelayLabel(kDefaultRelayUrl, 'NET-HTTPS'), 'NET');
+    expect(
+      normalizeRelayLabel(kTunnelRelayUrl, 'My TLS relay'),
+      'My TLS relay',
+    );
+    expect(normalizeRelayLabel('https://custom.test', 'NET-HTTPS'), 'NET-HTTPS');
+    expect(normalizeRelayLabel('https://relay.clawedu.xin/custom', 'NET-HTTPS'),
+        'NET-HTTPS');
+  });
+
   group('relay_config — toWsRelayUrl', () {
     test('translates http(s) to ws(s)', () {
       expect(toWsRelayUrl('https://relay.example.com'),
@@ -125,8 +153,36 @@ void main() {
       expect(resolveRelayUrl(p), kDefaultRelayUrl);
     });
 
-    test('kDefaultRelayUrl is https://', () {
-      expect(kDefaultRelayUrl, startsWith('https://'));
+    test('fresh installs default to the canonical TLS endpoint', () {
+      expect(kDefaultRelayUrl, 'https://relay.clawedu.xin:8443');
+      expect(
+        toWsRelayUrl(kTunnelRelayUrl),
+        'wss://relay-tunnel.clawedu.xin:8443',
+      );
+    });
+
+    test('legacy official overrides and newline history are ignored', () async {
+      for (final retired in [
+        'https://relay-rp1.jacobmoura.work',
+        'http://RELAY-RP1.JACOBMOURA.WORK.:3000/',
+        'wss://relay-rp1.jacobmoura.work:9443',
+      ]) {
+        const custom = 'https://relay-rp1.jacobmoura.work.example';
+        final store = _FakeStore();
+        await store.write(key: 'prefs.relay_url', value: retired);
+        await store.write(key: 'prefs.relay_history', value: '$retired\n$custom');
+        final prefs = Preferences(store);
+        addTearDown(prefs.dispose);
+        await prefs.load();
+        expect(prefs.relayUrl, isNull);
+        expect(resolveRelayUrl(prefs), kDefaultRelayUrl);
+        expect(prefs.relayHistory.map((entry) => entry.url), [custom]);
+        await prefs.setRelayUrl(custom);
+        await prefs.setRelayUrl(retired);
+        await prefs.addRelayHistory(retired, label: 'Official');
+        expect(resolveRelayUrl(prefs), custom);
+        expect(prefs.relayHistory.map((entry) => entry.url), [custom]);
+      }
     });
   });
 }

@@ -89,7 +89,7 @@ class Preferences extends ChangeNotifier {
   /// Composite raw value (epk[:room]). Tests can inspect.
   String? get selectedRoomRaw => _selectedPeerEpk;
 
-  /// User-configured relay URL override. `null` = use the public default
+  /// User-configured relay URL override. `null` = use the NET default
   /// (`kDefaultRelayUrl` in `relay_config.dart`). Set via Settings or
   /// during onboarding step 2 (custom relay).
   String? get relayUrl => _relayUrl;
@@ -110,7 +110,11 @@ class Preferences extends ChangeNotifier {
         final arr = jsonDecode(t) as List<dynamic>;
         return arr
             .map((e) => RelayEntry.fromJson(e as Map<String, dynamic>))
-            .where((e) => e.url.isNotEmpty)
+            .where((e) => e.url.isNotEmpty && !isRetiredRelayUrl(e.url))
+            .map((e) => RelayEntry(
+                  url: e.url,
+                  label: normalizeRelayLabel(e.url, e.label),
+                ))
             .toList();
       } catch (_) {
         return <RelayEntry>[];
@@ -119,7 +123,7 @@ class Preferences extends ChangeNotifier {
     return t
         .split('\n')
         .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
+        .where((e) => e.isNotEmpty && !isRetiredRelayUrl(e))
         .map((u) => RelayEntry(url: u, label: defaultRelayLabel(u)))
         .toList();
   }
@@ -174,7 +178,12 @@ class Preferences extends ChangeNotifier {
     }
 
     final relay = await _store.read(key: _kRelayUrlKey);
-    final relayCleaned = (relay != null && relay.isNotEmpty) ? relay : null;
+    // Treat a legacy official override like an unset preference without
+    // rewriting storage or touching pairing records during load.
+    final relayCleaned = (relay != null && relay.isNotEmpty &&
+            !isRetiredRelayUrl(relay))
+        ? relay
+        : null;
     if (relayCleaned != _relayUrl) {
       _relayUrl = relayCleaned;
       changed = true;
@@ -288,6 +297,7 @@ class Preferences extends ChangeNotifier {
   /// override so the app falls back to `kDefaultRelayUrl`. Caller should
   /// validate via `isValidRelayUrl` first when [value] is non-null.
   Future<void> setRelayUrl(String? value) async {
+    if (value != null && isRetiredRelayUrl(value)) return;
     final cleaned = (value != null && value.isNotEmpty) ? value : null;
     if (cleaned == _relayUrl) return;
     _relayUrl = cleaned;
@@ -307,13 +317,21 @@ class Preferences extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Append/update [url] in the relay history (dedup, capped at 8).
+  /// Append/update [url] in the relay history (dedup, 8 custom entries).
+  /// [keepExisting] includes the active endpoint without evicting history.
   /// A non-empty [label] sets/updates the entry alias; a new entry
   /// without a label falls back to [defaultRelayLabel].
-  Future<void> addRelayHistory(String url, {String? label}) async {
+  Future<void> addRelayHistory(
+    String url, {
+    String? label,
+    bool keepExisting = false,
+  }) async {
     final u = url.trim();
-    if (u.isEmpty) return;
-    final l = (label != null && label.trim().isNotEmpty) ? label.trim() : null;
+    if (u.isEmpty || isRetiredRelayUrl(u)) return;
+    final trimmedLabel = label?.trim();
+    final l = trimmedLabel == null || trimmedLabel.isEmpty
+        ? null
+        : normalizeRelayLabel(u, trimmedLabel);
     final i = _relayHistory.indexWhere((e) => e.url == u);
     if (i >= 0) {
       if (l == null || l == _relayHistory[i].label) return;
@@ -322,8 +340,15 @@ class Preferences extends ChangeNotifier {
       _relayHistory.add(
         RelayEntry(url: u, label: l ?? defaultRelayLabel(u)),
       );
-      while (_relayHistory.length > 8) {
-        _relayHistory.removeAt(0);
+      // Presets are offered in addition to remembered custom endpoints.
+      // Opening a picker must not evict the user's existing routes.
+      if (!keepExisting && relayPresetUrl(u) == null) {
+        final custom = _relayHistory.where((e) => relayPresetUrl(e.url) == null);
+        final excess = custom.length - 8;
+        if (excess > 0) {
+          final oldest = custom.take(excess).toSet();
+          _relayHistory.removeWhere(oldest.contains);
+        }
       }
     }
     await _store.write(

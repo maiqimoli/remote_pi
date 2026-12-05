@@ -14,6 +14,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress, InternetAddressType;
 
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/relay_config.dart';
@@ -35,6 +36,12 @@ class WsTransportError implements Exception {
 
 class WsTransport implements PeerTransport, IControlLink {
   final WebSocketChannel _ws;
+
+  /// Address this transport dialed against, resolved at connect time.
+  /// dart:io WebSocket has no `connectionInfo` (Dart 3.14) and
+  /// AdapterWebSocketChannel 3.x retains no inner socket, so DNS is the
+  /// only source — good enough for the relay line badge (L/W/T).
+  final String? _remoteAddr;
   final _queue = _MsgQueue();
 
   /// LOCAL(20261113-4): envelopes demuxed for rooms other than the active
@@ -44,7 +51,12 @@ class WsTransport implements PeerTransport, IControlLink {
   final _controlController =
       StreamController<ControlInbound>.broadcast();
 
-  WsTransport._(this._ws);
+  WsTransport._(this._ws, this._remoteAddr);
+
+  /// Remote address of the active relay dial, when it could be resolved.
+  /// Drives the relay line badge (L/W/T); null when unknown (tests use
+  /// in-memory channels).
+  String? get remoteAddress => _remoteAddr;
 
   // Connect, authenticate with relay, and return a ready transport.
   static Future<WsTransport> connect({
@@ -61,11 +73,15 @@ class WsTransport implements PeerTransport, IControlLink {
     // app↔Pi liveness; this one covers app↔relay TCP liveness.
     // Accept http(s) URLs in the user-facing form but always speak
     // ws(s) on the wire — IOWebSocketChannel rejects http schemes.
+    // Resolve the dial address for the relay line badge first; on DNS
+    // failure keep going (badge falls back to URL-literal judgment).
+    final wsUri = Uri.parse(toWsRelayUrl(relayUrl));
+    final remoteAddr = await _resolveDialAddress(wsUri);
     final WebSocketChannel ws = IOWebSocketChannel.connect(
-      Uri.parse(toWsRelayUrl(relayUrl)),
+      wsUri,
       pingInterval: const Duration(seconds: 20),
     );
-    final transport = WsTransport._(ws);
+    final transport = WsTransport._(ws, remoteAddr);
 
     final challengeCompleter = Completer<Map<String, dynamic>>();
     bool authDone = false;
@@ -287,6 +303,56 @@ class _MsgQueue {
     final c = Completer<Uint8List>();
     _waiters.add(c);
     return c.future;
+  }
+}
+
+// Resolves the address the relay dial will use. Private v4 / ULA candidates
+// win so the home case classifies as L even when a global AAAA also exists;
+// otherwise the first global v6 (the classifier splits own-prefix L vs
+// foreign W), then whatever DNS returned first. Null when DNS fails — the
+// badge then falls back to URL-literal judgment.
+Future<String?> _resolveDialAddress(Uri uri) async {
+  final host = uri.host;
+  if (host.isEmpty) return null;
+  final literal = InternetAddress.tryParse(host);
+  if (literal != null) return literal.address;
+  try {
+    final addrs = await InternetAddress.lookup(host);
+    if (addrs.isEmpty) return null;
+    bool isPrivateV4(InternetAddress a) {
+      if (a.type != InternetAddressType.IPv4) return false;
+      final o = a.address.split('.').map(int.tryParse).toList();
+      if (o.length != 4 || o.contains(null)) return false;
+      final p = o.cast<int>();
+      return p[0] == 10 ||
+          (p[0] == 192 && p[1] == 168) ||
+          (p[0] == 172 && p[1] >= 16 && p[1] <= 31);
+    }
+
+    bool isUlaOrLinkLocal(InternetAddress a) {
+      if (a.type != InternetAddressType.IPv6) return false;
+      final s = a.address.toLowerCase();
+      return s.startsWith('fc') ||
+          s.startsWith('fd') ||
+          s.startsWith('fe8') ||
+          s.startsWith('fe9') ||
+          s.startsWith('fea') ||
+          s.startsWith('feb');
+    }
+
+    for (final a in addrs) {
+      if (isPrivateV4(a) || isUlaOrLinkLocal(a)) return a.address;
+    }
+    for (final a in addrs) {
+      if (a.type == InternetAddressType.IPv6 &&
+          !a.isLoopback &&
+          !a.isLinkLocal) {
+        return a.address;
+      }
+    }
+    return addrs.first.address;
+  } catch (_) {
+    return null;
   }
 }
 

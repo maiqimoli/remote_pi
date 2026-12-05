@@ -4,7 +4,7 @@
 // how many peers it's paired with. The URL is resolved from:
 //
 //   1. `prefs.relayUrl` (user override, set via Settings or onboarding)
-//   2. `kDefaultRelayUrl` (the public community relay)
+//   2. `kDefaultRelayUrl` (the proven NET relay)
 //
 // Canonical scheme on storage is `http://` or `https://` — this is
 // the form the user types and what we keep in Preferences. The WebSocket
@@ -20,9 +20,44 @@
 
 import 'package:app/data/preferences/preferences.dart';
 
-/// Public community relay. Hardcoded; not configurable at build time
-/// to keep the onboarding flow deterministic.
-const String kDefaultRelayUrl = 'https://relay-rp1.jacobmoura.work';
+const String kLanRelayUrl = 'http://192.168.31.11:3000';
+
+/// Canonical relay: TLS on :8443 (same LE certificate). Works everywhere —
+/// at home the router dnsmasq resolves it onto the LAN, away it resolves
+/// (public DNS) to the relay box's current WAN AAAA kept fresh by DDNS.
+const String kDefaultRelayUrl = 'https://relay.clawedu.xin:8443';
+/// DNS-less v6 literal for the same relay. The ISP prefix rotates, so this
+/// MUST track the AAAA of relay.clawedu.xin (kept current by the iStoreOS box's
+/// cron `/root/clawedu-cloudflare-ddns.sh`). 2026-12-02: the old literal
+/// (`2408:8215:5014:de70::11`) was dead — fixed to the live prefix.
+const String kNetV6RelayUrl = 'http://[2408:8215:501b:1510::11]:3000';
+/// Last-resort entry through the Cloudflare Tunnel — the only path that
+/// works from v4-only networks (hotel wifi, carrier CGNAT) where the
+/// direct WAN AAAA is unreachable. Slower (edge + WebSocket hop), always up.
+const String kTunnelRelayUrl = 'https://relay-tunnel.clawedu.xin:8443';
+
+// Quick-picker seed order == fallback walk order after the current
+// endpoint fails its probe window: direct first, tunnel last resort,
+// LAN only meaningful at home.
+const kRelayPresets = {
+  kDefaultRelayUrl: 'NET',
+  kTunnelRelayUrl: 'TUNNEL',
+  kNetV6RelayUrl: 'NETV6',
+  kLanRelayUrl: 'LAN',
+};
+
+const _retiredRelayHost = 'relay-rp1.jacobmoura.work';
+
+String _relayHost(Uri uri) {
+  final host = uri.host.toLowerCase();
+  return host.endsWith('.') ? host.substring(0, host.length - 1) : host;
+}
+
+/// Match the retired host regardless of scheme, port, or DNS spelling.
+bool isRetiredRelayUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  return uri != null && _relayHost(uri) == _retiredRelayHost;
+}
 
 /// User-facing message returned when [isValidRelayUrl] rejects a value.
 /// Surfaced verbatim by Settings and Onboarding — keep stable for
@@ -73,8 +108,7 @@ bool isValidRelayUrl(String url) {
   } catch (_) {
     return false;
   }
-  if (uri.host.isEmpty) return false;
-  return true;
+  return uri.host.isNotEmpty && _relayHost(uri) != _retiredRelayHost;
 }
 
 /// Returns the machine-readable rejection code for [url]. Returns `null`
@@ -91,12 +125,40 @@ String? relayUrlValidationMessage(String url) {
   return kRelayUrlInvalidGeneric;
 }
 
+/// The corresponding preset, without changing the user's saved URL.
+String? relayPresetUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  return uri == null ? null : _presetUrl(uri);
+}
+
+String? _presetUrl(Uri uri) {
+  if (uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+      (uri.path.isNotEmpty && uri.path != '/')) {
+    return null;
+  }
+  for (final url in kRelayPresets.keys) {
+    final preset = Uri.parse(url);
+    if (uri.scheme == preset.scheme && _relayHost(uri) == preset.host &&
+        uri.port == preset.port) {
+      return url;
+    }
+  }
+  return null;
+}
+
 /// Friendly default alias for known relay endpoints (Settings chips).
 String defaultRelayLabel(String url) {
-  if (url.contains('192.168.31.11')) return 'LAN';
-  if (url.contains('2408:8215:5014:de70')) return 'NETv6';
-  if (url.contains('relay.clawedu.xin')) return 'NET';
-  if (url.contains('relay-rp1.jacobmoura')) return '官方';
-  final uri = Uri.tryParse(url);
-  return (uri != null && uri.host.isNotEmpty) ? uri.host : url;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return url;
+  return kRelayPresets[_presetUrl(uri)] ?? uri.host;
+}
+
+/// Upgrade built-in aliases only on their corresponding endpoints.
+String normalizeRelayLabel(String url, String label) {
+  final preset = kRelayPresets[relayPresetUrl(url)];
+  return switch ((preset, label)) {
+    ('NET', 'NETS' || 'NET-HTTPS') => 'NET',
+    ('NETV6', 'NETv6') => 'NETV6',
+    _ => label,
+  };
 }
