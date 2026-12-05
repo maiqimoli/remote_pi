@@ -101,3 +101,7 @@ openspec
 # local archive bundles (git backups kept out of repo)
 archive/
 relay/vendor/
+
+# scratch / build outputs kept local
+pi-extension/miboy_invalid/
+relay/build-logs/

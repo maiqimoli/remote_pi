@@ -38,6 +38,9 @@ mkdir -p \
   "$ANDROID_CMAKE" \
   "$ANDROID_LICENSES"
 
+# Stable debug keystore: without mounting this, the container regenerates
+# /root/.android/debug.keystore on every run and each build gets a new
+# signature (INSTALL_FAILED_UPDATE_INCOMPATIBLE on the phone).
 tty_args=()
 if [[ -t 0 && -t 1 ]]; then
   tty_args=(-it)
@@ -45,6 +48,7 @@ fi
 
 docker run --rm --network host -e https_proxy=http://127.0.0.1:7890 -e http_proxy=http://127.0.0.1:7890 -e all_proxy=socks5://127.0.0.1:7890 "${tty_args[@]}" \
   -v "$ROOT":/work \
+  -v /home/moli/.config/.android:/root/.android \
   -v "$PUB_CACHE":/root/.pub-cache \
   -v "$GRADLE_CACHE":/root/.gradle \
   -v "$ANDROID_PLATFORMS":/opt/android-sdk-linux/platforms \
