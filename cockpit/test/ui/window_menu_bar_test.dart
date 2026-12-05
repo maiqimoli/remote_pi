@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:cockpit/app/core/ui/menu/app_menu_bar.dart';
 import 'package:cockpit/app/core/ui/menu/menu_model.dart';
 import 'package:cockpit/app/core/ui/themes/themes.dart';
@@ -91,11 +93,14 @@ void main() {
     expect(find.text('New Terminal'), findsNothing);
   });
 
-  testWidgets('no macOS não desenha nada (a barra é a nativa do SO)', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_host(WindowMenuBar(menus: menus())));
+  testWidgets(
+    'no macOS não desenha nada (a barra é a nativa do SO)',
+    (tester) async {
+      await tester.pumpWidget(_host(WindowMenuBar(menus: menus())));
 
-    expect(find.byIcon(Icons.menu), findsNothing);
-  });
+      expect(find.byIcon(Icons.menu), findsNothing);
+    },
+    skip:
+        !Platform.isMacOS, // suíte nativa do macOS: impossível em outros hosts
+  );
 }

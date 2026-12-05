@@ -14,6 +14,9 @@ void main() {
   final runner = HttpRequestRunnerImpl();
 
   setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // sai do HTTP mock do flutter_test: estes casos falam com um servidor loopback real
+    HttpOverrides.global = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = 'http://127.0.0.1:${server.port}';
     server.listen((req) async {
