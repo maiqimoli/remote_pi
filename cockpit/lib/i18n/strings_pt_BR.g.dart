@@ -1606,6 +1606,7 @@ class _Translations$settings$remoteHosts$pt_BR extends Translations$settings$rem
 	final TranslationsPtBr _root; // ignore: unused_field
 
 	// Translations
+	@override late final _Translations$settings$remoteHosts$piDaemons$pt_BR piDaemons = _Translations$settings$remoteHosts$piDaemons$pt_BR._(_root);
 	@override String get title => 'Hosts remotos';
 	@override String get description => 'Máquinas que você acessa por SSH. Adicionar um host aqui é o mesmo que adicionar pelo menu "+" do workspace.';
 	@override String get empty => 'Nenhum host remoto ainda.';
@@ -2148,6 +2149,45 @@ class _Translations$settings$page$automations$pt_BR extends Translations$setting
 	@override String get discoveryFailed => 'Não foi possível descobrir os harnesses de automação instalados.';
 	@override String staleModel({required Object model, required Object harness}) => 'O modelo "${model}" não está mais disponível para ${harness}. Usando o padrão da CLI; escolha outro modelo em Configurações se precisar.';
 	@override String get recommendedSuffix => 'Recomendado';
+}
+
+// Path: settings.remoteHosts.piDaemons
+class _Translations$settings$remoteHosts$piDaemons$pt_BR extends Translations$settings$remoteHosts$piDaemons$en {
+	_Translations$settings$remoteHosts$piDaemons$pt_BR._(TranslationsPtBr root) : this._root = root, super.internal(root);
+
+	final TranslationsPtBr _root; // ignore: unused_field
+
+	// Translations
+	@override String get entry => 'Gerenciar sessões Pi';
+	@override String sshTarget({required Object target}) => 'Destino SSH: ${target}';
+	@override String get settingsHint => 'Use Gerenciar sessões Pi no host para ver o status ou iniciar o Pi. Não é preciso abrir um workspace.';
+	@override String get remotePiHint => 'Próximo passo: abra o Remote Pi e encontre as sessões Pi deste host na lista de conversas para começar a conversar.';
+	@override String title({required Object host}) => 'Sessões Pi em ${host}';
+	@override String get subtitle => 'Cada item é um processo do assistente Pi neste host; os em execução conversam diretamente no Remote Pi.';
+	@override String get loading => 'Carregando sessões Pi…';
+	@override String get applying => 'Aplicando a ação e atualizando…';
+	@override String get empty => 'Nenhuma sessão Pi está registrada neste host. Registre uma no host e depois toque em Atualizar status.';
+	@override String get refresh => 'Atualizar status';
+	@override String get close => 'Fechar';
+	@override String get start => 'Iniciar';
+	@override String get stop => 'Parar';
+	@override String get restart => 'Reiniciar';
+	@override String get running => 'Em execução';
+	@override String get stopped => 'Parado';
+	@override String get starting => 'Iniciando';
+	@override String get crashed => 'Falhou';
+	@override String get cwdLabel => 'Diretório';
+	@override String pid({required Object value}) => 'PID ${value}';
+	@override String confirmStop({required Object name}) => 'Parar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.';
+	@override String confirmRestart({required Object name}) => 'Reiniciar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.';
+	@override String get unsupportedHost => 'Este host não permite gerenciar sessões Pi via SSH POSIX.';
+	@override String get missingCli => 'O executável remote-pi-daemon não existe ou não é executável neste host. Verifique a instalação da CLI no host e depois atualize o status.';
+	@override String get supervisorUnavailable => 'O supervisor de sessões Pi está inacessível neste host. Verifique se ele está em execução e depois atualize o status.';
+	@override String get invalidReply => 'O host retornou uma resposta inválida das sessões Pi.';
+	@override String get rejected => 'O comando da sessão Pi não foi concluído com sucesso.';
+	@override String get connectionError => 'Não foi possível concluir a solicitação SSH. Confira o usuário, o endereço e a porta SSH e verifique se o host aceita a chave SSH deste dispositivo (ou a senha configurada). Depois, atualize o status.';
+	@override String get busy => 'Já há uma solicitação de sessão Pi em andamento.';
+	@override String actionFailed({required Object detail}) => 'Não foi possível confirmar o resultado da ação. Ela não foi repetida. ${detail}';
 }
 
 // Path: settings.page.general.wordWrap
@@ -3208,9 +3248,39 @@ extension on TranslationsPtBr {
 			'settings.page.automations.discoveryFailed' => 'Não foi possível descobrir os harnesses de automação instalados.',
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => 'O modelo "${model}" não está mais disponível para ${harness}. Usando o padrão da CLI; escolha outro modelo em Configurações se precisar.',
 			'settings.page.automations.recommendedSuffix' => 'Recomendado',
-			'settings.remoteHosts.title' => 'Hosts remotos',
+			'settings.remoteHosts.piDaemons.entry' => 'Gerenciar sessões Pi',
 			_ => null,
 		} ?? switch (path) {
+			'settings.remoteHosts.piDaemons.sshTarget' => ({required Object target}) => 'Destino SSH: ${target}',
+			'settings.remoteHosts.piDaemons.settingsHint' => 'Use Gerenciar sessões Pi no host para ver o status ou iniciar o Pi. Não é preciso abrir um workspace.',
+			'settings.remoteHosts.piDaemons.remotePiHint' => 'Próximo passo: abra o Remote Pi e encontre as sessões Pi deste host na lista de conversas para começar a conversar.',
+			'settings.remoteHosts.piDaemons.title' => ({required Object host}) => 'Sessões Pi em ${host}',
+			'settings.remoteHosts.piDaemons.subtitle' => 'Cada item é um processo do assistente Pi neste host; os em execução conversam diretamente no Remote Pi.',
+			'settings.remoteHosts.piDaemons.loading' => 'Carregando sessões Pi…',
+			'settings.remoteHosts.piDaemons.applying' => 'Aplicando a ação e atualizando…',
+			'settings.remoteHosts.piDaemons.empty' => 'Nenhuma sessão Pi está registrada neste host. Registre uma no host e depois toque em Atualizar status.',
+			'settings.remoteHosts.piDaemons.refresh' => 'Atualizar status',
+			'settings.remoteHosts.piDaemons.close' => 'Fechar',
+			'settings.remoteHosts.piDaemons.start' => 'Iniciar',
+			'settings.remoteHosts.piDaemons.stop' => 'Parar',
+			'settings.remoteHosts.piDaemons.restart' => 'Reiniciar',
+			'settings.remoteHosts.piDaemons.running' => 'Em execução',
+			'settings.remoteHosts.piDaemons.stopped' => 'Parado',
+			'settings.remoteHosts.piDaemons.starting' => 'Iniciando',
+			'settings.remoteHosts.piDaemons.crashed' => 'Falhou',
+			'settings.remoteHosts.piDaemons.cwdLabel' => 'Diretório',
+			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
+			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => 'Parar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.',
+			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => 'Reiniciar ‘${name}’? Tarefas Pi ativas podem ser interrompidas.',
+			'settings.remoteHosts.piDaemons.unsupportedHost' => 'Este host não permite gerenciar sessões Pi via SSH POSIX.',
+			'settings.remoteHosts.piDaemons.missingCli' => 'O executável remote-pi-daemon não existe ou não é executável neste host. Verifique a instalação da CLI no host e depois atualize o status.',
+			'settings.remoteHosts.piDaemons.supervisorUnavailable' => 'O supervisor de sessões Pi está inacessível neste host. Verifique se ele está em execução e depois atualize o status.',
+			'settings.remoteHosts.piDaemons.invalidReply' => 'O host retornou uma resposta inválida das sessões Pi.',
+			'settings.remoteHosts.piDaemons.rejected' => 'O comando da sessão Pi não foi concluído com sucesso.',
+			'settings.remoteHosts.piDaemons.connectionError' => 'Não foi possível concluir a solicitação SSH. Confira o usuário, o endereço e a porta SSH e verifique se o host aceita a chave SSH deste dispositivo (ou a senha configurada). Depois, atualize o status.',
+			'settings.remoteHosts.piDaemons.busy' => 'Já há uma solicitação de sessão Pi em andamento.',
+			'settings.remoteHosts.piDaemons.actionFailed' => ({required Object detail}) => 'Não foi possível confirmar o resultado da ação. Ela não foi repetida. ${detail}',
+			'settings.remoteHosts.title' => 'Hosts remotos',
 			'settings.remoteHosts.description' => 'Máquinas que você acessa por SSH. Adicionar um host aqui é o mesmo que adicionar pelo menu "+" do workspace.',
 			'settings.remoteHosts.empty' => 'Nenhum host remoto ainda.',
 			'settings.remoteHosts.add' => 'Adicionar host',

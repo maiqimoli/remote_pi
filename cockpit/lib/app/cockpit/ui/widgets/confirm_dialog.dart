@@ -32,10 +32,21 @@ Future<void> showInfoDialog(
             ),
           ),
         ),
+        // Wrap instead of a plain row so buttons never overflow the dialog
+        // horizontally on narrow screens with large text.
         actions: [
-          PrimaryButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(okLabel ?? context.t.common.gotIt),
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                PrimaryButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(okLabel ?? context.t.common.gotIt),
+                ),
+              ],
+            ),
           ),
         ],
       );
@@ -73,19 +84,32 @@ Future<CloseDirtyChoice> showCloseDirtyDialog(
             ),
           ),
         ),
+        // Wrap instead of a plain row so buttons never overflow the dialog
+        // horizontally on narrow screens with large text.
         actions: [
-          DestructiveButton(
-            onPressed: () =>
-                Navigator.of(context).pop(CloseDirtyChoice.dontSave),
-            child: Text(tr.dontSave),
-          ),
-          OutlineButton(
-            onPressed: () => Navigator.of(context).pop(CloseDirtyChoice.cancel),
-            child: Text(context.t.common.cancel),
-          ),
-          PrimaryButton(
-            onPressed: () => Navigator.of(context).pop(CloseDirtyChoice.save),
-            child: Text(tr.saveAndClose),
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                DestructiveButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(CloseDirtyChoice.dontSave),
+                  child: Text(tr.dontSave),
+                ),
+                OutlineButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(CloseDirtyChoice.cancel),
+                  child: Text(context.t.common.cancel),
+                ),
+                PrimaryButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(CloseDirtyChoice.save),
+                  child: Text(tr.saveAndClose),
+                ),
+              ],
+            ),
           ),
         ],
       );
@@ -125,21 +149,32 @@ Future<bool> showConfirmDialog(
             ),
           ),
         ),
+        // Wrap instead of a plain row so buttons never overflow the dialog
+        // horizontally on narrow screens with large text.
         actions: [
-          OutlineButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(cancel),
-          ),
-          if (danger)
-            DestructiveButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(confirm),
-            )
-          else
-            PrimaryButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(confirm),
+          Flexible(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlineButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(cancel),
+                ),
+                if (danger)
+                  DestructiveButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: Text(confirm),
+                  )
+                else
+                  PrimaryButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: Text(confirm),
+                  ),
+              ],
             ),
+          ),
         ],
       );
     },

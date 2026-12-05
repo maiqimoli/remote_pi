@@ -4,13 +4,16 @@ import 'package:cockpit/app/cockpit/domain/entities/project.dart';
 import 'package:cockpit/app/cockpit/domain/entities/remote_host.dart';
 import 'package:cockpit/app/cockpit/ui/actions/workspace_actions.dart';
 import 'package:cockpit/app/cockpit/ui/remote/add_remote_host_dialog.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemons_dialog.dart';
 import 'package:cockpit/app/cockpit/ui/remote/remote_folder_picker.dart';
 import 'package:cockpit/app/cockpit/ui/viewmodels/cockpit_viewmodel.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/git_process_dialog.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/widgets.dart';
+import 'package:cockpit/app/core/routes.dart';
 import 'package:cockpit/app/core/ui/widgets/app_menu.dart';
-import 'package:cockpit/app/core/utils/platform_kind.dart';
 import 'package:cockpit/i18n/strings.g.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:shadcn_flutter/shadcn_flutter.dart';
 
@@ -41,47 +44,75 @@ RemoteHost? _hostById(CockpitViewModel vm, String hostId) {
   return null;
 }
 
-/// Menu do "+" da rail: Local, Remoto ou Clonar repositório, ancorado no
-/// botão. No mobile não há workspace local, então vai direto pro fluxo de host
-/// (plano 59).
-Future<void> newWorkspaceMenu(
-  BuildContext context,
-  CockpitViewModel vm,
-  BuildContext anchor,
-) async {
-  if (isMobilePlatform) {
-    await newRemoteWorkspace(context, vm, anchor);
-    return;
-  }
+/// Menu do "+" da rail. No mobile, abrir um workspace remoto e gerenciar
+/// Pi via configurações são fluxos independentes.
+Future<void> newWorkspaceMenu(BuildContext context, BuildContext anchor) async {
   final tr = context.t.cockpit.remoteHost;
-  final choice = await showAppMenu<String>(
-    anchor,
-    items: [
-      AppMenuItem(
-        value: 'local',
-        label: tr.newLocal,
-        icon: Icons.folder_outlined,
-      ),
-      AppMenuItem(
-        value: 'remote',
-        label: tr.newRemote,
-        icon: Icons.cloud_outlined,
-      ),
-      AppMenuItem(
-        value: 'clone',
-        label: context.t.cockpit.cloneRepoDialog.menuItem,
-        icon: Icons.download_outlined,
-      ),
-    ],
-  );
+  final mobile =
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+  final choice = mobile
+      ? await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            content: SizedBox(
+              width: 300,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PrimaryButton(
+                      onPressed: () =>
+                          Navigator.of(dialogContext).pop('remote'),
+                      child: Text(context.t.core.menu.openWorkspace),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlineButton(
+                      onPressed: () =>
+                          Navigator.of(dialogContext).pop('managePi'),
+                      child: Text(
+                        context.t.settings.remoteHosts.piDaemons.entry,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        )
+      : await showAppMenu<String>(
+          anchor,
+          items: [
+            AppMenuItem(
+              value: 'local',
+              label: tr.newLocal,
+              icon: Icons.folder_outlined,
+            ),
+            AppMenuItem(
+              value: 'remote',
+              label: tr.newRemote,
+              icon: Icons.cloud_outlined,
+            ),
+            AppMenuItem(
+              value: 'clone',
+              label: context.t.cockpit.cloneRepoDialog.menuItem,
+              icon: Icons.download_outlined,
+            ),
+          ],
+        );
   if (choice == null || !anchor.mounted || !context.mounted) return;
   switch (choice) {
     case 'local':
       await createWorkspace(context);
     case 'clone':
       await cloneWorkspace(context);
+    case 'managePi':
+      await context.pushNamed(
+        RoutePaths.settings,
+        arguments: SettingsTab.remoteHosts,
+      );
     default:
-      await newRemoteWorkspace(context, vm, anchor);
+      await newRemoteWorkspace(context, _vm(context), anchor);
   }
 }
 
@@ -225,6 +256,8 @@ Future<void> handleRemoteWorkspaceAction(
       await _createRemoteWorktreeFlow(context, wsId, root);
     case 'config':
       await _configureRemoteWorkspace(context, wsId);
+    case 'pi':
+      await _showPiSessions(context, vm, wsId);
     case 'close':
       await vm.removeRemoteWorkspace(wsId);
   }
@@ -232,6 +265,23 @@ Future<void> handleRemoteWorkspaceAction(
 
 /// "Create worktree" de um workspace remoto: mesmo dialog do local, mas o
 /// `git worktree add` roda no host.
+/// Pi 会话面板：工作区（pin）所属主机上的 Pi 助手进程。
+/// Pin 没有对应主机（异常态）时静默返回，不弹空面板。
+Future<void> _showPiSessions(
+  BuildContext context,
+  CockpitViewModel vm,
+  String wsId,
+) async {
+  final host = vm.remoteHostForWorkspace(wsId);
+  if (host == null) return;
+  await showPiDaemonsDialog(
+    context,
+    hostName: host.name,
+    sshTarget: '${host.sshTarget}:${host.port}',
+    client: vm.remoteHosts.piDaemonsFor(host),
+  );
+}
+
 Future<void> _createRemoteWorktreeFlow(
   BuildContext context,
   String wsId,

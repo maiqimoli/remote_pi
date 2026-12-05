@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cockpit/app/cockpit/data/remote/dartssh_host_connection.dart';
 import 'package:cockpit/app/cockpit/data/remote/mobile_ssh_key_store.dart';
+import 'package:cockpit/app/cockpit/data/remote/pi_daemon_client.dart';
 import 'package:cockpit/app/cockpit/data/remote/reconnect_scheduler.dart';
 import 'package:cockpit/app/cockpit/data/remote/ssh_worker_connection.dart';
 import 'package:cockpit/app/cockpit/data/remote/host_shell/host_shell.dart';
@@ -431,30 +432,70 @@ class RemoteHostConnector {
         : RemoteHostErrorKind.hostKeyUnknown;
   }
 
-  Future<RemoteTerminalService> _openMobile() async {
+  /// Daemon control needs SSH only, not a running Cockpit server or tunnel.
+  late final PiDaemonClient piDaemons = PiDaemonClient(_runDaemonCommand);
+
+  Future<(int, String, String)> _runDaemonCommand(String command) async {
+    if (!isMobilePlatform) throw PiDaemonFailure.unsupportedHost;
+    SshWorkerConnection? connection;
+    try {
+      final password = await passwordResolver?.call().timeout(
+        const Duration(seconds: 10),
+      );
+      final conn = connection = await _mobileSshWorker(
+        password,
+      ).timeout(const Duration(seconds: 10));
+      await conn.connect().timeout(const Duration(seconds: 35));
+      final probe = await probeHost(
+        (command, {stdinBytes}) => conn.runDetailed(command),
+      ).timeout(const Duration(seconds: 20));
+      if (probe?.family != HostOsFamily.posix) {
+        throw PiDaemonFailure.unsupportedHost;
+      }
+      // Never retry a mutation: it may have reached the supervisor even if
+      // SSH drops before the reply. The dialog refreshes with a fresh list.
+      return await conn
+          .runDetailed(command)
+          .timeout(const Duration(seconds: 16));
+    } on PiDaemonFailure {
+      rethrow;
+    } on Object {
+      throw PiDaemonFailure.connection;
+    } finally {
+      await connection?.close();
+    }
+  }
+
+  Future<SshWorkerConnection> _mobileSshWorker(String? password) async {
     // sshTarget é `user@host` (sem porta); a porta vive em host.port.
     if (host.user.isEmpty || host.host.isEmpty) {
-      _setPhase(RemoteHostPhase.failed);
-      throw const RemoteHostException(
-        RemoteHostErrorKind.sshUnreachable,
-        'ssh_target_no_user',
-      );
+      throw const DartSshException('ssh_target_no_user');
     }
     final endpoint = SshEndpoint(host.user, host.host, host.port);
     // Chave privada e host key ficam na isolate principal (Keychain é plugin
     // Flutter): a chave vai em PEM pro worker; a host key volta como pergunta.
     final hostKeys = MobileSshHostKeyStore();
-    final conn = SshWorkerConnection(
+    return SshWorkerConnection(
       endpoint,
-      password: _password,
-      identityPems: _password != null
+      password: password,
+      identityPems: password != null
           ? const []
           : [await MobileSshKeyStore().privateKeyPem()],
       verifyHostKey: (fingerprint) =>
           hostKeys.verify(endpoint.endpoint, fingerprint),
     );
+  }
+
+  Future<RemoteTerminalService> _openMobile() async {
+    final SshWorkerConnection conn;
     try {
-      await conn.connect();
+      conn = await _mobileSshWorker(_password);
+      try {
+        await conn.connect();
+      } on Object {
+        await conn.close();
+        rethrow;
+      }
     } on DartSshException catch (e) {
       _setPhase(RemoteHostPhase.failed);
       throw RemoteHostException(

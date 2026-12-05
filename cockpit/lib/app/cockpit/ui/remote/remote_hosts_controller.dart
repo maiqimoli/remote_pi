@@ -2,6 +2,7 @@ import 'package:cockpit_core/cockpit_core.dart';
 import 'dart:async';
 
 import 'package:cockpit/app/cockpit/data/remote/mobile_ssh_key_store.dart';
+import 'package:cockpit/app/cockpit/data/remote/pi_daemon_client.dart';
 import 'package:cockpit/app/cockpit/data/remote/remote_host_connector.dart';
 import 'package:cockpit/app/core/utils/remote_path.dart';
 import 'package:cockpit/app/cockpit/data/remote/remote_host_password_store.dart';
@@ -152,6 +153,8 @@ class RemoteHostsController extends ChangeNotifier {
   /// preciso; mesma conexão SSH dos demais serviços.
   Future<RemoteTerminalService> terminalServiceFor(RemoteHost host) =>
       _connectorFor(host).ensure();
+
+  PiDaemonClient piDaemonsFor(RemoteHost host) => _connectorFor(host).piDaemons;
 
   /// Serviço de DB do host (queries remotas). Conecta se preciso.
   Future<RemoteDbService> dbServiceFor(RemoteHost host) =>

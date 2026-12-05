@@ -845,7 +845,7 @@ class _RemoteSlot extends StatelessWidget {
   /// Alterna a lista de forks (clique no chevron) — sem tocar na seleção.
   final VoidCallback onToggleExpanded;
 
-  /// Ações roteadas pra página: 'pull' | 'push' | 'sync' | 'rename' | 'close'.
+  /// Ações roteadas pra página: 'pull' | 'push' | 'sync' | 'rename' | 'pi' | 'close'.
   final void Function(String action) onAction;
 
   Future<void> _showMenu(BuildContext context, Offset at) async {
@@ -887,6 +887,11 @@ class _RemoteSlot extends StatelessWidget {
           value: 'config',
           label: tr.settings,
           icon: Icons.settings_outlined,
+        ),
+        AppMenuItem(
+          value: 'pi',
+          label: context.t.settings.remoteHosts.piDaemons.entry,
+          icon: Icons.dns_outlined,
         ),
         AppMenuItem(
           value: 'close',

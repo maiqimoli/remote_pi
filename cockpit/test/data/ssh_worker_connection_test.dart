@@ -9,6 +9,20 @@ import 'package:cockpit/app/cockpit/data/remote/ssh_worker_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('closing during startup completes the pending connect', () async {
+    final conn = SshWorkerConnection(
+      SshEndpoint('nobody', '127.0.0.1', 1),
+      verifyHostKey: (_) async => true,
+    );
+    final connect = expectLater(
+      conn.connect(),
+      throwsA(isA<DartSshException>()),
+    );
+    await conn.close();
+    await connect.timeout(const Duration(seconds: 2));
+    await conn.done;
+  });
+
   test('porta fechada: falha com DartSshException vinda da isolate', () async {
     // Porta garantidamente fechada: abre um listener e solta.
     final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);

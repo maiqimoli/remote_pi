@@ -42,6 +42,7 @@ class SshWorkerConnection {
   Isolate? _isolate;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
+  Completer<SendPort?>? _ready;
   final _done = Completer<void>();
   bool _closed = false;
 
@@ -55,13 +56,14 @@ class SshWorkerConnection {
   /// Sobe a isolate e autentica. Erros vêm como [DartSshException], iguais aos
   /// da conexão direta — o connector não distingue os dois caminhos.
   Future<void> connect() async {
+    if (_closed) throw const DartSshException('ssh_not_connected');
     if (_toWorker != null) return;
     final fromWorker = ReceivePort();
     _fromWorker = fromWorker;
-    final ready = Completer<SendPort>();
+    final ready = _ready = Completer<SendPort?>();
     fromWorker.listen((message) => _onWorkerMessage(message, ready));
     try {
-      _isolate = await Isolate.spawn(
+      final isolate = await Isolate.spawn(
         _sshWorkerMain,
         _WorkerBootstrap(
           reply: fromWorker.sendPort,
@@ -74,12 +76,17 @@ class SshWorkerConnection {
         debugName: 'ssh-worker ${_endpoint.endpoint}',
         errorsAreFatal: true,
       );
+      if (_closed) {
+        isolate.kill(priority: Isolate.immediate);
+        throw const DartSshException('ssh_not_connected');
+      }
+      _isolate = isolate;
     } on Object catch (e) {
-      fromWorker.close();
-      _fromWorker = null;
+      _finish();
       throw DartSshException('ssh_connect_failed', '$e');
     }
     _toWorker = await ready.future;
+    _ready = null;
     await _request(const _Connect());
   }
 
@@ -123,7 +130,7 @@ class SshWorkerConnection {
     return completer.future;
   }
 
-  void _onWorkerMessage(Object? message, Completer<SendPort> ready) {
+  void _onWorkerMessage(Object? message, Completer<SendPort?> ready) {
     switch (message) {
       case SendPort():
         ready.complete(message);
@@ -148,6 +155,9 @@ class SshWorkerConnection {
   }
 
   void _finish() {
+    final ready = _ready;
+    if (ready != null && !ready.isCompleted) ready.complete(null);
+    _ready = null;
     for (final c in _replies.values) {
       if (!c.isCompleted) {
         c.completeError(const DartSshException('ssh_not_connected'));

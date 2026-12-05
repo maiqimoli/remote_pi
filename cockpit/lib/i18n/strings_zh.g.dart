@@ -1521,6 +1521,7 @@ class _Translations$settings$remoteHosts$zh extends Translations$settings$remote
 	final TranslationsZh _root; // ignore: unused_field
 
 	// Translations
+	@override late final _Translations$settings$remoteHosts$piDaemons$zh piDaemons = _Translations$settings$remoteHosts$piDaemons$zh._(_root);
 	@override String get title => '远程主机';
 	@override String get description => '通过 SSH 访问的机器。在这里添加主机与从工作区「+」菜单添加效果相同。';
 	@override String get empty => '还没有远程主机。';
@@ -2063,6 +2064,45 @@ class _Translations$settings$page$automations$zh extends Translations$settings$p
 	@override String get discoveryFailed => '无法发现已安装的自动化工具。';
 	@override String staleModel({required Object model, required Object harness}) => '模型「${model}」在 ${harness} 中已不可用。改用 CLI 默认模型——如有需要，请在设置中选择其他模型。';
 	@override String get recommendedSuffix => '推荐';
+}
+
+// Path: settings.remoteHosts.piDaemons
+class _Translations$settings$remoteHosts$piDaemons$zh extends Translations$settings$remoteHosts$piDaemons$en {
+	_Translations$settings$remoteHosts$piDaemons$zh._(TranslationsZh root) : this._root = root, super.internal(root);
+
+	final TranslationsZh _root; // ignore: unused_field
+
+	// Translations
+	@override String get entry => '管理 Pi 会话';
+	@override String sshTarget({required Object target}) => 'SSH 目标：${target}';
+	@override String get settingsHint => '在主机卡片上选择「管理 Pi 会话」即可查看状态或启动 Pi，无需打开工作区。';
+	@override String get remotePiHint => '下一步：打开 Remote Pi，在会话列表中找到这台主机的 Pi 会话，即可开始对话。';
+	@override String title({required Object host}) => '${host} 的 Pi 会话';
+	@override String get subtitle => '这里的每个条目是主机上的一个 Pi 助手进程；正在运行的可在 Remote Pi 中直接对话。';
+	@override String get loading => '正在读取 Pi 会话…';
+	@override String get applying => '正在执行操作并刷新列表…';
+	@override String get empty => '此主机还没有注册任何 Pi 会话。在主机上注册后，点「刷新状态」。';
+	@override String get refresh => '刷新状态';
+	@override String get close => '关闭';
+	@override String get start => '启动';
+	@override String get stop => '停止';
+	@override String get restart => '重启';
+	@override String get running => '运行中';
+	@override String get stopped => '已停止';
+	@override String get starting => '启动中';
+	@override String get crashed => '已崩溃';
+	@override String get cwdLabel => '目录';
+	@override String pid({required Object value}) => 'PID ${value}';
+	@override String confirmStop({required Object name}) => '是否停止“${name}”？正在执行的 Pi 任务可能会中断。';
+	@override String confirmRestart({required Object name}) => '是否重启“${name}”？正在执行的 Pi 任务可能会中断。';
+	@override String get unsupportedHost => '此主机不支持通过 SSH 管理 Pi 会话。';
+	@override String get missingCli => '此主机上的 remote-pi-daemon 文件缺失或不可执行。请检查主机上的 CLI 安装，然后刷新状态。';
+	@override String get supervisorUnavailable => '无法连接到此主机上的 Pi 会话管理服务。请确认该服务正在运行，然后刷新状态。';
+	@override String get invalidReply => '主机返回了无效的 Pi 会话响应。';
+	@override String get rejected => 'Pi 会话命令未成功执行。';
+	@override String get connectionError => '无法完成 SSH 请求。请检查 SSH 用户、地址和端口，并确认主机接受此设备的 SSH 密钥（或已配置的密码），然后刷新状态。';
+	@override String get busy => '已有 Pi 会话请求正在处理。';
+	@override String actionFailed({required Object detail}) => '无法确认操作结果，未重试。${detail}';
 }
 
 // Path: settings.page.general.updateFrequency
@@ -3116,6 +3156,38 @@ extension on TranslationsZh {
 			'settings.page.automations.discoveryFailed' => '无法发现已安装的自动化工具。',
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => '模型「${model}」在 ${harness} 中已不可用。改用 CLI 默认模型——如有需要，请在设置中选择其他模型。',
 			'settings.page.automations.recommendedSuffix' => '推荐',
+			'settings.remoteHosts.piDaemons.entry' => '管理 Pi 会话',
+			'settings.remoteHosts.piDaemons.sshTarget' => ({required Object target}) => 'SSH 目标：${target}',
+			'settings.remoteHosts.piDaemons.settingsHint' => '在主机卡片上选择「管理 Pi 会话」即可查看状态或启动 Pi，无需打开工作区。',
+			'settings.remoteHosts.piDaemons.remotePiHint' => '下一步：打开 Remote Pi，在会话列表中找到这台主机的 Pi 会话，即可开始对话。',
+			'settings.remoteHosts.piDaemons.title' => ({required Object host}) => '${host} 的 Pi 会话',
+			'settings.remoteHosts.piDaemons.subtitle' => '这里的每个条目是主机上的一个 Pi 助手进程；正在运行的可在 Remote Pi 中直接对话。',
+			'settings.remoteHosts.piDaemons.loading' => '正在读取 Pi 会话…',
+			'settings.remoteHosts.piDaemons.applying' => '正在执行操作并刷新列表…',
+			_ => null,
+		} ?? switch (path) {
+			'settings.remoteHosts.piDaemons.empty' => '此主机还没有注册任何 Pi 会话。在主机上注册后，点「刷新状态」。',
+			'settings.remoteHosts.piDaemons.refresh' => '刷新状态',
+			'settings.remoteHosts.piDaemons.close' => '关闭',
+			'settings.remoteHosts.piDaemons.start' => '启动',
+			'settings.remoteHosts.piDaemons.stop' => '停止',
+			'settings.remoteHosts.piDaemons.restart' => '重启',
+			'settings.remoteHosts.piDaemons.running' => '运行中',
+			'settings.remoteHosts.piDaemons.stopped' => '已停止',
+			'settings.remoteHosts.piDaemons.starting' => '启动中',
+			'settings.remoteHosts.piDaemons.crashed' => '已崩溃',
+			'settings.remoteHosts.piDaemons.cwdLabel' => '目录',
+			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
+			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => '是否停止“${name}”？正在执行的 Pi 任务可能会中断。',
+			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => '是否重启“${name}”？正在执行的 Pi 任务可能会中断。',
+			'settings.remoteHosts.piDaemons.unsupportedHost' => '此主机不支持通过 SSH 管理 Pi 会话。',
+			'settings.remoteHosts.piDaemons.missingCli' => '此主机上的 remote-pi-daemon 文件缺失或不可执行。请检查主机上的 CLI 安装，然后刷新状态。',
+			'settings.remoteHosts.piDaemons.supervisorUnavailable' => '无法连接到此主机上的 Pi 会话管理服务。请确认该服务正在运行，然后刷新状态。',
+			'settings.remoteHosts.piDaemons.invalidReply' => '主机返回了无效的 Pi 会话响应。',
+			'settings.remoteHosts.piDaemons.rejected' => 'Pi 会话命令未成功执行。',
+			'settings.remoteHosts.piDaemons.connectionError' => '无法完成 SSH 请求。请检查 SSH 用户、地址和端口，并确认主机接受此设备的 SSH 密钥（或已配置的密码），然后刷新状态。',
+			'settings.remoteHosts.piDaemons.busy' => '已有 Pi 会话请求正在处理。',
+			'settings.remoteHosts.piDaemons.actionFailed' => ({required Object detail}) => '无法确认操作结果，未重试。${detail}',
 			'settings.remoteHosts.title' => '远程主机',
 			'settings.remoteHosts.description' => '通过 SSH 访问的机器。在这里添加主机与从工作区「+」菜单添加效果相同。',
 			'settings.remoteHosts.empty' => '还没有远程主机。',
@@ -3124,8 +3196,6 @@ extension on TranslationsZh {
 			'settings.remoteHosts.reconnect' => '重新连接',
 			'settings.remoteHosts.remove' => '移除',
 			'settings.remoteHosts.removeTitle' => '移除主机',
-			_ => null,
-		} ?? switch (path) {
 			'settings.remoteHosts.removeMessage' => ({required Object name}) => '移除「${name}」及其全部工作区？主机本身不会删除任何内容。',
 			'settings.remoteHosts.workspacesCount' => ({required Object count}) => '${count} 个工作区',
 			'settings.remoteHosts.deviceKeyTitle' => '本设备的密钥',

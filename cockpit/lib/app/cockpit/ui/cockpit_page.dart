@@ -956,7 +956,7 @@ class _RailPanel extends StatelessWidget {
             vm.selectProject(Project.cockpitId);
             onDismiss();
           },
-          onNewWorkspace: (anchor) => newWorkspaceMenu(context, vm, anchor),
+          onNewWorkspace: (anchor) => newWorkspaceMenu(context, anchor),
           onSelectRemote: (id) {
             vm.selectProject(id);
             onDismiss();

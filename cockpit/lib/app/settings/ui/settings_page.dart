@@ -7,6 +7,7 @@ import 'package:cockpit/app/cockpit/data/remote/remote_host_connector.dart'
     show RemoteHostPhase;
 import 'package:cockpit/app/cockpit/domain/entities/remote_host.dart';
 import 'package:cockpit/app/cockpit/ui/remote/add_remote_host_dialog.dart';
+import 'package:cockpit/app/cockpit/ui/remote/pi_daemons_dialog.dart';
 import 'package:cockpit/app/cockpit/ui/remote/remote_hosts_controller.dart';
 import 'package:cockpit/app/cockpit/ui/widgets/confirm_dialog.dart';
 import 'package:cockpit/app/core/domain/contracts/terminal_profile_resolver.dart';
@@ -2118,7 +2119,9 @@ class _RemoteHostsPanel extends StatelessWidget {
                   children: [
                     _Row(
                       title: tr.title,
-                      description: tr.description,
+                      description: isMobilePlatform
+                          ? '${tr.description} ${tr.piDaemons.settingsHint}'
+                          : tr.description,
                       trailing: PrimaryButton(
                         onPressed: () => _add(context, controller),
                         child: Text(tr.add),
@@ -2145,9 +2148,21 @@ class _RemoteHostsPanel extends StatelessWidget {
                         description:
                             '${h.sshTarget}  ·  ${_statusLabel(context, controller.phaseOf(h.id))}'
                             '  ·  ${tr.workspacesCount(count: controller.pins.where((p) => p.hostId == h.id).length)}',
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        stackTrailing: isMobilePlatform,
+                        trailing: Wrap(
+                          spacing: 4,
                           children: [
+                            if (isMobilePlatform)
+                              OutlineButton(
+                                size: ButtonSize.small,
+                                onPressed: () => showPiDaemonsDialog(
+                                  context,
+                                  hostName: h.name,
+                                  sshTarget: '${h.sshTarget}:${h.port}',
+                                  client: controller.piDaemonsFor(h),
+                                ),
+                                child: Text(tr.piDaemons.entry),
+                              ),
                             // Host fora do ar: atalho pra tentar já. O retry
                             // automático segue rodando em paralelo (backoff até
                             // 30s); este botão só antecipa a próxima tentativa.
@@ -2156,13 +2171,11 @@ class _RemoteHostsPanel extends StatelessWidget {
                                 onPressed: () => controller.reconnect(h.id),
                                 child: Text(tr.reconnect),
                               ),
-                              const SizedBox(width: 4),
                             ],
                             GhostButton(
                               onPressed: () => _edit(context, controller, h),
                               child: Text(tr.edit),
                             ),
-                            const SizedBox(width: 4),
                             GhostButton(
                               onPressed: () => _remove(context, controller, h),
                               child: Text(
@@ -2400,43 +2413,50 @@ class _Card extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.trailing, this.description});
+  const _Row({
+    required this.title,
+    this.trailing,
+    this.description,
+    this.stackTrailing = false,
+  });
   final String title;
   final String? description;
   final Widget? trailing;
+  final bool stackTrailing;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          style: context.typo.body.copyWith(fontSize: 13.5, color: colors.text),
+        ),
+        if (description != null) ...[
+          const SizedBox(height: 3),
+          Text(
+            description!,
+            style: context.typo.label.copyWith(color: colors.text3),
+          ),
+        ],
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: stackTrailing
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+              children: [label, ?trailing],
+            )
+          : Row(
               children: [
-                Text(
-                  title,
-                  style: context.typo.body.copyWith(
-                    fontSize: 13.5,
-                    color: colors.text,
-                  ),
-                ),
-                if (description != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    description!,
-                    style: context.typo.label.copyWith(color: colors.text3),
-                  ),
-                ],
+                Expanded(child: label),
+                if (trailing != null) ...[const SizedBox(width: 16), trailing!],
               ],
             ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 16), trailing!],
-        ],
-      ),
     );
   }
 }

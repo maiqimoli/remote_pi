@@ -3458,6 +3458,7 @@ class Translations$settings$remoteHosts$en {
 	final Translations _root; // ignore: unused_field
 
 	// Translations
+	late final Translations$settings$remoteHosts$piDaemons$en piDaemons = Translations$settings$remoteHosts$piDaemons$en.internal(_root);
 
 	/// en: 'Remote hosts'
 	String get title => 'Remote hosts';
@@ -4598,6 +4599,105 @@ class Translations$settings$page$automations$en {
 	String get recommendedSuffix => 'Recommended';
 }
 
+// Path: settings.remoteHosts.piDaemons
+class Translations$settings$remoteHosts$piDaemons$en {
+	Translations$settings$remoteHosts$piDaemons$en.internal(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Manage Pi sessions'
+	String get entry => 'Manage Pi sessions';
+
+	/// en: 'SSH target: ${target}'
+	String sshTarget({required Object target}) => 'SSH target: ${target}';
+
+	/// en: 'Use Manage Pi sessions on a host to check or start Pi. You don't need to open a workspace.'
+	String get settingsHint => 'Use Manage Pi sessions on a host to check or start Pi. You don\'t need to open a workspace.';
+
+	/// en: 'Next: open Remote Pi and find this host's Pi sessions in the chat list to start chatting.'
+	String get remotePiHint => 'Next: open Remote Pi and find this host\'s Pi sessions in the chat list to start chatting.';
+
+	/// en: 'Pi sessions on ${host}'
+	String title({required Object host}) => 'Pi sessions on ${host}';
+
+	/// en: 'Each item is a Pi assistant process on this host; running ones chat directly in Remote Pi.'
+	String get subtitle => 'Each item is a Pi assistant process on this host; running ones chat directly in Remote Pi.';
+
+	/// en: 'Loading Pi sessions…'
+	String get loading => 'Loading Pi sessions…';
+
+	/// en: 'Applying action and refreshing…'
+	String get applying => 'Applying action and refreshing…';
+
+	/// en: 'No Pi sessions are registered on this host. Register one on the host, then tap Refresh status.'
+	String get empty => 'No Pi sessions are registered on this host. Register one on the host, then tap Refresh status.';
+
+	/// en: 'Refresh status'
+	String get refresh => 'Refresh status';
+
+	/// en: 'Close'
+	String get close => 'Close';
+
+	/// en: 'Start'
+	String get start => 'Start';
+
+	/// en: 'Stop'
+	String get stop => 'Stop';
+
+	/// en: 'Restart'
+	String get restart => 'Restart';
+
+	/// en: 'Running'
+	String get running => 'Running';
+
+	/// en: 'Stopped'
+	String get stopped => 'Stopped';
+
+	/// en: 'Starting'
+	String get starting => 'Starting';
+
+	/// en: 'Crashed'
+	String get crashed => 'Crashed';
+
+	/// en: 'Directory'
+	String get cwdLabel => 'Directory';
+
+	/// en: 'PID ${value}'
+	String pid({required Object value}) => 'PID ${value}';
+
+	/// en: 'Stop ‘${name}’? Active Pi work may be interrupted.'
+	String confirmStop({required Object name}) => 'Stop ‘${name}’? Active Pi work may be interrupted.';
+
+	/// en: 'Restart ‘${name}’? Active Pi work may be interrupted.'
+	String confirmRestart({required Object name}) => 'Restart ‘${name}’? Active Pi work may be interrupted.';
+
+	/// en: 'This host does not support managing Pi sessions over POSIX SSH.'
+	String get unsupportedHost => 'This host does not support managing Pi sessions over POSIX SSH.';
+
+	/// en: 'The remote-pi-daemon executable is missing or not executable on this host. Check the CLI installation on the host, then refresh status.'
+	String get missingCli => 'The remote-pi-daemon executable is missing or not executable on this host. Check the CLI installation on the host, then refresh status.';
+
+	/// en: 'The Pi session supervisor is not reachable on this host. Check that it is running, then refresh status.'
+	String get supervisorUnavailable => 'The Pi session supervisor is not reachable on this host. Check that it is running, then refresh status.';
+
+	/// en: 'The host returned an invalid Pi session response.'
+	String get invalidReply => 'The host returned an invalid Pi session response.';
+
+	/// en: 'The Pi session command did not succeed.'
+	String get rejected => 'The Pi session command did not succeed.';
+
+	/// en: 'Could not complete the SSH request. Check the SSH user, address and port, and make sure the host accepts this device’s SSH key (or the configured password). Then refresh status.'
+	String get connectionError => 'Could not complete the SSH request. Check the SSH user, address and port, and make sure the host accepts this device’s SSH key (or the configured password). Then refresh status.';
+
+	/// en: 'A Pi session request is already in progress.'
+	String get busy => 'A Pi session request is already in progress.';
+
+	/// en: 'Could not confirm the action result. It was not retried. ${detail}'
+	String actionFailed({required Object detail}) => 'Could not confirm the action result. It was not retried. ${detail}';
+}
+
 // Path: settings.page.general.wordWrap
 class Translations$settings$page$general$wordWrap$en {
 	Translations$settings$page$general$wordWrap$en.internal(this._root);
@@ -5670,9 +5770,39 @@ extension on Translations {
 			'settings.page.automations.discoveryFailed' => 'Could not discover installed automation harnesses.',
 			'settings.page.automations.staleModel' => ({required Object model, required Object harness}) => 'Model "${model}" is no longer available for ${harness}. Using the CLI default — pick another model in Settings if needed.',
 			'settings.page.automations.recommendedSuffix' => 'Recommended',
-			'settings.remoteHosts.title' => 'Remote hosts',
+			'settings.remoteHosts.piDaemons.entry' => 'Manage Pi sessions',
 			_ => null,
 		} ?? switch (path) {
+			'settings.remoteHosts.piDaemons.sshTarget' => ({required Object target}) => 'SSH target: ${target}',
+			'settings.remoteHosts.piDaemons.settingsHint' => 'Use Manage Pi sessions on a host to check or start Pi. You don\'t need to open a workspace.',
+			'settings.remoteHosts.piDaemons.remotePiHint' => 'Next: open Remote Pi and find this host\'s Pi sessions in the chat list to start chatting.',
+			'settings.remoteHosts.piDaemons.title' => ({required Object host}) => 'Pi sessions on ${host}',
+			'settings.remoteHosts.piDaemons.subtitle' => 'Each item is a Pi assistant process on this host; running ones chat directly in Remote Pi.',
+			'settings.remoteHosts.piDaemons.loading' => 'Loading Pi sessions…',
+			'settings.remoteHosts.piDaemons.applying' => 'Applying action and refreshing…',
+			'settings.remoteHosts.piDaemons.empty' => 'No Pi sessions are registered on this host. Register one on the host, then tap Refresh status.',
+			'settings.remoteHosts.piDaemons.refresh' => 'Refresh status',
+			'settings.remoteHosts.piDaemons.close' => 'Close',
+			'settings.remoteHosts.piDaemons.start' => 'Start',
+			'settings.remoteHosts.piDaemons.stop' => 'Stop',
+			'settings.remoteHosts.piDaemons.restart' => 'Restart',
+			'settings.remoteHosts.piDaemons.running' => 'Running',
+			'settings.remoteHosts.piDaemons.stopped' => 'Stopped',
+			'settings.remoteHosts.piDaemons.starting' => 'Starting',
+			'settings.remoteHosts.piDaemons.crashed' => 'Crashed',
+			'settings.remoteHosts.piDaemons.cwdLabel' => 'Directory',
+			'settings.remoteHosts.piDaemons.pid' => ({required Object value}) => 'PID ${value}',
+			'settings.remoteHosts.piDaemons.confirmStop' => ({required Object name}) => 'Stop ‘${name}’? Active Pi work may be interrupted.',
+			'settings.remoteHosts.piDaemons.confirmRestart' => ({required Object name}) => 'Restart ‘${name}’? Active Pi work may be interrupted.',
+			'settings.remoteHosts.piDaemons.unsupportedHost' => 'This host does not support managing Pi sessions over POSIX SSH.',
+			'settings.remoteHosts.piDaemons.missingCli' => 'The remote-pi-daemon executable is missing or not executable on this host. Check the CLI installation on the host, then refresh status.',
+			'settings.remoteHosts.piDaemons.supervisorUnavailable' => 'The Pi session supervisor is not reachable on this host. Check that it is running, then refresh status.',
+			'settings.remoteHosts.piDaemons.invalidReply' => 'The host returned an invalid Pi session response.',
+			'settings.remoteHosts.piDaemons.rejected' => 'The Pi session command did not succeed.',
+			'settings.remoteHosts.piDaemons.connectionError' => 'Could not complete the SSH request. Check the SSH user, address and port, and make sure the host accepts this device’s SSH key (or the configured password). Then refresh status.',
+			'settings.remoteHosts.piDaemons.busy' => 'A Pi session request is already in progress.',
+			'settings.remoteHosts.piDaemons.actionFailed' => ({required Object detail}) => 'Could not confirm the action result. It was not retried. ${detail}',
+			'settings.remoteHosts.title' => 'Remote hosts',
 			'settings.remoteHosts.description' => 'Machines you reach over SSH. Adding a host here is the same as adding one from the workspace "+" menu.',
 			'settings.remoteHosts.empty' => 'No remote hosts yet.',
 			'settings.remoteHosts.add' => 'Add host',
