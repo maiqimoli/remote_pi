@@ -38,9 +38,9 @@ describe("classifyRelayPath", () => {
     expect(classifyRelayPath("https://relay.clawedu.xin:8443", null)).toBe("wan-v6");
   });
 
-  it("labels (L / W / T)", () => {
+  it("labels (L / N / T — no W, same alphabet as the app)", () => {
     expect(relayPathLabel("lan")).toBe("L");
-    expect(relayPathLabel("wan-v6")).toBe("W");
+    expect(relayPathLabel("wan-v6")).toBe("N");
     expect(relayPathLabel("tunnel")).toBe("T");
   });
 });

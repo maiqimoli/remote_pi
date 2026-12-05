@@ -14,23 +14,24 @@
  *   - tunnel hostname                    → "tunnel" (label "T")
  *   - private/link-local/local-scope v4  → "lan"    (label "L")
  *   - v6 in one of our own global /64s   → "lan"    (label "L", on-link)
- *   - everything else                    → "wan-v6" (label "W")
+ *   - everything else                    → "wan-v6" (label "N")
  */
 import * as os from "node:os";
 
 export type RelayPath = "lan" | "wan-v6" | "tunnel";
 
 /**
- * Display labels (operator-approved, 2026-12-05, final): L = LAN,
- * W = WAN IPv6 direct, T = Cloudflare tunnel. Data ids ("lan"/"wan-v6"/
- * "tunnel") stay stable — only these labels changed.
+ * Display labels — one alphabet with the Flutter app (operator decision
+ * 2026-12-05): L = LAN, N = NET (WAN IPv6 direct; never "W"), T = Cloudflare
+ * tunnel. Data ids ("lan"/"wan-v6"/"tunnel") stay stable — only the label
+ * changed.
  */
 export function relayPathLabel(path: RelayPath): string {
   switch (path) {
     case "lan":
       return "L";
     case "wan-v6":
-      return "W";
+      return "N";
     case "tunnel":
       return "T";
   }
