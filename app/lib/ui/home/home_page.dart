@@ -1,3 +1,4 @@
+import 'package:app/data/platform/cockpit_launcher.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
@@ -475,6 +476,20 @@ class HomePage extends StatelessWidget {
                   _promptRename(context, vm, it);
                 },
               ),
+              // Plan 123 / E1 — same-device hand-off to Cockpit, which
+              // focuses its remote workspace for this room's cwd.
+              if (it.room.cwd != null && it.room.cwd!.isNotEmpty)
+                ListTile(
+                  leading: Icon(LucideIcons.panelLeft, color: colors.accent),
+                  title: Text(
+                    AppLocalizations.of(sheetCtx)!.openInCockpit,
+                    style: TextStyle(color: colors.text),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _openInCockpit(context, it.room.cwd!);
+                  },
+                ),
               ListTile(
                 leading: Icon(
                   LucideIcons.trash2,
@@ -502,6 +517,14 @@ class HomePage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _openInCockpit(BuildContext context, String cwd) async {
+    final ok = await CockpitLauncher.openWorkspace(cwd);
+    if (ok || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context)!.openInCockpitMissing)),
     );
   }
 

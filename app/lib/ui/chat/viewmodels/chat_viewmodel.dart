@@ -392,6 +392,10 @@ class ChatViewModel extends ViewModel<ChatState> {
     return candidate?.id == _lastRetriedId ? null : candidate;
   }
 
+  /// Plan/123 — remove a settled unconfirmed/notSent user bubble (local only).
+  Future<void> deleteUserMessage(UserMsg message) =>
+      _sync.deleteUnconfirmedUserMessage(message.id);
+
   Future<void> retryLastFailure(UserMsg expected) async {
     final candidate = retryCandidate;
     final epk = _activePeer?.remoteEpk;

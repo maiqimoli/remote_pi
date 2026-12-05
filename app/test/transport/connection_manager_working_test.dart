@@ -83,6 +83,133 @@ Future<ConnectionManager> _connected(_ControllableChannel ch) async {
 }
 
 void main() {
+  test('fleet rooms are neither cached nor adopted as legacy chat targets',
+      () async {
+    final ch = _ControllableChannel();
+    final cm = await _connected(ch);
+    addTearDown(cm.dispose);
+
+    const peer = 'epk_test';
+    const fleet = RoomInfo(roomId: 'fleet-machine', startedAt: 1);
+    const chat = RoomInfo(roomId: 'chat-session', startedAt: 2);
+
+    Future<void> receive(ControlInbound frame) async {
+      ch.pushControl(frame);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    await receive(const RoomAnnounced(
+      peer: peer,
+      roomId: 'fleet-machine',
+      startedAt: 1,
+    ));
+    expect(cm.roomsFor(peer), isEmpty);
+    expect(cm.activePeer?.roomId, isNull);
+
+    await receive(const RoomsSnapshot(peer: peer, rooms: [fleet]));
+    expect(cm.roomsFor(peer), isEmpty);
+    expect(cm.isRoomLive(peer, fleet.roomId), isFalse);
+    expect(cm.activePeer?.roomId, isNull);
+
+    await receive(const RoomsSnapshot(peer: peer, rooms: [fleet, chat]));
+    expect(cm.roomsFor(peer).map((room) => room.roomId), [chat.roomId]);
+    expect(cm.isRoomLive(peer, chat.roomId), isTrue);
+    expect(cm.activePeer?.roomId, chat.roomId);
+    expect(cm.activeRoomId, chat.roomId);
+  });
+
+  group('ConnectionManager — room hosting metadata', () {
+    test('flat announcement and snapshot seed hosting metadata', () async {
+      final ch = _ControllableChannel();
+      final cm = await _connected(ch);
+      addTearDown(cm.dispose);
+
+      Future<void> receive(Map<String, dynamic> frame) async {
+        ch.pushControl(
+          ControlInbound.tryFromJson({'peer': 'epk_test', ...frame})!,
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await receive({
+        'type': 'room_announced',
+        'room_id': 'r1',
+        'started_at': 1,
+        'run_mode': 'tui',
+        'supervised': true,
+      });
+      final announced = cm.roomsFor('epk_test').single;
+      expect((announced.runMode, announced.supervised), ('tui', true));
+
+      await receive({
+        'type': 'rooms',
+        'rooms': [
+          {
+            'room_id': 'r1',
+            'started_at': 1,
+            'run_mode': 'headless',
+            'supervised': false,
+          },
+          {'room_id': 'r2', 'started_at': 2},
+        ],
+      });
+      final rooms = {
+        for (final room in cm.roomsFor('epk_test')) room.roomId: room,
+      };
+      final backend = rooms['r1']!;
+      final legacy = rooms['r2']!;
+      expect((backend.runMode, backend.supervised), ('headless', false));
+      expect((legacy.runMode, legacy.supervised), (null, null));
+    });
+
+    test('room patches distinguish omission, false and null', () async {
+      final ch = _ControllableChannel();
+      final cm = await _connected(ch);
+      addTearDown(cm.dispose);
+
+      ch.pushControl(
+        const RoomsSnapshot(
+          peer: 'epk_test',
+          rooms: [
+            RoomInfo(
+              roomId: 'r1',
+              startedAt: 1,
+              runMode: 'headless',
+              supervised: true,
+            ),
+          ],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      RoomInfo room() => cm.roomsFor('epk_test').single;
+
+      Future<void> patch(Map<String, dynamic> meta) async {
+        ch.pushControl(
+          ControlInbound.tryFromJson({
+            'type': 'room_meta_updated',
+            'peer': 'epk_test',
+            'room_id': 'r1',
+            'meta': meta,
+          })!,
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await patch({'working': true});
+      expect(room().working, isTrue);
+      expect((room().runMode, room().supervised), ('headless', true));
+
+      await patch({'supervised': false});
+      expect((room().runMode, room().supervised), ('headless', false));
+
+      await patch({'run_mode': null});
+      expect((room().runMode, room().supervised), (null, false));
+
+      await patch({'supervised': null});
+      expect((room().runMode, room().supervised), (null, null));
+    });
+  });
+
   group('ConnectionManager — Plan/32 working propagation', () {
     test('RoomAnnounced with working seeds RoomInfo.working + isRoomWorking',
         () async {

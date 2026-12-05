@@ -34,6 +34,27 @@ void main() {
       final r = c! as RoomAnnounced;
       expect(r.name, isNull);
       expect(r.cwd, isNull);
+      expect(r.runMode, isNull);
+      expect(r.supervised, isNull);
+    });
+
+    test('room_announced prefers flat hosting fields over nested ones', () {
+      const frame = {
+        'type': 'room_announced',
+        'peer': 'epk_A',
+        'room_id': 'main',
+        'started_at': 1,
+        'meta': {'run_mode': 'headless', 'supervised': true},
+      };
+      final nested = ControlInbound.tryFromJson(frame)! as RoomAnnounced;
+      expect((nested.runMode, nested.supervised), ('headless', true));
+
+      final flat = ControlInbound.tryFromJson({
+        ...frame,
+        'run_mode': null,
+        'supervised': false,
+      })! as RoomAnnounced;
+      expect((flat.runMode, flat.supervised), (null, false));
     });
 
     test('room_ended parses', () {

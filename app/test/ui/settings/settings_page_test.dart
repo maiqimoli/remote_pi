@@ -203,7 +203,7 @@ void main() {
     void expectRelayLayout(List<String> chips, {required bool wraps}) {
       final first = tester.getCenter(relayAction('保存'));
       var previous = first;
-      for (final label in ['恢复默认中继', ...chips]) {
+      for (final label in ['默认', ...chips]) {
         final current = tester.getCenter(relayAction(label));
         if (!wraps) {
           expect(
@@ -366,6 +366,34 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    final clearRow = find.widgetWithText(
+      ListTile,
+      'Task clear undo duration',
+    );
+    await tester.ensureVisible(clearRow);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: clearRow, matching: find.text('5s')),
+      findsOneWidget,
+    );
+    await tester.tap(clearRow);
+    await tester.pumpAndSettle();
+    final options = find.byType(RadioListTile<int>);
+    expect(
+      tester
+          .widgetList<RadioListTile<int>>(options)
+          .map((tile) => tile.value),
+      [0, 1, 3, 5, 10],
+    );
+    await tester.tap(find.widgetWithText(RadioListTile<int>, '10s'));
+    await tester.pumpAndSettle();
+    expect(prefs.taskClearUndoSeconds, 10);
+    expect(prefs.sendUndoSeconds, 3);
+    expect(
+      find.descendant(of: clearRow, matching: find.text('10s')),
+      findsOneWidget,
+    );
+
     final conversationTop = tester.getRect(find.text('CONVERSATION')).top;
     expect(
       conversationTop,
@@ -454,7 +482,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final relayBody = find.widgetWithText(TextButton, 'Use default Relay');
+    final relayBody = find.widgetWithText(TextButton, 'Default');
     expect(relayBody, findsOneWidget);
 
     await tester.tap(find.text('RELAY'));

@@ -9,7 +9,9 @@ abstract final class ProviderFailureDetail {
     'authentication_error',
     'billing_error',
     'insufficient_quota',
+    'insufficient_user_quota',
     'invalid_request_error',
+    'model_not_found',
     'not_found_error',
     'overloaded_error',
     'permission_denied_error',
@@ -61,15 +63,168 @@ abstract final class ProviderFailureDetail {
     return null;
   }
 
-  static String? format({int? status, Object? type, Object? reason}) {
+  static final _quotaAmounts = RegExp(
+    r'user quota:\s*[＄$]?\s*([0-9.]+).*?need quota:\s*[＄$]?\s*([0-9.]+)',
+    caseSensitive: false,
+  );
+
+  /// new-api / one-api style pre-consume failures. Only the two amounts are
+  /// echoed — request ids, keys and free text stay out of history.
+  static String? _quotaReason(Object? reason, Object? code, Object? type) {
+    final c = code is String ? code.toLowerCase() : '';
+    final ty = type is String ? type.toLowerCase() : '';
+    final m = reason is String ? reason : '';
+    // fromStored re-formats our own output; keep it verbatim.
+    if (m.startsWith('额度不足')) return m;
+    final hit = c.contains('quota') ||
+        ty.contains('quota') ||
+        m.toLowerCase().contains('quota failed') ||
+        m.toLowerCase().contains('insufficient');
+    if (!hit) return null;
+    final amounts = _quotaAmounts.firstMatch(m);
+    if (amounts != null) {
+      return '额度不足：余额 ${amounts[1] ?? ''}，需 ${amounts[2] ?? ''}';
+    }
+    return '额度不足';
+  }
+
+  static final _rateLimit = RegExp(r'rate[\s_-]?limit|too many requests', caseSensitive: false);
+
+  static final _streamBroken = RegExp(
+    r'stream ended (?:without|before) a (?:stop reason|terminal response event)'
+    r'|stream ended unexpectedly|response stream (?:closed|interrupted)',
+    caseSensitive: false,
+  );
+  static final _aborted = RegExp(
+    r'operation was aborted|operation aborted|request (?:was )?aborted',
+    caseSensitive: false,
+  );
+  static final _timedOut = RegExp(
+    r'request timed out|timed out|timeout',
+    caseSensitive: false,
+  );
+  static final _noCapacity = RegExp(
+    r'no_capacity|high demand|cannot process your request|no available capacity',
+    caseSensitive: false,
+  );
+
+  /// Plain-text diagnostics that carry no status code and no type. Only a
+  /// fixed Chinese phrase is produced, so nothing upstream can leak through.
+  static String? _plainHint(Object? reason, String? typeStr) {
+    if (reason is! String || typeStr != null) return null;
+    if (reason.contains('上游流中断') ||
+        reason.contains('请求被中断') ||
+        reason.contains('请求超时') ||
+        reason.contains('上游暂无容量')) {
+      return reason;
+    }
+    if (_streamBroken.hasMatch(reason)) return '上游流中断，未收到结束标记';
+    if (_aborted.hasMatch(reason)) return '请求被中断';
+    if (_noCapacity.hasMatch(reason)) return '上游暂无容量，请稍后重试';
+    if (_timedOut.hasMatch(reason)) return '请求超时';
+    return null;
+  }
+
+  static final _channelFull = RegExp(
+    r'concurrent session limit|concurrent limit reached|no available channel'
+    r'|无可用渠道|并发(?:已满|上限)',
+    caseSensitive: false,
+  );
+
+  /// Provider-side channel exhaustion: either every channel for the model is
+  /// busy, or the key's group has no channel for that model at all.
+  static String? _channelReason(Object? reason, String? typeStr) {
+    if (reason is! String || typeStr != null) return null;
+    if (reason.contains('渠道并发已满') || reason.contains('无可用渠道')) {
+      return reason;
+    }
+    final hit = _channelFull.firstMatch(reason);
+    if (hit == null) return null;
+    return hit.group(0)!.toLowerCase().contains('channel') &&
+            hit.group(0)!.toLowerCase().startsWith('no available')
+        ? '该模型当前无可用渠道'
+        : '渠道并发已满，请稍后重试';
+  }
+
+  /// Provider throttling (e.g. 'exceeded token rate limit', 429).
+  ///
+  /// A named rate-limit type is trusted on its own; otherwise free text only
+  /// counts when no other type was recognized, so an unrelated failure that
+  /// merely mentions throttling keeps its own wording.
+  static String? _rateLimitReason(
+    Object? reason,
+    Object? code,
+    Object? type,
+    String? typeStr,
+  ) {
+    final c = code is String ? code.toLowerCase() : '';
+    final ty = type is String ? type.toLowerCase() : '';
+    final m = reason is String ? reason : '';
+    if (m.startsWith('已达速率限制')) return m;
+    final named = c.contains('rate_limit') || ty.contains('rate_limit');
+    final hit = named || (typeStr == null && _rateLimit.hasMatch(m));
+    return hit ? '已达速率限制' : null;
+  }
+
+  static String? format({
+    int? status,
+    Object? type,
+    Object? reason,
+    Object? code,
+  }) {
+    String? typeStr;
+    if (type is String && _types.contains(type)) typeStr = type;
+    if (typeStr == null && code is String && _types.contains(code)) {
+      typeStr = code;
+    }
     final metadata = [
       if (status != null && status >= 400 && status <= 599) '$status',
-      if (type is String && _types.contains(type)) type,
+      ?typeStr,
     ].join(' ');
+    final quota = _quotaReason(reason, code, type);
+    if (quota != null) {
+      return metadata.isEmpty ? quota : '$metadata$_separator$quota';
+    }
     final safeReason = _safeReason(reason);
-    if (safeReason == null) return metadata.isEmpty ? null : metadata;
-    return metadata.isEmpty ? safeReason : '$metadata$_separator$safeReason';
+    if (safeReason != null) {
+      return metadata.isEmpty ? safeReason : '$metadata$_separator$safeReason';
+    }
+    // Throttling that the whitelist cannot recognize verbatim.
+    final plain = _plainHint(reason, typeStr);
+    if (plain != null) {
+      return metadata.isEmpty ? plain : '$metadata$_separator$plain';
+    }
+    final channel = _channelReason(reason, typeStr);
+    if (channel != null) {
+      return metadata.isEmpty ? channel : '$metadata$_separator$channel';
+    }
+    final throttled = _rateLimitReason(reason, code, type, typeStr);
+    if (throttled != null) {
+      return metadata.isEmpty ? throttled : '$metadata$_separator$throttled';
+    }
+    // No whitelisted wording and no known type: hint the bare status code.
+    final hint = typeStr == null ? _statusHint(status) : null;
+    if (hint != null) {
+      return metadata.isEmpty ? hint : '$metadata$_separator$hint';
+    }
+    return metadata.isEmpty ? null : metadata;
   }
+
+  static String? _statusHint(int? status) => switch (status) {
+    401 => '凭据无效',
+    402 => '账户余额不足',
+    403 => '无访问权限',
+    404 => '模型或接口不存在',
+    408 => '上游超时',
+    413 => '请求体过大',
+    429 => '请求过于频繁',
+    431 => '请求头过大',
+    500 => '上游内部错误',
+    502 => '上游网关错误',
+    503 => '上游不可用',
+    504 => '上游网关超时',
+    _ => null,
+  };
 
   static String? fromStored(Object? value) {
     if (value is! String || value.length > maxInputLength) return null;

@@ -203,6 +203,33 @@ void main() {
       expect(calls, 1);
     });
 
+    test(
+      'task clear undo has a separate 5s default and persists all options',
+      () async {
+        final store = _FakeSecureStorage();
+        final p = Preferences(store);
+        expect(p.taskClearUndoSeconds, 5);
+        await p.load();
+        expect(p.taskClearUndoSeconds, 5);
+        await p.setSendUndoSeconds(10);
+        for (final seconds in const [0, 1, 3, 5, 10]) {
+          await p.setTaskClearUndoSeconds(seconds);
+          final reloaded = Preferences(store);
+          await reloaded.load();
+          expect(reloaded.taskClearUndoSeconds, seconds);
+          expect(reloaded.sendUndoSeconds, 10);
+        }
+        await p.setTaskClearUndoSeconds(2);
+        expect(p.taskClearUndoSeconds, 5);
+        await store.write(
+          key: 'prefs.task_clear_undo_seconds',
+          value: 'invalid',
+        );
+        await p.load();
+        expect(p.taskClearUndoSeconds, 5);
+      },
+    );
+
     test('sendUndoSeconds defaults to 3', () async {
       final store = _FakeSecureStorage();
       final p = Preferences(store);

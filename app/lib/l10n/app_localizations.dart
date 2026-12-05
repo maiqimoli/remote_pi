@@ -461,7 +461,7 @@ abstract class AppLocalizations {
   /// No description provided for @useDefaultRelay.
   ///
   /// In en, this message translates to:
-  /// **'Use default Relay'**
+  /// **'Default'**
   String get useDefaultRelay;
 
   /// No description provided for @themeLabel.
@@ -896,6 +896,24 @@ abstract class AppLocalizations {
   /// **'Rename session'**
   String get renameSession;
 
+  /// No description provided for @openInCockpit.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in Cockpit'**
+  String get openInCockpit;
+
+  /// No description provided for @openInCockpitMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Cockpit is not installed on this device.'**
+  String get openInCockpitMissing;
+
+  /// No description provided for @openInCockpitNoWorkspace.
+  ///
+  /// In en, this message translates to:
+  /// **'Cockpit has no workspace for {cwd} yet. Open it there once.'**
+  String openInCockpitNoWorkspace(Object cwd);
+
   /// No description provided for @deleteSessionLocal.
   ///
   /// In en, this message translates to:
@@ -1172,6 +1190,60 @@ abstract class AppLocalizations {
   /// **'Clears the conversation on the Pi.'**
   String get qaNewSessionSubtitle;
 
+  /// No description provided for @tileRunModeSupervised.
+  ///
+  /// In en, this message translates to:
+  /// **'managed'**
+  String get tileRunModeSupervised;
+
+  /// No description provided for @tileRunModeHeadless.
+  ///
+  /// In en, this message translates to:
+  /// **'backend'**
+  String get tileRunModeHeadless;
+
+  /// No description provided for @tileRunModeTui.
+  ///
+  /// In en, this message translates to:
+  /// **'terminal'**
+  String get tileRunModeTui;
+
+  /// No description provided for @qaRestartDaemon.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart daemon'**
+  String get qaRestartDaemon;
+
+  /// No description provided for @qaRestartDaemonSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload extensions, config and account registration from disk.'**
+  String get qaRestartDaemonSubtitle;
+
+  /// No description provided for @qaRestartConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart this daemon?'**
+  String get qaRestartConfirmTitle;
+
+  /// No description provided for @qaRestartConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The Pi process restarts to reload on-disk state. Any running turn is interrupted and the link drops for a few seconds.'**
+  String get qaRestartConfirmBody;
+
+  /// No description provided for @qaRestartConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get qaRestartConfirmAction;
+
+  /// No description provided for @qaRestarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Daemon restarting — reconnecting…'**
+  String get qaRestarting;
+
   /// No description provided for @qaConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -1382,6 +1454,18 @@ abstract class AppLocalizations {
   /// **'Copied'**
   String get msgCopied;
 
+  /// No description provided for @msgDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get msgDelete;
+
+  /// No description provided for @msgDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this message from the chat? Only the local bubble is removed; the Pi may still have it.'**
+  String get msgDeleteConfirm;
+
   /// No description provided for @msgDeviceAndroid.
   ///
   /// In en, this message translates to:
@@ -1405,6 +1489,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Background task'**
   String get taskProgressTask;
+
+  /// No description provided for @taskProgressDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide background task'**
+  String get taskProgressDismiss;
+
+  /// No description provided for @taskProgressClearAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear background task from this device'**
+  String get taskProgressClearAction;
+
+  /// No description provided for @taskProgressSwipeHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get taskProgressSwipeHide;
+
+  /// No description provided for @taskProgressSwipeClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get taskProgressSwipeClear;
+
+  /// No description provided for @taskProgressUndoClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo clear'**
+  String get taskProgressUndoClear;
+
+  /// No description provided for @taskProgressUndoClearNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo clear {number}'**
+  String taskProgressUndoClearNumber(int number);
+
+  /// No description provided for @taskClearUndoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Task clear undo duration'**
+  String get taskClearUndoLabel;
+
+  /// No description provided for @taskClearUndoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How long you can undo clearing a task on this device. 0 disables task clear undo.'**
+  String get taskClearUndoHint;
+
+  /// No description provided for @taskProgressShowHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Show {count} hidden background task} other{Show {count} hidden background tasks}}'**
+  String taskProgressShowHidden(int count);
+
+  /// No description provided for @taskProgressHideHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Hide {count} hidden background task} other{Hide {count} hidden background tasks}}'**
+  String taskProgressHideHidden(int count);
+
+  /// No description provided for @taskProgressMinimizeActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize active tasks'**
+  String get taskProgressMinimizeActive;
+
+  /// No description provided for @taskProgressShowActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Show active tasks'**
+  String get taskProgressShowActive;
+
+  /// No description provided for @taskProgressActiveSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Background tasks · {count} in progress'**
+  String taskProgressActiveSummary(int count);
+
+  /// No description provided for @taskProgressActiveDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Background tasks · {count} (disconnected)'**
+  String taskProgressActiveDisconnected(int count);
 
   /// No description provided for @taskProgressQueued.
   ///

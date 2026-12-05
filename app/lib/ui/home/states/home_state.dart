@@ -124,6 +124,7 @@ class HomeList extends HomeState {
           ).toLowerCase().compareTo(_roomLabel(b).toLowerCase()),
         );
       for (final r in sortedRooms) {
+        if (r.isFleet) continue; // fleet machine rooms are not chat sessions
         out.add(HomeItem(peer: p, room: r));
       }
     }

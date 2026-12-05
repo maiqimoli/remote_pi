@@ -1,4 +1,7 @@
+import 'dart:async' show unawaited;
+
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/transport/relay_config.dart'
     show defaultRelayLabel, relayShortLabel;
 import 'package:app/domain/session_state.dart';
@@ -69,26 +72,54 @@ class ChatPage extends StatelessWidget {
         body: SafeArea(
           child: Column(
             children: [
-              _buildTopBar(context, state),
-              // Pairing revocation is the only banner kept — it's a hard
-              // failure (can't proceed without re-pairing), red, with an
-              // explicit action. Plain offline / Pi-gone / presence-off
-              // banners were removed: the AppBar status line already
-              // surfaces those, and stacking duplicates noise the surface.
-              if (state is ChatReady && state.pairingRevoked)
-                _RevokedBanner(onRePair: () => context.go('/pair')),
-              if (state is ChatReady)
-                ValueListenableBuilder(
-                  valueListenable: vm.taskProgress,
-                  builder: (context, progress, _) =>
-                      progress != null && vm.ownsTaskProgress(progress)
-                      ? TaskProgressPanel(
-                          key: ValueKey((progress.peer, progress.room)),
-                          runs: progress.runs,
-                          disconnected: progress.disconnected,
-                        )
-                      : const SizedBox.shrink(),
-                ),
+              ValueListenableBuilder(
+                key: const ValueKey('task-progress'),
+                valueListenable: vm.taskProgress,
+                builder: (context, progress, _) {
+                  final owned =
+                      state is ChatReady &&
+                      progress != null &&
+                      vm.ownsTaskProgress(progress);
+                  return TaskProgressPanel(
+                    roomKey: owned ? (progress.peer, progress.room) : null,
+                    runs: owned ? progress.runs : const [],
+                    disconnected: owned && progress.disconnected,
+                    store: context.read<TaskDismissalStore?>(),
+                    clearUndoSeconds: context.select<Preferences, int>(
+                      (prefs) => prefs.taskClearUndoSeconds,
+                    ),
+                    layoutBuilder: (context, panel, hiddenTasks) => Column(
+                      children: [
+                        _buildTopBar(
+                          context,
+                          state,
+                          hiddenTasks: hiddenTasks == null
+                              ? null
+                              : (
+                                  count: hiddenTasks.count,
+                                  expanded: hiddenTasks.expanded,
+                                  onPressed: () {
+                                    final current = vm.taskProgress.value;
+                                    if (vm.state is ChatReady &&
+                                        current != null &&
+                                        vm.ownsTaskProgress(current) &&
+                                        current.peer == progress?.peer &&
+                                        current.room == progress?.room) {
+                                      hiddenTasks.onPressed();
+                                    }
+                                  },
+                                ),
+                        ),
+                        // Pairing revocation is the only banner kept: other
+                        // connection states are shown in the top bar.
+                        if (state is ChatReady && state.pairingRevoked)
+                          _RevokedBanner(onRePair: () => context.go('/pair')),
+                        panel,
+                      ],
+                    ),
+                  );
+                },
+              ),
               Expanded(child: _buildBody(context, state, vm)),
               Builder(builder: (context) => _buildInput(context, state, vm)),
             ],
@@ -124,7 +155,11 @@ class ChatPage extends StatelessWidget {
     );
   }
 
-  Widget _buildTopBar(BuildContext context, ChatState state) {
+  Widget _buildTopBar(
+    BuildContext context,
+    ChatState state, {
+    required ({int count, bool expanded, VoidCallback onPressed})? hiddenTasks,
+  }) {
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     final vm = context.watch<ChatViewModel>();
@@ -203,7 +238,9 @@ class ChatPage extends StatelessWidget {
                     Flexible(
                       flex: 4,
                       child: Tooltip(
-                        message: owner == null ? roomName : '$roomName · $owner',
+                        message: owner == null
+                            ? roomName
+                            : '$roomName · $owner',
                         child: Text(
                           roomName,
                           maxLines: 1,
@@ -252,7 +289,9 @@ class ChatPage extends StatelessWidget {
                           key: const Key('chat-current-relay'),
                           style: TextButton.styleFrom(
                             minimumSize: const Size(24, 48),
-                            padding: EdgeInsets.symmetric(horizontal: dense ? 1 : 4),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: dense ? 1 : 4,
+                            ),
                             visualDensity: VisualDensity.standard,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             foregroundColor: colors.accent,
@@ -292,6 +331,55 @@ class ChatPage extends StatelessWidget {
               },
             ),
           ),
+          if (hiddenTasks != null)
+            IconButton(
+              style: headerActionStyle.copyWith(
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              ),
+              icon: ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 48,
+                  child: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      // Keep the count to the physical right in RTL.
+                      textDirection: TextDirection.ltr,
+                      children: [
+                        Icon(
+                          Icons.visibility_outlined,
+                          size: 18,
+                          color: colors.muted2,
+                        ),
+                        const SizedBox(width: 1),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 24,
+                            maxHeight: 12,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.topLeft,
+                            child: Text(
+                              '${hiddenTasks.count}',
+                              maxLines: 1,
+                              style: context.typo.monoSmall.copyWith(
+                                color: colors.accent,
+                                height: 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              tooltip: hiddenTasks.expanded
+                  ? l10n.taskProgressHideHidden(hiddenTasks.count)
+                  : l10n.taskProgressShowHidden(hiddenTasks.count),
+              onPressed: hiddenTasks.onPressed,
+            ),
           if (state is ChatReady && state.historyTruncated)
             const _HistoryTruncationButton(),
           // Keep the info entry visible while the PeerRecord loads.
@@ -352,10 +440,7 @@ class ChatPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _InfoRow(
-                label: AppLocalizations.of(dCtx)!.infoName,
-                value: name,
-              ),
+              _InfoRow(label: AppLocalizations.of(dCtx)!.infoName, value: name),
               _InfoRow(
                 label: AppLocalizations.of(dCtx)!.infoPath,
                 value: room?.cwd ?? '—',
@@ -475,6 +560,7 @@ class ChatPage extends StatelessWidget {
             currentProviderFailureId: currentProviderFailureId,
             isWorking: isWorking,
             onDecide: vm.approveTool,
+            onDeleteUserMsg: vm.deleteUserMessage,
           );
         }(),
     };
@@ -680,6 +766,7 @@ class _MessageList extends StatefulWidget {
   final String? currentProviderFailureId;
   final bool isWorking;
   final void Function(String, ApproveDecision) onDecide;
+  final Future<void> Function(UserMsg message)? onDeleteUserMsg;
 
   const _MessageList({
     super.key,
@@ -689,7 +776,38 @@ class _MessageList extends StatefulWidget {
     required this.currentProviderFailureId,
     required this.isWorking,
     required this.onDecide,
+    this.onDeleteUserMsg,
   });
+
+  /// Plan/123 — confirm before dropping a settled unconfirmed/notSent bubble.
+  Future<void> _confirmDelete(BuildContext context, UserMsg msg) async {
+    final l = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.colors.surface,
+        title: Text(l.msgDelete, style: TextStyle(color: ctx.colors.text)),
+        content: Text(
+          l.msgDeleteConfirm,
+          style: TextStyle(color: ctx.colors.muted2),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              l.cancelLabel,
+              style: TextStyle(color: ctx.colors.muted2),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l.msgDelete, style: TextStyle(color: ctx.colors.error)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await onDeleteUserMsg?.call(msg);
+  }
 
   List<_MessageRow> _visibleRows() {
     // A historical detail belongs only to its explicitly identified prompt.
@@ -796,7 +914,7 @@ class _MessageList extends StatefulWidget {
           height: newer is UserMsg || newer is CompactionMsg ? 12 : 6,
         );
       },
-      itemBuilder: (_, i) {
+      itemBuilder: (ctx, i) {
         // Index 0 = bottom = newest. Stable keys are REQUIRED here: when the
         // streaming bubble appears/disappears at index 0 every other item's
         // index shifts by 1, and without keys Flutter re-matches elements by
@@ -818,7 +936,12 @@ class _MessageList extends StatefulWidget {
         return KeyedSubtree(
           key: ValueKey(msg.id),
           child: switch (msg) {
-            UserMsg() => UserBubble(msg),
+            UserMsg() => UserBubble(
+              msg,
+              onDelete: onDeleteUserMsg == null
+                  ? null
+                  : () => unawaited(_confirmDelete(ctx, msg)),
+            ),
             AssistantMsg() => AssistantBubble(
               msg,
               // The run uses its newest message, but occupies the turn slot
@@ -877,7 +1000,8 @@ class _MessageListState extends State<_MessageList> {
 
   void _updateJumpVisibility() {
     final position = _scroll.hasClients ? _scroll.position : null;
-    final show = position != null &&
+    final show =
+        position != null &&
         position.hasContentDimensions &&
         position.viewportDimension >= _buttonSize + _inset &&
         position.maxScrollExtent - position.minScrollExtent > _jumpThreshold &&
@@ -942,7 +1066,11 @@ class _MessageListState extends State<_MessageList> {
               child: IconButton(
                 key: const ValueKey('chat-jump-to-latest'),
                 onPressed: _jumpToLatest,
-                icon: Icon(LucideIcons.arrowDown, size: 18, semanticLabel: label),
+                icon: Icon(
+                  LucideIcons.arrowDown,
+                  size: 18,
+                  semanticLabel: label,
+                ),
                 style: IconButton.styleFrom(
                   fixedSize: const Size.square(_buttonSize),
                   visualDensity: VisualDensity.standard,

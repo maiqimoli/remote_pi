@@ -102,6 +102,11 @@ class ActionFailure implements Exception {
 
 abstract class IActionsRepository extends Repository {
   Future<void> compact();
+
+  /// Asks the daemon to reload itself (supervisor restart, or self re-exec
+  /// when hand-launched). Resolves on the `action_ok` ack — the connection
+  /// drops shortly after and reconnects on its own.
+  Future<void> restartDaemon();
   Future<void> newSession();
   Future<void> setModel(String provider, String modelId);
   Future<void> setThinking(ThinkingLevel level);
@@ -317,6 +322,11 @@ class ActionsRepository extends Repository implements IActionsRepository {
   @override
   Future<void> compact() async {
     await _dispatch<void>((id) => SessionCompact(id: id));
+  }
+
+  @override
+  Future<void> restartDaemon() async {
+    await _dispatch<void>((id) => DaemonRestart(id: id));
   }
 
   @override

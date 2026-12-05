@@ -351,8 +351,12 @@ void main() {
         expect(view.value!.runs.single.status, TaskProgressStatus.unknown);
         expect(notifications, 2);
         s.ch.push(snapshot(states: []));
+        s.ch.push(snapshot(states: []));
         await _settle();
-        expect(view.value, isNull);
+        expect(view.value!.peer, s.epk);
+        expect(view.value!.room, 'main');
+        expect(view.value!.runs, isEmpty);
+        expect(notifications, 3);
         s.ch.push(snapshot(states: ['rejected']));
         await _settle();
         expect(view.value!.runs.single.status, TaskProgressStatus.rejected);
@@ -494,7 +498,8 @@ void main() {
         expect(fresh.taskProgressRoom, 'main');
         s.ch.push(snapshot(session: 'session-2', reply: fresh.id, states: []));
         await _settle();
-        expect(view.value, isNull);
+        expect(view.value!.room, 'main');
+        expect(view.value!.runs, isEmpty);
         s.ch.push(snapshot(session: 'session-2', states: ['complete']));
         await _settle();
         expect(view.value!.runs.single.status, TaskProgressStatus.complete);
@@ -1402,6 +1407,107 @@ void main() {
       expect(s.ch.sent.whereType<UserMessage>(), isEmpty);
     },
   );
+  test(
+    'provider detail: quota failure names the amounts, not the request id',
+    () async {
+      const diagnostic =
+          'agentrouter-GH API error (403): '
+          '{"message":"pre-consume quota failed, user quota: ＄1.296544, need quota: ＄2.154268 (request id: 20261204195451793802645bll5fpakOpfKQ)","type":"new_api_error","param":"","code":"insufficient_user_quota"}';
+      const detail =
+          '403 insufficient_user_quota — 额度不足：余额 1.296544，需 2.154268';
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      final persisted = SessionReadRepository(LocalBoxes())
+          .watchMessages(s.epk, 'main')
+          .timeout(const Duration(seconds: 3))
+          .firstWhere((rows) => rows.any((r) => r.failure != null));
+      s.ch.push(UserInput(id: 'q1', text: 'hi'));
+      s.ch.push(
+        ServerMessage.fromJson({
+          'type': 'error',
+          'in_reply_to': 'q1',
+          'code': 'provider_error',
+          'message': diagnostic,
+        }),
+      );
+      final notice = (await persisted).singleWhere((r) => r.failure != null);
+      expect(notice.toJson()['failure_detail'], detail);
+      final box = LocalBoxes().openMsgsBox(s.epk, 'main');
+      final raw =
+          box.values.cast<Map>().singleWhere((v) => v['failure_detail'] != null);
+      expect(raw['failure_detail'], detail);
+      final encoded = jsonEncode(raw);
+      for (final leaked in [
+        'request id',
+        '20261204195451793802645bll5fpakOpfKQ',
+        'new_api_error',
+        'pre-consume',
+        'agentrouter-GH',
+      ]) {
+        expect(encoded, isNot(contains(leaked)), reason: leaked);
+      }
+      await box.close();
+    },
+  );
+
+  test(
+    'provider detail: a body-less status still names the failure',
+    () async {
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      final persisted = SessionReadRepository(LocalBoxes())
+          .watchMessages(s.epk, 'main')
+          .timeout(const Duration(seconds: 3))
+          .firstWhere((rows) => rows.any((r) => r.failure != null));
+      s.ch.push(UserInput(id: 'b1', text: 'hi'));
+      s.ch.push(
+        ServerMessage.fromJson({
+          'type': 'error',
+          'in_reply_to': 'b1',
+          'code': 'provider_error',
+          'message': '431 status code (no body)',
+        }),
+      );
+      final notice = (await persisted).singleWhere((r) => r.failure != null);
+      expect(notice.toJson()['failure_detail'], '431 — 请求头过大');
+    },
+  );
+  test(
+    'provider detail: token rate limit is named, not echoed',
+    () async {
+      const diagnostic =
+          'rate_limit_exceeded: Your requests to gpt-6.1-sol for gpt-6.1-sol '
+          'in eastus2 have exceeded token rate limit; please retry later.';
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      final persisted = SessionReadRepository(LocalBoxes())
+          .watchMessages(s.epk, 'main')
+          .timeout(const Duration(seconds: 3))
+          .firstWhere((rows) => rows.any((r) => r.failure != null));
+      s.ch.push(UserInput(id: 'r1', text: 'hi'));
+      s.ch.push(
+        ServerMessage.fromJson({
+          'type': 'error',
+          'in_reply_to': 'r1',
+          'code': 'provider_error',
+          'message': diagnostic,
+        }),
+      );
+      final notice = (await persisted).singleWhere((r) => r.failure != null);
+      expect(
+        notice.toJson()['failure_detail'],
+        'rate_limit_exceeded — 已达速率限制',
+      );
+      final box = LocalBoxes().openMsgsBox(s.epk, 'main');
+      final raw =
+          box.values.cast<Map>().singleWhere((v) => v['failure_detail'] != null);
+      expect(jsonEncode(raw), isNot(contains('eastus2')));
+      await box.close();
+    },
+  );
 
   test('provider detail: only safe JSON fields reach storage', () async {
     final s = await setup();
@@ -1495,14 +1601,15 @@ void main() {
       ('provider_error', 'status 200: {"type":"$type"}', type),
       ('provider_error', '{"message":"$safeReason"}', safeReason),
       ('provider_error', '{"type":"$type","message":"status 422"}', type),
-      ('provider_error', 'status 422: private free text', null),
-      ('provider_error', 'status 422: {"type":"$type",}', null),
+      // Plain-text diagnostics keep the status only; free text never leaks.
+      ('provider_error', 'status 422: private free text', '422'),
+      ('provider_error', 'status 422: {"type":"$type",}', '422'),
       (
         'provider_error',
         'status 422: {"type":"$type"} trailing private text',
-        null,
+        '422',
       ),
-      ('provider_error', 'status 422: [{"type":"$type"}]', null),
+      ('provider_error', 'status 422: [{"type":"$type"}]', '422'),
       ('internal_error', vendor(safeReason), null),
       ('unknown_code', vendor(safeReason), null),
       ('content_blocked', vendor(safeReason), null),
@@ -3042,6 +3149,53 @@ void main() {
       expect(s.sync.streaming, isNull);
       expect(s.sync.debugPendingSendTimerCount, 0);
       expect(s.ch.sent.whereType<UserMessage>().single.id, row.id);
+    });
+
+    test('deleteUnconfirmedUserMessage drops the settled unconfirmed row', () async {
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      s.ch.failUserWrite = true;
+
+      await s.sync.sendMessage('might have arrived');
+      await _settle();
+      final row = messages(s.epk).single;
+      expect(row.sendOutcome, UserMsgStatus.unconfirmed);
+
+      await s.sync.deleteUnconfirmedUserMessage(row.id);
+      await _settle();
+      expect(messages(s.epk), isEmpty);
+
+      // Unknown id is a no-op.
+      await s.sync.deleteUnconfirmedUserMessage('nope');
+      await _settle();
+      expect(messages(s.epk), isEmpty);
+    });
+
+    test('deleteUnconfirmedUserMessage refuses a confirmed turn', () async {
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      await s.sync.sendMessage('kept');
+      await _settle();
+      final original = messages(s.epk).single;
+      s.ch.push(
+        SessionHistory(
+          inReplyTo: 'sync1',
+          sessionStartedAt: 0,
+          events: [UserInputEvt(ts: 1, id: original.id, text: 'kept')],
+          eos: true,
+        ),
+      );
+      await _settle();
+      final row = messages(s.epk).single;
+      expect(row.pending, isFalse);
+      expect(row.sendOutcome, isNull);
+
+      await s.sync.deleteUnconfirmedUserMessage(row.id);
+      await _settle();
+      expect(messages(s.epk), hasLength(1));
+      expect(messages(s.epk).single.id, row.id);
     });
 
     test(

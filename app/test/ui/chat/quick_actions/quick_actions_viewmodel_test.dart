@@ -45,6 +45,9 @@ class _FakeActionsRepository implements IActionsRepository {
   }
 
   @override
+  Future<void> restartDaemon() async {}
+
+  @override
   Future<void> newSession() async {
     newSessionCalls++;
   }

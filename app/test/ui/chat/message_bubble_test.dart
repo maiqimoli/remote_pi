@@ -39,6 +39,7 @@ void main() {
     WidgetTester tester,
     UserMsg message, {
     ThemeData? theme,
+    VoidCallback? onDelete,
   }) {
     return tester.pumpWidget(
       ChangeNotifierProvider.value(
@@ -49,7 +50,10 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: SizedBox(width: 260, child: UserBubble(message)),
+            body: SizedBox(
+              width: 260,
+              child: UserBubble(message, onDelete: onDelete),
+            ),
           ),
         ),
       ),
@@ -309,6 +313,50 @@ void main() {
     ]);
     expect(find.text('Copied'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1500));
+  });
+
+  testWidgets('unconfirmed row offers delete and taps the callback', (
+    tester,
+  ) async {
+    var deleted = 0;
+    await pumpUser(
+      tester,
+      const UserMsg(
+        id: 'local',
+        text: 'old hello',
+        status: UserMsgStatus.unconfirmed,
+      ),
+      onDelete: () => deleted++,
+    );
+    expect(
+      find.text('Delivery unconfirmed. Pi may have received it.'),
+      findsOneWidget,
+    );
+    expect(find.text('Delete'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    expect(deleted, 1);
+  });
+
+  testWidgets('confirmed bubble never shows delete', (tester) async {
+    await pumpUser(
+      tester,
+      const UserMsg(id: 'ok', text: 'hi', status: UserMsgStatus.confirmed),
+      onDelete: () {},
+    );
+    expect(find.text('Delete'), findsNothing);
+  });
+
+  testWidgets('not-sent row also offers delete', (tester) async {
+    var deleted = 0;
+    await pumpUser(
+      tester,
+      const UserMsg(id: 'n', text: 'queued', status: UserMsgStatus.notSent),
+      onDelete: () => deleted++,
+    );
+    expect(find.text('Not sent'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    expect(deleted, 1);
   });
 
   testWidgets('not-sent image-only bubble retains the image without copy', (

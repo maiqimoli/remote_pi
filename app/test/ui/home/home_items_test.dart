@@ -24,6 +24,29 @@ void main() {
       },
     );
 
+    test('mixed fleet and chat rooms only produce a chat item', () {
+      const chat = RoomInfo(roomId: 'r1', startedAt: 2, cwd: '/work');
+      final list = HomeList(
+        peers: [_peer('A')],
+        roomsByPeer: {
+          'A': [const RoomInfo(roomId: 'fleet-machine', startedAt: 1), chat],
+        },
+      );
+
+      expect(list.items().single.room, chat);
+    });
+
+    test('a peer with only a fleet room produces no chat item', () {
+      final list = HomeList(
+        peers: [_peer('A')],
+        roomsByPeer: {
+          'A': [const RoomInfo(roomId: 'fleet-machine', startedAt: 1)],
+        },
+      );
+
+      expect(list.items(), isEmpty);
+    });
+
     test('peer with N rooms produces N items (one row per cwd)', () {
       final list = HomeList(
         peers: [_peer('A')],

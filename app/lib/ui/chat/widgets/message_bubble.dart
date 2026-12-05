@@ -20,7 +20,8 @@ import 'package:provider/provider.dart';
 
 class UserBubble extends StatelessWidget {
   final UserMsg message;
-  const UserBubble(this.message, {super.key});
+  final VoidCallback? onDelete;
+  const UserBubble(this.message, {super.key, this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -152,6 +153,7 @@ class UserBubble extends StatelessWidget {
                       _SendOutcomeRow(
                         unconfirmed: isUnconfirmed,
                         text: message.text,
+                        onDelete: onDelete,
                       ),
                   ],
                 ),
@@ -212,12 +214,17 @@ String _platformLabel(AppLocalizations l) {
 /// recovery: copying the exact text back. Nothing here sends anything or
 /// touches the draft — whether to try again stays with the user.
 class _SendOutcomeRow extends StatelessWidget {
-  const _SendOutcomeRow({required this.unconfirmed, required this.text});
+  const _SendOutcomeRow({
+    required this.unconfirmed,
+    required this.text,
+    this.onDelete,
+  });
 
   /// True when the transport was called (the Pi may have received the
   /// message); false when the message is known not to have left the device.
   final bool unconfirmed;
   final String text;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -247,6 +254,7 @@ class _SendOutcomeRow extends StatelessWidget {
           ),
           // Image-only send: nothing to copy, the bubble keeps the attachment.
           if (text.trim().isNotEmpty) _CopyTextButton(text),
+          if (onDelete != null) _DeleteMsgButton(onTap: onDelete!),
         ],
       ),
     );
@@ -308,6 +316,38 @@ class _CopyTextButtonState extends State<_CopyTextButton> {
                 _copied ? l.msgCopied : l.msgCopyText,
                 style: TextStyle(fontSize: 11, color: tint),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeleteMsgButton extends StatelessWidget {
+  const _DeleteMsgButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final tint = context.colors.error;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: l.msgDelete,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(LucideIcons.trash2, size: 12, color: tint),
+              const SizedBox(width: 3),
+              Text(l.msgDelete, style: TextStyle(fontSize: 11, color: tint)),
             ],
           ),
         ),

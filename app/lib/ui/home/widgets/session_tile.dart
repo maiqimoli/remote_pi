@@ -6,34 +6,40 @@ import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-  /// Subagent marker: rooms registered by fabric-derived agents (fabricagent-*)
-  /// get a visible robot badge so transient workers are identifiable at a glance.
-  String _badge(String name) =>
-      name.startsWith('fabricagent') ? '\u{1F916} $name' : name;
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+/// Subagent marker: rooms registered by fabric-derived agents (fabricagent-*)
+/// get a visible robot badge so transient workers are identifiable at a glance.
+String _badge(String name) =>
+    name.startsWith('fabricagent') ? '\u{1F916} $name' : name;
 
 /// A row in the Home list.
 ///
 /// Keeps the avatar/unread badge and a one-line name, presence and model.
 class SessionTile extends StatelessWidget {
   final PeerRecord peer;
+
   /// `true` when the room is announced live on the relay AND the
-  /// relay itself is reachable. Drives the green dot.
+  /// relay itself is reachable. Drives the green status indicator.
   final bool isLive;
+
   /// `true` when the WS to the relay is currently retrying / down.
-  /// Overrides `isLive` and renders an amber "reconnecting" dot —
+  /// Overrides `isLive` and renders an amber "reconnecting" indicator —
   /// the app has no fresh signal on any room right now.
   final bool isReconnecting;
+
   /// Plan-18 follow-up — `true` when the agent in this room is
   /// currently producing a response. Highest-priority colour (blue).
   final bool isWorking;
   final RoomInfo? room;
   final UnreadRecord? unread;
   final VoidCallback onOpen;
+
   /// Plan/tablet — `true` when this is the session shown in the tablet's
   /// detail pane. Paints the accent left-bar + faint fill from the mock.
   /// Always `false` on phone (no persistent selection there).
   final bool isSelected;
+
   /// Plan-17 follow-up — long-press context menu. Caller wires the
   /// dialog (rename + delete-offline). Optional; when null the tile
   /// only responds to tap.
@@ -83,12 +89,17 @@ class SessionTile extends StatelessWidget {
                   // Keep the unread badge pinned to the avatar.
                   _AvatarWithBadge(
                     name: _avatarName(),
-                    unread: (unread != null && unread!.count > 0) ? unread : null,
+                    unread: (unread != null && unread!.count > 0)
+                        ? unread
+                        : null,
                   ),
                   const SizedBox(width: 12),
-                  Expanded(child: _SessionLine(peer: peer, room: room)),
+                  Expanded(
+                    child: _SessionLine(peer: peer, room: room),
+                  ),
                   const SizedBox(width: 8),
-                  _PresenceDot(
+                  _PresenceIndicator(
+                    room: room,
                     isLive: isLive,
                     isReconnecting: isReconnecting,
                     isWorking: isWorking,
@@ -184,43 +195,50 @@ class _UnreadBadge extends StatelessWidget {
   }
 }
 
-class _PresenceDot extends StatelessWidget {
+class _PresenceIndicator extends StatelessWidget {
+  final RoomInfo? room;
   final bool isLive;
   final bool isReconnecting;
   final bool isWorking;
-  const _PresenceDot({
+  const _PresenceIndicator({
+    required this.room,
     required this.isLive,
     required this.isReconnecting,
-    this.isWorking = false,
+    required this.isWorking,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Plan-18 follow-up — 4-state dot. Priority high → low:
+    // Plan-18 follow-up — 4-state presence. Priority high → low:
     //   working (agent streaming)   → blue
     //   reconnecting (relay down)   → amber
     //   live (relay up + announced) → green
     //   else (cached / offline)     → grey
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
-    final (color, label) = isWorking
+    final (color, status) = isWorking
         ? (colors.working, l10n.statusWorking)
         : isReconnecting
         ? (colors.warning, l10n.statusReconnecting)
         : isLive
         ? (colors.success, l10n.statusOnline)
         : (colors.muted, l10n.statusOfflinePill);
+    // Plan 122 — hosting mode supplies the shape, presence supplies the color.
+    final (icon, mode) = switch ((room?.supervised, room?.runMode)) {
+      (true, _) => (LucideIcons.serverCog, l10n.tileRunModeSupervised),
+      (_, 'headless') => (LucideIcons.server, l10n.tileRunModeHeadless),
+      (_, 'tui') => (LucideIcons.squareTerminal, l10n.tileRunModeTui),
+      // Use the generic glyph without describing the mode as TUI.
+      _ => (LucideIcons.squareTerminal, null),
+    };
+    final label = mode == null ? status : '$mode\n$status';
     return Semantics(
       label: label,
       child: Tooltip(
         message: label,
         triggerMode: TooltipTriggerMode.manual,
         excludeFromSemantics: true,
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-        ),
+        child: Icon(icon, size: 16, color: color),
       ),
     );
   }
@@ -250,8 +268,9 @@ class _SessionLine extends StatelessWidget {
         title = peer.sessionName;
       }
     } else {
-      title =
-          peer.nickname?.isNotEmpty == true ? peer.nickname! : peer.sessionName;
+      title = peer.nickname?.isNotEmpty == true
+          ? peer.nickname!
+          : peer.sessionName;
     }
 
     final l10n = AppLocalizations.of(context)!;
@@ -323,9 +342,7 @@ String? quotaSuffix(AppLocalizations l10n, QuotaSnapshot? q) {
   final r = q?.remaining;
   if (r == null) return null;
   final amount = NumberFormat.compact(locale: l10n.localeName).format(r);
-  final value = q!.unit == 'prompts'
-      ? l10n.quotaValuePrompts(amount)
-      : amount;
+  final value = q!.unit == 'prompts' ? l10n.quotaValuePrompts(amount) : amount;
   final window = switch (q.window) {
     'month' => l10n.quotaWindowMonth,
     'day' => l10n.quotaWindowDay,

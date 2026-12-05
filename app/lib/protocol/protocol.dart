@@ -34,6 +34,9 @@ sealed class ControlInbound {
         // (pre-flatten relay forwarding the Pi's room_meta verbatim).
         // Read both so the app stays forward-compat with either side.
         final metaJson = j['meta'] as Map<String, dynamic>?;
+        // Prefer an explicitly supplied flat hosting field, even when null.
+        Object? hostingField(String key) =>
+            j.containsKey(key) ? j[key] : metaJson?[key];
         final rawThinking =
             (j['thinking'] as String?) ?? (metaJson?['thinking'] as String?);
         // Plan/32 — `working` arrives top-level (RoomMeta serializes flat)
@@ -60,6 +63,8 @@ sealed class ControlInbound {
           working: rawWorking,
           instance: j['instance'] as String?,
           quota: rawQuota,
+          runMode: hostingField('run_mode') as String?,
+          supervised: hostingField('supervised') as bool?,
         );
       }(),
       'room_ended' => RoomEnded(
@@ -78,6 +83,8 @@ sealed class ControlInbound {
         final hasModel = meta?.containsKey('model') ?? false;
         final hasThinking = meta?.containsKey('thinking') ?? false;
         final hasQuota = meta?.containsKey('quota') ?? false;
+        final hasRunMode = meta?.containsKey('run_mode') ?? false;
+        final hasSupervised = meta?.containsKey('supervised') ?? false;
         final rawThinking = meta?['thinking'] as String?;
         final rawQuota = meta?['quota'] is Map<String, dynamic>
             ? QuotaSnapshot.fromJson(meta!['quota'] as Map<String, dynamic>)
@@ -97,6 +104,10 @@ sealed class ControlInbound {
           hasThinking: hasThinking,
           quota: rawQuota,
           hasQuota: hasQuota,
+          runMode: meta?['run_mode'] as String?,
+          supervised: meta?['supervised'] as bool?,
+          hasRunMode: hasRunMode,
+          hasSupervised: hasSupervised,
         );
       }(),
       _ => null,
@@ -307,6 +318,10 @@ class RoomInfo {
   final String? cwd;
   final int startedAt;
 
+  bool get isFleet => isFleetRoomId(roomId);
+
+  static bool isFleetRoomId(String roomId) => roomId.startsWith('fleet-');
+
   /// Plan 18 — display model the Pi-extension is running with (e.g.
   /// `claude-sonnet-4.5`, `gpt-4o`). Optional; Pi-ext may omit and
   /// the app falls back to `last paired` in the subtitle.
@@ -334,6 +349,13 @@ class RoomInfo {
   /// plan/73 — last-known quota snapshot; null = never reported.
   final QuotaSnapshot? quota;
 
+  /// plan/122 — how the daemon is hosted: "headless" (supervisor/backend)
+  /// or "tui" (interactive terminal). Null = legacy peer.
+  final String? runMode;
+
+  /// plan/122 — true when pi-supervisord spawned this daemon.
+  final bool? supervised;
+
   const RoomInfo({
     required this.roomId,
     required this.startedAt,
@@ -344,6 +366,8 @@ class RoomInfo {
     this.working = false,
     this.instance,
     this.quota,
+    this.runMode,
+    this.supervised,
   });
 
   factory RoomInfo.fromJson(Map<String, dynamic> j) {
@@ -362,6 +386,8 @@ class RoomInfo {
       quota: j['quota'] is Map<String, dynamic>
           ? QuotaSnapshot.fromJson(j['quota'] as Map<String, dynamic>)
           : null,
+      runMode: j['run_mode'] as String?,
+      supervised: j['supervised'] as bool?,
     );
   }
 
@@ -375,6 +401,8 @@ class RoomInfo {
     'working': working,
     if (instance != null) 'instance': instance,
     if (quota != null) 'quota': quota!.toJson(),
+    if (runMode != null) 'run_mode': runMode,
+    if (supervised != null) 'supervised': supervised,
   };
 
   RoomInfo copyWith({
@@ -386,6 +414,8 @@ class RoomInfo {
     bool? working,
     String? instance,
     Object? quota = _kRoomInfoUnset,
+    Object? runMode = _kRoomInfoUnset,
+    Object? supervised = _kRoomInfoUnset,
   }) => RoomInfo(
     roomId: roomId,
     name: name ?? this.name,
@@ -400,6 +430,12 @@ class RoomInfo {
     quota: identical(quota, _kRoomInfoUnset)
         ? this.quota
         : quota as QuotaSnapshot?,
+    runMode: identical(runMode, _kRoomInfoUnset)
+        ? this.runMode
+        : runMode as String?,
+    supervised: identical(supervised, _kRoomInfoUnset)
+        ? this.supervised
+        : supervised as bool?,
   );
 
   @override
@@ -413,7 +449,9 @@ class RoomInfo {
       other.thinking == thinking &&
       other.working == working &&
       other.quota == quota &&
-      other.instance == instance;
+      other.instance == instance &&
+      other.runMode == runMode &&
+      other.supervised == supervised;
 
   @override
   int get hashCode => Object.hash(
@@ -426,6 +464,8 @@ class RoomInfo {
     working,
     quota,
     instance,
+    runMode,
+    supervised,
   );
 }
 
@@ -454,6 +494,9 @@ class RoomAnnounced extends ControlInbound {
 
   /// plan/73 — flat RoomMeta serialize may carry quota at announce time.
   final QuotaSnapshot? quota;
+  final String? runMode;
+  final bool? supervised;
+
   const RoomAnnounced({
     required this.peer,
     required this.roomId,
@@ -465,6 +508,8 @@ class RoomAnnounced extends ControlInbound {
     this.working,
     this.instance,
     this.quota,
+    this.runMode,
+    this.supervised,
   });
 }
 
@@ -528,6 +573,19 @@ class RoomMetaUpdated extends ControlInbound {
   /// (wholesale replace). Default false so a model-only constructor
   /// does not wipe a previously known snapshot.
   final bool hasQuota;
+
+  /// plan/122 — hosting mode ("headless"/"tui"). A null value clears the
+  /// cached mode only when [hasRunMode] is true.
+  final String? runMode;
+
+  /// plan/122 — true when the patch actually carried `run_mode`.
+  final bool hasRunMode;
+
+  /// plan/122 — supervised flag when the patch carried `supervised`.
+  final bool? supervised;
+
+  /// plan/122 — true when the patch actually carried `supervised`.
+  final bool hasSupervised;
   const RoomMetaUpdated({
     required this.peer,
     required this.roomId,
@@ -538,6 +596,10 @@ class RoomMetaUpdated extends ControlInbound {
     this.hasThinking = true,
     this.quota,
     this.hasQuota = false,
+    this.runMode,
+    this.supervised,
+    this.hasRunMode = false,
+    this.hasSupervised = false,
   });
 }
 
@@ -795,7 +857,8 @@ enum ActionName {
   sessionNew('session_new'),
   sessionCompact('session_compact'),
   modelSet('model_set'),
-  thinkingSet('thinking_set');
+  thinkingSet('thinking_set'),
+  daemonRestart('daemon_restart');
 
   final String wire;
   const ActionName(this.wire);
@@ -940,6 +1003,14 @@ class ThinkingSet extends ClientMessage {
     'id': id,
     'level': level.wire,
   };
+}
+
+class DaemonRestart extends ClientMessage {
+  final String id;
+  DaemonRestart({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'daemon_restart', 'id': id};
 }
 
 class ListModels extends ClientMessage {

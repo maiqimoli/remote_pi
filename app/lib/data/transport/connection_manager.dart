@@ -739,7 +739,11 @@ class ConnectionManager extends Service {
         :final working,
         :final instance,
         :final quota,
+        :final runMode,
+        :final supervised,
       ):
+        // Fleet machine rooms are not chat sessions or legacy room targets.
+        if (RoomInfo.isFleetRoomId(roomId)) break;
         final key = toStandardB64(peer);
         final list = _roomsByPeer[key] ?? <RoomInfo>[];
         // Preserve any localName the user already set for this room
@@ -774,6 +778,8 @@ class ConnectionManager extends Service {
           working: working ?? preservedWorking,
           instance: instance,
           quota: quota ?? preservedQuota,
+          runMode: runMode,
+          supervised: supervised,
         );
         final announcedModel = next.model;
         if (announcedModel != null) _liveModels[(key, roomId)] = announcedModel;
@@ -821,6 +827,10 @@ class ConnectionManager extends Service {
         :final hasThinking,
         :final quota,
         :final hasQuota,
+        :final runMode,
+        :final supervised,
+        :final hasRunMode,
+        :final hasSupervised,
       ):
         final key = toStandardB64(peer);
         final list = _roomsByPeer[key];
@@ -842,14 +852,22 @@ class ConnectionManager extends Service {
         // turn_start/turn_end broadcast to the Home dot for EVERY room.
         final nextWorking = working ?? current.working;
         final nextQuota = hasQuota ? quota : current.quota;
+        // plan/122 — run-mode/supervised follow the has-flags convention:
+        // absent preserves the cached value (legacy Pis never send them).
+        final nextRunMode = hasRunMode ? runMode : current.runMode;
+        final nextSupervised = hasSupervised ? supervised : current.supervised;
         if (current.model != nextModel ||
             current.thinking != nextThinking ||
             current.working != nextWorking ||
-            current.quota != nextQuota) {
+            current.quota != nextQuota ||
+            current.runMode != nextRunMode ||
+            current.supervised != nextSupervised) {
           list[idx] = current.copyWith(
             model: nextModel,
             thinking: nextThinking,
             working: nextWorking,
+            runMode: nextRunMode,
+            supervised: nextSupervised,
             quota: nextQuota,
           );
           roomsDirty = true;
@@ -877,16 +895,17 @@ class ConnectionManager extends Service {
         }
       case RoomsSnapshot(:final peer, :final rooms):
         final key = toStandardB64(peer);
+        final chatRooms = rooms.where((room) => !room.isFleet);
         // Merge snapshot into cache: add unknown rooms, refresh
         // metadata (preserving local rename + previous model when
         // the snapshot omits it), update live set.
         final existing = _roomsByPeer[key] ?? <RoomInfo>[];
         final byId = {for (final r in existing) r.roomId: r};
-        final listedRooms = rooms.map((r) => r.roomId).toSet();
+        final newLive = chatRooms.map((r) => r.roomId).toSet();
         _liveModels.removeWhere(
-          (k, _) => k.$1 == key && !listedRooms.contains(k.$2),
+          (k, _) => k.$1 == key && !newLive.contains(k.$2),
         );
-        for (final r in rooms) {
+        for (final r in chatRooms) {
           final reportedModel = _cleanModel(r.model);
           if (reportedModel != null) {
             _liveModels[(key, r.roomId)] = reportedModel;
@@ -918,10 +937,11 @@ class ConnectionManager extends Service {
             // `working` reflects the latest turn_start/turn_end.
             working: r.working,
             instance: r.instance,
+            runMode: r.runMode,
+            supervised: r.supervised,
           );
         }
         final newList = byId.values.toList();
-        final newLive = rooms.map((r) => r.roomId).toSet();
         final liveChanged = !_setEquals(
           newLive,
           _liveRoomIds[key] ?? const <String>{},
@@ -939,8 +959,8 @@ class ConnectionManager extends Service {
         // ignore: unawaited_futures
         _persistRoomsForPeer(key);
         // Same legacy-discovery hook as RoomAnnounced.
-        if (rooms.isNotEmpty) {
-          _maybeAdoptLegacyRoom(key, rooms.first.roomId);
+        if (chatRooms.isNotEmpty) {
+          _maybeAdoptLegacyRoom(key, chatRooms.first.roomId);
         }
     }
     if (presenceDirty) _schedulePresenceEmit();
@@ -1182,7 +1202,9 @@ class ConnectionManager extends Service {
     _roomsRestored = true;
     final peers = await _storage.listPeers();
     for (final p in peers) {
-      final cached = await _storage.loadRooms(p.remoteEpk);
+      final cached = (await _storage.loadRooms(p.remoteEpk)).where(
+        (room) => !RoomInfo.isFleetRoomId(room.roomId),
+      );
       if (cached.isEmpty) continue;
       final key = toStandardB64(p.remoteEpk);
       _roomsByPeer[key] = cached

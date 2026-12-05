@@ -8,6 +8,7 @@ import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/repositories/home_read_repository.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
@@ -55,6 +56,12 @@ Future<void> setupDependencies() async {
   final prefs = Preferences();
   await prefs.load();
   _injector.addInstance<Preferences>(prefs);
+
+  // +4027: durable task-row dismissals, hydrated before any UI mounts so
+  // known-terminal snapshots never cold-flash.
+  final taskDismissals = TaskDismissalStore();
+  await taskDismissals.load();
+  _injector.addInstance<TaskDismissalStore>(taskDismissals);
 
   // Plan 31 — local SSOT box facade (boxes already opened + runtime wiped in
   // bootstrap before this runs).
@@ -289,7 +296,7 @@ Future<IChannel> _productionDirectConnectionFactory(
         directConnectTimeout,
         onTimeout: () => throw TimeoutException(
           'Direct connect to $wsUrl timed out after '
-              '${directConnectTimeout.inSeconds}s',
+          '${directConnectTimeout.inSeconds}s',
         ),
       );
   if (cancel.isCancelled) {

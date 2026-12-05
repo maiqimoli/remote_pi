@@ -101,13 +101,12 @@ class HomeViewModel extends ViewModel<HomeState> {
     // subscribe also covers rooms (plan 17 — replay block in
     // ConnectionManager sends both presence and rooms subscribes).
     _conn.subscribeToPeers(peers.map((p) => p.remoteEpk).toList());
-    emit(
-      HomeList(
-        peers: peers,
-        statusByEpk: _conn.presenceSnapshot,
-        roomsByPeer: _conn.roomsSnapshot,
-      ),
+    final next = HomeList(
+      peers: peers,
+      statusByEpk: _conn.presenceSnapshot,
+      roomsByPeer: _conn.roomsSnapshot,
     );
+    emit(next);
   }
 
   void _onPresence(Map<String, PresenceState> snapshot) {
@@ -119,7 +118,8 @@ class HomeViewModel extends ViewModel<HomeState> {
   void _onRooms(Map<String, List<RoomInfo>> snapshot) {
     final s = state;
     if (s is! HomeList) return;
-    emit(s.copyWith(roomsByPeer: snapshot));
+    final next = s.copyWith(roomsByPeer: snapshot);
+    emit(next);
   }
 
   /// LOCAL(20261113-4): unread record for a session tile (null = clean).

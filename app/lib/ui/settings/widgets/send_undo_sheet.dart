@@ -1,12 +1,18 @@
+import 'package:app/data/preferences/preferences.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 
-/// Plan/117 — pick the send-undo window (0 = no undo).
+/// Pick an undo window (0 = no undo).
 ///
 /// Pops with the chosen number of seconds the moment an option is tapped;
 /// `null` when the sheet is dismissed without choosing.
-Future<int?> showSendUndoSheet(BuildContext context, {required int current}) {
+Future<int?> showUndoDurationSheet(
+  BuildContext context, {
+  required int current,
+  required String title,
+  required String hint,
+}) {
   return showModalBottomSheet<int>(
     context: context,
     backgroundColor: context.colors.surface,
@@ -27,7 +33,7 @@ Future<int?> showSendUndoSheet(BuildContext context, {required int current}) {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    l10n.sendUndoLabel,
+                    title,
                     style: TextStyle(
                       color: colors.text,
                       fontSize: 16,
@@ -36,7 +42,7 @@ Future<int?> showSendUndoSheet(BuildContext context, {required int current}) {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    l10n.sendUndoHint,
+                    hint,
                     style: TextStyle(color: colors.muted, fontSize: 12),
                   ),
                 ],
@@ -47,7 +53,7 @@ Future<int?> showSendUndoSheet(BuildContext context, {required int current}) {
               onChanged: (value) => Navigator.of(sheetContext).pop(value),
               child: Column(
                 children: [
-                  for (final seconds in const [0, 1, 3, 5, 10])
+                  for (final seconds in Preferences.undoSecondsValues)
                     RadioListTile<int>(
                       value: seconds,
                       dense: true,

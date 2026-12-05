@@ -194,7 +194,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveLabel => 'Save';
 
   @override
-  String get useDefaultRelay => 'Use default Relay';
+  String get useDefaultRelay => 'Default';
 
   @override
   String get themeLabel => 'Theme';
@@ -439,6 +439,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get renameSession => 'Rename session';
 
   @override
+  String get openInCockpit => 'Open in Cockpit';
+
+  @override
+  String get openInCockpitMissing => 'Cockpit is not installed on this device.';
+
+  @override
+  String openInCockpitNoWorkspace(Object cwd) {
+    return 'Cockpit has no workspace for $cwd yet. Open it there once.';
+  }
+
+  @override
   String get deleteSessionLocal => 'Delete session (local only)';
 
   @override
@@ -590,6 +601,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get qaNewSessionSubtitle => 'Clears the conversation on the Pi.';
 
   @override
+  String get tileRunModeSupervised => 'managed';
+
+  @override
+  String get tileRunModeHeadless => 'backend';
+
+  @override
+  String get tileRunModeTui => 'terminal';
+
+  @override
+  String get qaRestartDaemon => 'Restart daemon';
+
+  @override
+  String get qaRestartDaemonSubtitle =>
+      'Reload extensions, config and account registration from disk.';
+
+  @override
+  String get qaRestartConfirmTitle => 'Restart this daemon?';
+
+  @override
+  String get qaRestartConfirmBody =>
+      'The Pi process restarts to reload on-disk state. Any running turn is interrupted and the link drops for a few seconds.';
+
+  @override
+  String get qaRestartConfirmAction => 'Restart';
+
+  @override
+  String get qaRestarting => 'Daemon restarting — reconnecting…';
+
+  @override
   String get qaConfirmTitle => 'Start a new session?';
 
   @override
@@ -712,6 +752,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get msgCopied => 'Copied';
 
   @override
+  String get msgDelete => 'Delete';
+
+  @override
+  String get msgDeleteConfirm =>
+      'Delete this message from the chat? Only the local bubble is removed; the Pi may still have it.';
+
+  @override
   String get msgDeviceAndroid => 'Android';
 
   @override
@@ -722,6 +769,72 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get taskProgressTask => 'Background task';
+
+  @override
+  String get taskProgressDismiss => 'Hide background task';
+
+  @override
+  String get taskProgressClearAction =>
+      'Clear background task from this device';
+
+  @override
+  String get taskProgressSwipeHide => 'Hide';
+
+  @override
+  String get taskProgressSwipeClear => 'Clear';
+
+  @override
+  String get taskProgressUndoClear => 'Undo clear';
+
+  @override
+  String taskProgressUndoClearNumber(int number) {
+    return 'Undo clear $number';
+  }
+
+  @override
+  String get taskClearUndoLabel => 'Task clear undo duration';
+
+  @override
+  String get taskClearUndoHint =>
+      'How long you can undo clearing a task on this device. 0 disables task clear undo.';
+
+  @override
+  String taskProgressShowHidden(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count hidden background tasks',
+      one: 'Show $count hidden background task',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String taskProgressHideHidden(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Hide $count hidden background tasks',
+      one: 'Hide $count hidden background task',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get taskProgressMinimizeActive => 'Minimize active tasks';
+
+  @override
+  String get taskProgressShowActive => 'Show active tasks';
+
+  @override
+  String taskProgressActiveSummary(int count) {
+    return 'Background tasks · $count in progress';
+  }
+
+  @override
+  String taskProgressActiveDisconnected(int count) {
+    return 'Background tasks · $count (disconnected)';
+  }
 
   @override
   String get taskProgressQueued => 'Queued';

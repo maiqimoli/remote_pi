@@ -191,7 +191,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get saveLabel => '保存';
 
   @override
-  String get useDefaultRelay => '恢复默认中继';
+  String get useDefaultRelay => '默认';
 
   @override
   String get themeLabel => '主题';
@@ -422,6 +422,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get renameSession => '重命名会话';
 
   @override
+  String get openInCockpit => '在 Cockpit 中打开';
+
+  @override
+  String get openInCockpitMissing => '此设备未安装 Cockpit。';
+
+  @override
+  String openInCockpitNoWorkspace(Object cwd) {
+    return 'Cockpit 里还没有 $cwd 的工作区，请先在那边打开一次。';
+  }
+
+  @override
   String get deleteSessionLocal => '删除会话（仅本机）';
 
   @override
@@ -568,6 +579,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get qaNewSessionSubtitle => '清空 Pi 端的会话记录。';
 
   @override
+  String get tileRunModeSupervised => '托管';
+
+  @override
+  String get tileRunModeHeadless => '后端';
+
+  @override
+  String get tileRunModeTui => '终端';
+
+  @override
+  String get qaRestartDaemon => '重启 daemon';
+
+  @override
+  String get qaRestartDaemonSubtitle => '从磁盘重新加载扩展、配置与账号注册。';
+
+  @override
+  String get qaRestartConfirmTitle => '重启这个 daemon？';
+
+  @override
+  String get qaRestartConfirmBody => 'Pi 进程将重启以重新加载磁盘状态。正在运行的任务会被打断，连接会断开几秒。';
+
+  @override
+  String get qaRestartConfirmAction => '重启';
+
+  @override
+  String get qaRestarting => 'daemon 重启中——正在重连…';
+
+  @override
   String get qaConfirmTitle => '开始新会话？';
 
   @override
@@ -683,6 +721,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get msgCopied => '已复制';
 
   @override
+  String get msgDelete => '删除';
+
+  @override
+  String get msgDeleteConfirm => '从聊天中删除这条消息？只删除本机气泡，Pi 侧可能仍保留。';
+
+  @override
   String get msgDeviceAndroid => 'Android';
 
   @override
@@ -693,6 +737,58 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get taskProgressTask => '后台任务';
+
+  @override
+  String get taskProgressDismiss => '隐藏后台任务';
+
+  @override
+  String get taskProgressClearAction => '从本机清理后台任务';
+
+  @override
+  String get taskProgressSwipeHide => '隐藏';
+
+  @override
+  String get taskProgressSwipeClear => '清理';
+
+  @override
+  String get taskProgressUndoClear => '撤销清理';
+
+  @override
+  String taskProgressUndoClearNumber(int number) {
+    return '撤销清理 $number';
+  }
+
+  @override
+  String get taskClearUndoLabel => '任务清理撤销时间';
+
+  @override
+  String get taskClearUndoHint => '清理本机任务后可撤销的时间，0 表示不可撤销。';
+
+  @override
+  String taskProgressShowHidden(int count) {
+    return '显示 $count 条已隐藏的后台任务';
+  }
+
+  @override
+  String taskProgressHideHidden(int count) {
+    return '收起 $count 条已隐藏的后台任务';
+  }
+
+  @override
+  String get taskProgressMinimizeActive => '最小化进行中的任务';
+
+  @override
+  String get taskProgressShowActive => '显示进行中的任务';
+
+  @override
+  String taskProgressActiveSummary(int count) {
+    return '后台任务 · $count 项进行中';
+  }
+
+  @override
+  String taskProgressActiveDisconnected(int count) {
+    return '后台任务 · $count 项（已断开连接）';
+  }
 
   @override
   String get taskProgressQueued => '排队中';

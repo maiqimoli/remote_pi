@@ -7,6 +7,7 @@ import 'package:app/ui/home/widgets/session_tile.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 const _peer = PeerRecord(
   remoteEpk: 'peer',
@@ -31,6 +32,14 @@ Future<void> _pump(WidgetTester tester, SessionTile tile) => tester.pumpWidget(
       child: SizedBox(width: double.infinity, child: tile),
     ),
   ),
+);
+
+Finder _statusDot() => find.byWidgetPredicate(
+  (w) =>
+      w is DecoratedBox &&
+      w.decoration is BoxDecoration &&
+      (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+      (w.decoration as BoxDecoration).border == null,
 );
 
 void main() {
@@ -109,55 +118,137 @@ void main() {
         ),
       );
       final name = find.text('project');
-      final dot = find.byTooltip('offline');
+      final indicator = find.byTooltip('offline');
       // Only the avatar letter + name are painted as text; no fake model/date.
       expect(find.byType(Text), findsNWidgets(2));
-      expect(tester.getCenter(name).dy, tester.getCenter(dot).dy);
+      expect(tester.getCenter(name).dy, tester.getCenter(indicator).dy);
       final tile = tester.getRect(find.byType(SessionTile));
       expect(tile.height, 48);
-      expect(tester.getRect(dot).right, tile.right - 18);
+      expect(tester.getRect(indicator).right, tile.right - 18);
       expect(tester.takeException(), isNull);
     }
   });
 
-  testWidgets('density step 5: status semantics and color precedence survive', (
+  testWidgets('hosting and fallback glyphs share all four status colors', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
     final colors = AppColors.dark;
-    try {
-      for (final (working, reconnecting, live, label, color) in [
-        (true, true, true, 'working…', colors.working),
-        (false, true, true, 'reconnecting…', colors.warning),
-        (false, false, true, 'online', colors.success),
-        (false, false, false, 'offline', colors.muted),
+    for (final (working, reconnecting, live, status, color) in [
+      (true, true, true, 'working…', colors.working),
+      (false, true, true, 'reconnecting…', colors.warning),
+      (false, false, true, 'online', colors.success),
+      (false, false, false, 'offline', colors.muted),
+    ]) {
+      for (final (runMode, supervised, icon, typeLabel) in [
+        (null, true, LucideIcons.serverCog, 'managed'),
+        (null, null, LucideIcons.squareTerminal, null),
+        ('future_mode', false, LucideIcons.squareTerminal, null),
       ]) {
         await _pump(
           tester,
           SessionTile(
             peer: _peer,
+            room: RoomInfo(
+              roomId: 'r',
+              startedAt: 0,
+              runMode: runMode,
+              supervised: supervised,
+            ),
             isLive: live,
             isWorking: working,
             isReconnecting: reconnecting,
             onOpen: () {},
           ),
         );
-        final dot = find.byTooltip(label);
-        final decoration = find.descendant(
-          of: dot,
-          matching: find.byWidgetPredicate(
-            (w) =>
-                w is DecoratedBox &&
-                w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).color == color,
-          ),
+        final glyph = find.byIcon(icon);
+        final label = typeLabel == null ? status : '$typeLabel\n$status';
+        expect(
+          glyph,
+          findsOneWidget,
+          reason: 'runMode=$runMode, status=$status',
         );
-        expect(decoration, findsOneWidget);
-        expect(find.bySemanticsLabel(RegExp(label)), findsOneWidget);
+        expect(tester.widget<Icon>(glyph).color, color);
+        expect(tester.getSize(glyph), const Size(16, 16));
+        expect(_statusDot(), findsNothing);
+        expect(find.byTooltip(label), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(RegExp(RegExp.escape(label))),
+          findsOneWidget,
+        );
       }
-    } finally {
-      semantics.dispose();
     }
+  });
+
+  testWidgets('uses only the matching trailing hosting or fallback glyph', (
+    tester,
+  ) async {
+    const model = 'provider/model';
+    for (final (mode, supervised, expectedIcon, typeLabel) in [
+      ('tui', true, LucideIcons.serverCog, 'managed'),
+      ('headless', false, LucideIcons.server, 'backend'),
+      ('headless', null, LucideIcons.server, 'backend'),
+      ('tui', false, LucideIcons.squareTerminal, 'terminal'),
+      ('future_mode', false, LucideIcons.squareTerminal, null),
+      (null, null, LucideIcons.squareTerminal, null),
+    ]) {
+      await _pump(
+        tester,
+        SessionTile(
+          peer: _peer,
+          room: RoomInfo(
+            roomId: 'r',
+            startedAt: 0,
+            name: 'Worker',
+            model: model,
+            runMode: mode,
+            supervised: supervised,
+          ),
+          isLive: true,
+          onOpen: () {},
+        ),
+      );
+      expect(find.byType(Icon), findsOneWidget);
+      final indicator = find.byIcon(expectedIcon);
+      expect(
+        indicator,
+        findsOneWidget,
+        reason: 'runMode=$mode, supervised=$supervised',
+      );
+      expect(_statusDot(), findsNothing);
+      expect(tester.widget<Icon>(indicator).color, AppColors.dark.success);
+      final label = typeLabel == null ? 'online' : '$typeLabel\nonline';
+      expect(find.byTooltip(label), findsOneWidget);
+      if (typeLabel == null) {
+        expect(find.text('terminal'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp('terminal')), findsNothing);
+      }
+      expect(
+        find.bySemanticsLabel(RegExp(RegExp.escape(label))),
+        findsOneWidget,
+      );
+      final tile = tester.getRect(find.byType(SessionTile));
+      final trailing = tester.getRect(indicator);
+      expect(tile.height, 48);
+      expect(trailing.right, tile.right - 18);
+      expect(trailing.center.dy, tester.getCenter(find.text('Worker')).dy);
+      expect(trailing.center.dy, tester.getCenter(find.text(model)).dy);
+      expect(tester.getRect(find.text(model)).right, lessThan(trailing.left));
+    }
+  });
+
+  testWidgets('no room keeps peer content and uses a status-only glyph', (
+    tester,
+  ) async {
+    await _pump(tester, SessionTile(peer: _peer, isLive: false, onOpen: () {}));
+
+    expect(find.text('Nickname'), findsOneWidget);
+    // Only the avatar letter and the peer name are painted as text.
+    expect(find.byType(Text), findsNWidgets(2));
+    expect(find.byIcon(LucideIcons.squareTerminal), findsOneWidget);
+    expect(_statusDot(), findsNothing);
+    expect(find.byTooltip('offline'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('offline')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('terminal')), findsNothing);
   });
 
   testWidgets('density step 5: keeps tap, long press, selection and metadata', (

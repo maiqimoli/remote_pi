@@ -155,6 +155,15 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
               onTap: () => _onNewSession(vm),
             ),
             const _Divider(),
+            _ActionTile(
+              key: const Key('qa-restart-daemon'),
+              icon: LucideIcons.refreshCw,
+              label: AppLocalizations.of(context)!.qaRestartDaemon,
+              subtitle: AppLocalizations.of(context)!.qaRestartDaemonSubtitle,
+              busy: busyAction == ActionName.daemonRestart,
+              onTap: () => _onRestartDaemon(vm),
+            ),
+            const _Divider(),
             _ModelRow(
               currentLabel: vm.currentModel?.name ?? vm.currentModelName,
               busy: busyAction == ActionName.modelSet,
@@ -271,6 +280,78 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
     } catch (_) {
       /* surfaced via vm.errors */
     }
+  }
+
+  /// Plan/28-era actions stay quiet on success; a daemon restart is loud —
+  /// the connection is about to drop, so tell the user what is happening.
+  Future<void> _onRestartDaemon(QuickActionsViewModel vm) async {
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    Navigator.of(context).pop();
+    final confirm = await showDialog<bool>(
+      context: rootNavigator.context,
+      builder: (dCtx) {
+        final colors = dCtx.colors;
+        return AlertDialog(
+          backgroundColor: colors.bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colors.border),
+          ),
+          title: Text(
+            AppLocalizations.of(dCtx)!.qaRestartConfirmTitle,
+            style: TextStyle(
+              fontFamily: kMonoFamily,
+              fontSize: 14,
+              color: colors.text,
+            ),
+          ),
+          content: Text(
+            AppLocalizations.of(dCtx)!.qaRestartConfirmBody,
+            style: TextStyle(
+              fontFamily: kMonoFamily,
+              fontSize: 12,
+              color: colors.muted,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(false),
+              child: Text(
+                AppLocalizations.of(dCtx)!.cancelLabel,
+                style: TextStyle(fontFamily: kMonoFamily, color: colors.muted),
+              ),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.accent,
+                foregroundColor: colors.bg,
+              ),
+              onPressed: () => Navigator.of(dCtx).pop(true),
+              child: Text(
+                AppLocalizations.of(dCtx)!.qaRestartConfirmAction,
+                style: TextStyle(fontFamily: kMonoFamily),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirm != true) return;
+    try {
+      await vm.restartDaemon();
+    } catch (_) {
+      // surfaced via vm.errors toast
+      return;
+    }
+    if (!rootNavigator.context.mounted) return;
+    widget.messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          AppLocalizations.of(rootNavigator.context)!.qaRestarting,
+          style: TextStyle(fontFamily: kMonoFamily),
+        ),
+      ),
+    );
   }
 
   Future<void> _openModelPicker(QuickActionsViewModel vm) async {

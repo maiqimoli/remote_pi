@@ -71,6 +71,9 @@ class _FakeRepo implements IActionsRepository {
   }
 
   @override
+  Future<void> restartDaemon() async {}
+
+  @override
   Future<void> newSession() async {
     newSessionCalls++;
     if (failNewSession) throw const ActionFailure('new boom');

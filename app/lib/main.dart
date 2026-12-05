@@ -3,6 +3,7 @@ import 'package:app/data/local/boxes.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/l10n/app_localizations.dart';
@@ -82,8 +83,17 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
           // which writes the pref + switches the conn room. The deeplink
           // must do the same or the fresh ChatPage rebinds to the stale
           // peer and the UI keeps showing the old chat.
-          await injector.get<HomeViewModel>().openSession(m.epk, roomId: m.roomId);
-          injector.get<SessionSelection>().select(m.epk, m.roomId, m.title, m.device, false);
+          await injector.get<HomeViewModel>().openSession(
+            m.epk,
+            roomId: m.roomId,
+          );
+          injector.get<SessionSelection>().select(
+            m.epk,
+            m.roomId,
+            m.title,
+            m.device,
+            false,
+          );
           var _chatOk = false;
           var _lastBootFix = 0;
           for (var i = 0; i < 240; i++) {
@@ -130,26 +140,40 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
               _router.go('/home');
               await Future.delayed(const Duration(milliseconds: 120));
             }
-            _router.go('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+            _router.go(
+              '/chat',
+              extra: {'title': m.title, 'device': m.device, 'online': false},
+            );
             for (var k = 1; k <= 6; k++) {
               await Future.delayed(const Duration(milliseconds: 60));
               var q = '';
               try {
                 q = _router.routerDelegate.currentConfiguration.uri.path;
               } catch (_) {}
-              if (k == 1 || k == 6 || q == '/chat') debugPrint('DEEPLINK g$k q=$q');
-              if (q == '/chat') { _chatOk = true; break; }
+              if (k == 1 || k == 6 || q == '/chat')
+                debugPrint('DEEPLINK g$k q=$q');
+              if (q == '/chat') {
+                _chatOk = true;
+                break;
+              }
             }
             if (_chatOk) break;
-            _router.push('/chat', extra: {'title': m.title, 'device': m.device, 'online': false});
+            _router.push(
+              '/chat',
+              extra: {'title': m.title, 'device': m.device, 'online': false},
+            );
             for (var k = 1; k <= 6; k++) {
               await Future.delayed(const Duration(milliseconds: 60));
               var q = '';
               try {
                 q = _router.routerDelegate.currentConfiguration.uri.path;
               } catch (_) {}
-              if (k == 1 || k == 6 || q == '/chat') debugPrint('DEEPLINK k$k q=$q');
-              if (q == '/chat') { _chatOk = true; break; }
+              if (k == 1 || k == 6 || q == '/chat')
+                debugPrint('DEEPLINK k$k q=$q');
+              if (q == '/chat') {
+                _chatOk = true;
+                break;
+              }
             }
             if (_chatOk) break;
           }
@@ -210,6 +234,9 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<Preferences>.value(
           value: injector.get<Preferences>(),
         ),
+        Provider<TaskDismissalStore>.value(
+          value: injector.get<TaskDismissalStore>(),
+        ),
         ChangeNotifierProvider<SessionSelection>.value(
           value: injector.get<SessionSelection>(),
         ),
@@ -243,10 +270,7 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          supportedLocales: const [
-            Locale('en'),
-            Locale('zh'),
-          ],
+          supportedLocales: const [Locale('en'), Locale('zh')],
           // Issue #114 — user-chosen text size. Applied here rather than by
           // scaling `AppTypography`'s base sizes so the many per-widget
           // `copyWith(fontSize: …)` overrides scale too. `TextScaler.linear`

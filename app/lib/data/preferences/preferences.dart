@@ -31,6 +31,7 @@ class Preferences extends ChangeNotifier {
   String? _localeOverride;
   String? _chatDeviceLabel;
   int _sendUndoSeconds = _defaultSendUndoSeconds;
+  int _taskClearUndoSeconds = defaultTaskClearUndoSeconds;
   Set<String> _collapsedSections = {};
 
   Preferences([FlutterSecureStorage? store])
@@ -47,11 +48,13 @@ class Preferences extends ChangeNotifier {
   static const _kLocaleOverrideKey = 'prefs.locale_override';
   static const _kChatDeviceLabelKey = 'prefs.chat_device_label';
   static const _kSendUndoSecondsKey = 'prefs.send_undo_seconds';
+  static const _kTaskClearUndoSecondsKey = 'prefs.task_clear_undo_seconds';
   static const _kCollapsedSectionsKey = 'prefs.collapsed_sections';
 
   /// Plan/117 — send-undo window (seconds). `0` = no undo.
   static const int _defaultSendUndoSeconds = 3;
-  static const Set<int> _sendUndoSecondsValues = {0, 1, 3, 5, 10};
+  static const defaultTaskClearUndoSeconds = 5;
+  static const undoSecondsValues = [0, 1, 3, 5, 10];
 
   /// True → chat hides `ToolEvent` rows (only user/assistant text remain).
   bool get hideToolCalls => _hideToolCalls;
@@ -154,6 +157,7 @@ class Preferences extends ChangeNotifier {
   /// no pending state / undo button; otherwise the draft stays local for
   /// this long.
   int get sendUndoSeconds => _sendUndoSeconds;
+  int get taskClearUndoSeconds => _taskClearUndoSeconds;
 
   /// Plan/120 — true when the settings section is folded away.
   bool isSectionCollapsed(String sectionId) =>
@@ -236,8 +240,19 @@ class Preferences extends ChangeNotifier {
       changed = true;
     }
 
-    final undoRaw = await _store.read(key: _kSendUndoSecondsKey);
-    final undoSeconds = _sendUndoSecondsFromRaw(undoRaw);
+    final clearUndoSeconds = _normalizeUndoSeconds(
+      int.tryParse(await _store.read(key: _kTaskClearUndoSecondsKey) ?? ''),
+      defaultTaskClearUndoSeconds,
+    );
+    if (clearUndoSeconds != _taskClearUndoSeconds) {
+      _taskClearUndoSeconds = clearUndoSeconds;
+      changed = true;
+    }
+
+    final undoSeconds = _normalizeUndoSeconds(
+      int.tryParse(await _store.read(key: _kSendUndoSecondsKey) ?? ''),
+      _defaultSendUndoSeconds,
+    );
     if (undoSeconds != _sendUndoSeconds) {
       _sendUndoSeconds = undoSeconds;
       changed = true;
@@ -426,17 +441,27 @@ class Preferences extends ChangeNotifier {
   /// always rewritten so a stale/corrupt stored entry gets healed even
   /// when the in-memory value already matches.
   Future<void> setSendUndoSeconds(int value) async {
-    final seconds = _normalizeSendUndoSeconds(value);
+    final seconds = _normalizeUndoSeconds(value, _defaultSendUndoSeconds);
     final changed = seconds != _sendUndoSeconds;
     _sendUndoSeconds = seconds;
     await _store.write(key: _kSendUndoSecondsKey, value: seconds.toString());
     if (changed) notifyListeners();
   }
 
-  static int _normalizeSendUndoSeconds(int value) =>
-      _sendUndoSecondsValues.contains(value)
-      ? value
-      : _defaultSendUndoSeconds;
+  /// This window applies only to future local task clears, not send undo.
+  Future<void> setTaskClearUndoSeconds(int value) async {
+    final seconds = _normalizeUndoSeconds(value, defaultTaskClearUndoSeconds);
+    final changed = seconds != _taskClearUndoSeconds;
+    _taskClearUndoSeconds = seconds;
+    await _store.write(
+      key: _kTaskClearUndoSecondsKey,
+      value: seconds.toString(),
+    );
+    if (changed) notifyListeners();
+  }
+
+  static int _normalizeUndoSeconds(int? value, int fallback) =>
+      value != null && undoSecondsValues.contains(value) ? value : fallback;
 
   /// Plan/120 — collapsed settings sections persist as a comma-joined id set.
   Future<void> setSectionCollapsed(String sectionId, bool collapsed) async {
@@ -450,13 +475,6 @@ class Preferences extends ChangeNotifier {
     _collapsedSections = next;
     await _store.write(key: _kCollapsedSectionsKey, value: next.join(','));
     notifyListeners();
-  }
-
-  static int _sendUndoSecondsFromRaw(String? raw) {
-    final parsed = int.tryParse(raw ?? '');
-    return parsed == null
-        ? _defaultSendUndoSeconds
-        : _normalizeSendUndoSeconds(parsed);
   }
 
   static String? _localeOverrideFromString(String? raw) {

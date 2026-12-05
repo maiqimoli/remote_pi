@@ -1,6 +1,7 @@
 package work.jacobmoura.remotepi
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -18,7 +19,10 @@ import io.flutter.plugin.common.MethodChannel
 /// channels: Dart drives the foreground service through `remotepi/keepalive`
 /// and posts shade confirmations through `remotepi/confirm`.
 class MainActivity : FlutterActivity() {
-    companion object { @Volatile private var pending: String? = null }
+    companion object {
+        @Volatile private var pending: String? = null
+        private const val COCKPIT_PKG = "work.jacobmoura.cockpit"
+    }
     private var chan: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +36,20 @@ class MainActivity : FlutterActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9001)
         }
+    }
+
+    /// Returns false when Cockpit is not installed (or cannot be started).
+    private fun openCockpit(cwd: String): Boolean = try {
+        startActivity(
+            Intent().apply {
+                component = ComponentName(COCKPIT_PKG, "$COCKPIT_PKG.MainActivity")
+                putExtra("target_cwd", cwd)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        true
+    } catch (_: Exception) {
+        false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -56,6 +74,23 @@ class MainActivity : FlutterActivity() {
             }
         }
         chan = c
+
+        // Plan 123 / E1 — reverse hand-off: start Cockpit with the same
+        // target_cwd extra so it focuses the remote workspace for that dir.
+        val cockpit = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/cockpit")
+        cockpit.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openCockpit" -> {
+                    val cwd = call.argument<String>("cwd")
+                    if (cwd.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        result.success(openCockpit(cwd))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         // Plan 72-B — foreground keep-alive service control.
         val keep = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/keepalive")

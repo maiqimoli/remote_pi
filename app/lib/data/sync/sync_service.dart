@@ -335,10 +335,8 @@ class SyncService extends Service {
       return;
     }
 
-    if (msg.runs.isEmpty) {
-      _taskProgress.value = null;
-      return;
-    }
+    // A confirmed empty room still supplies absence evidence for local task
+    // dismissal expiry; null means there is no room snapshot to reconcile.
     final peer = _activeEpk!;
     final view = _taskProgress.value;
     if (view != null &&
@@ -1322,23 +1320,58 @@ class SyncService extends Service {
   String? _providerFailureDetail(String message) {
     if (message.length > ProviderFailureDetail.maxInputLength) return null;
     final start = message.indexOf(_providerJsonStart);
-    if (start == -1 || message[start] != '{') return null;
-    final Object? body;
-    try {
-      // Decode the entire suffix, not a JSON-looking substring of free text.
-      body = jsonDecode(message.substring(start));
-    } on FormatException {
-      return null;
+    if (start != -1 && message[start] == '{') {
+      Object? body;
+      try {
+        // Decode the entire suffix, not a JSON-looking substring of free text.
+        body = jsonDecode(message.substring(start));
+      } on FormatException {
+        body = null;
+      }
+      if (body is Map<String, dynamic>) {
+        final nested = body['error'];
+        final fields = nested is Map<String, dynamic> ? nested : body;
+        final status = _providerHttpStatus.firstMatch(message.substring(0, start));
+        return ProviderFailureDetail.format(
+          status: int.tryParse(status?[1] ?? status?[2] ?? ''),
+          type: fields['type'],
+          code: fields['code'],
+          reason: fields['message'],
+        );
+      }
     }
-    if (body is! Map<String, dynamic>) return null;
-    final nested = body['error'];
-    final fields = nested is Map<String, dynamic> ? nested : body;
-    final status = _providerHttpStatus.firstMatch(message.substring(0, start));
+    // Plain-text fallback: structured status/type only (no free text).
+    final statusMatch =
+        _providerHttpStatus.firstMatch(message) ?? _bareStatus.firstMatch(message);
     return ProviderFailureDetail.format(
-      status: int.tryParse(status?[1] ?? status?[2] ?? ''),
-      type: fields['type'],
-      reason: fields['message'],
+      status: int.tryParse(statusMatch?[1] ?? statusMatch?[2] ?? ''),
+      type: _plainType(message),
+      reason: message,
     );
+  }
+
+  /// Bare 4xx/5xx in a free-text diagnostic, e.g. '431 status code (no body)'.
+  static final _bareStatus = RegExp(r'\b([45][0-9]{2})\b');
+
+  static const _plainTypes = [
+    'insufficient_user_quota',
+    'insufficient_quota',
+    'rate_limit_error',
+    'rate_limit_exceeded',
+    'timeout_error',
+    'service_unavailable',
+    'overloaded_error',
+    'authentication_error',
+    'permission_denied_error',
+    'model_not_found',
+  ];
+
+  static String? _plainType(String message) {
+    final lower = message.toLowerCase();
+    for (final t in _plainTypes) {
+      if (lower.contains(t)) return t;
+    }
+    return null;
   }
 
   // Older providers report content restrictions in the diagnostic text. Use
@@ -1743,6 +1776,35 @@ class SyncService extends Service {
           existing.copyWith(steering: false).toJson(),
         );
       }
+    });
+  }
+
+  /// Plan/123 — delete a settled unconfirmed/notSent user row from the local
+  /// chat box. Never touches a live pending send, a confirmed turn, or any
+  /// non-user row; the Pi-side transcript is not contacted.
+  Future<void> deleteUnconfirmedUserMessage(String id) {
+    final epk = _activeEpk;
+    if (epk == null) return Future<void>.value();
+    final room = _activeRoomId;
+    return _enqueue(() async {
+      if (_activeEpk != epk || _activeRoomId != room) return;
+      final box = await _boxes.msgsBox(epk, room);
+      final key = _key(MsgRole.user, id);
+      final seq = _idToSeq[key];
+      if (seq == null) return;
+      final raw = box.get(seq);
+      if (raw == null) {
+        _idToSeq.remove(key);
+        return;
+      }
+      final existing = MessageRecord.fromJson(_coerce(raw));
+      if (existing.role != MsgRole.user) return;
+      if (existing.sendOutcome != UserMsgStatus.notSent &&
+          existing.sendOutcome != UserMsgStatus.unconfirmed) {
+        return;
+      }
+      _idToSeq.remove(key);
+      await box.delete(seq);
     });
   }
 

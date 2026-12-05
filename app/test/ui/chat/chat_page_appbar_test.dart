@@ -9,6 +9,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/images/image_picker_service.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/sync/unread_store.dart';
@@ -29,6 +30,7 @@ import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
 import 'package:app/ui/chat/widgets/message_bubble.dart';
 import 'package:app/ui/chat/widgets/streaming_bubble.dart';
+import 'package:app/ui/chat/widgets/task_progress_panel.dart';
 import 'package:app/ui/chat/widgets/thinking_card.dart';
 import 'package:app/ui/chat/widgets/tool_request_card.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -38,6 +40,7 @@ import 'package:app/ui/update/states/update_banner_state.dart';
 import 'package:app/ui/update/viewmodels/update_banner_viewmodel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,6 +112,25 @@ class _DraftWriteGate extends LocalBoxes {
 }
 
 class _FakeSecureStorage implements FlutterSecureStorage {
+  _FakeSecureStorage({this.taskDismissals});
+
+  final Future<String?>? taskDismissals;
+  final taskDismissalWrites = <String?>[];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (key == 'prefs.task_dismissals') taskDismissalWrites.add(value);
+  }
+
   @override
   Future<String?> read({
     required String key,
@@ -118,7 +140,7 @@ class _FakeSecureStorage implements FlutterSecureStorage {
     WebOptions? webOptions,
     MacOsOptions? mOptions,
     WindowsOptions? wOptions,
-  }) async => null;
+  }) async => await taskDismissals;
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
@@ -185,6 +207,22 @@ class _StatusChatViewModel extends ChatViewModel {
 
   @override
   bool get connectionResolved => true;
+
+  final testProgress = ValueNotifier<TaskProgressView?>(null);
+  String taskRoom = 'main';
+
+  @override
+  ValueNotifier<TaskProgressView?> get taskProgress => testProgress;
+
+  @override
+  bool ownsTaskProgress(TaskProgressView progress) =>
+      progress.peer == 'test-peer' && progress.room == taskRoom;
+
+  @override
+  void dispose() {
+    testProgress.dispose();
+    super.dispose();
+  }
 
   void present(ChatReady state) => emit(state);
 }
@@ -287,6 +325,8 @@ void main() {
     Locale locale = const Locale('en'),
     RoomInfo? room,
     PeerRecord? peer,
+    TaskDismissalStore? taskDismissals,
+    TransitionBuilder? builder,
     ({_DraftWriteGate boxes, _DraftChannel channel, _FakePicker picker})? draft,
   }) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -341,12 +381,15 @@ void main() {
           locale: locale,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: builder,
           home: MultiProvider(
             providers: [
               ChangeNotifierProvider<ChatViewModel>.value(value: vm),
               ChangeNotifierProvider.value(value: voice),
               ChangeNotifierProvider.value(value: attach),
               ChangeNotifierProvider.value(value: prefs),
+              if (taskDismissals != null)
+                Provider<TaskDismissalStore>.value(value: taskDismissals),
             ],
             child: const ChatPage(),
           ),
@@ -884,6 +927,584 @@ void main() {
       expect(gap('reply', 'compaction'), 12);
       expect(gap('compaction', 'latest'), 12);
       expect(gap('latest', 'streaming'), inInclusiveRange(4, 6));
+    });
+  });
+
+  for (final (locale, direction, width, textScale) in [
+    (const Locale('en'), TextDirection.ltr, 360.0, 1.0),
+    (const Locale('zh'), TextDirection.ltr, 320.0, 1.0),
+    (const Locale('en'), TextDirection.rtl, 300.0, 2.0),
+  ]) {
+    testWidgets(
+      'hidden task eye is a compact ChatPage action '
+      '(${locale.languageCode}, ${direction.name}, $width dp, ${textScale}x)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final semantics = tester.ensureSemantics();
+        try {
+          final store = TaskDismissalStore(store: _FakeSecureStorage());
+          await withReadyChat(
+            tester,
+            locale: locale,
+            dark: locale.languageCode == 'zh',
+            taskDismissals: store,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: Directionality(textDirection: direction, child: child!),
+            ),
+            room: const RoomInfo(
+              roomId: 'main',
+              name: 'A long room title that has to fit the chat top bar',
+              model: 'provider/long-model-name',
+              startedAt: 0,
+            ),
+            (vm, _) async {
+              const history = ChatReady(
+                messages: [UserMsg(id: 'u', text: 'Hello')],
+              );
+              vm.present(history);
+              vm.testProgress.value = (
+                peer: 'test-peer',
+                room: 'main',
+                runs: [
+                  (id: 'first', status: TaskProgressStatus.failed, stages: []),
+                  (
+                    id: 'second',
+                    status: TaskProgressStatus.stopped,
+                    stages: [],
+                  ),
+                ],
+                disconnected: false,
+              );
+              await tester.pumpAndSettle();
+              final first = find.byKey(const ValueKey('first'));
+              final second = find.byKey(const ValueKey('second'));
+              final list = find.byWidgetPredicate(
+                (w) => w is ListView && w.reverse,
+              );
+              final l10n = AppLocalizations.of(
+                tester.element(find.byType(ChatPage)),
+              )!;
+              final eye = find.byIcon(Icons.visibility_outlined);
+              final show = find.byTooltip(l10n.taskProgressShowHidden(2));
+              final hide = find.byTooltip(l10n.taskProgressHideHidden(2));
+              final truncation = find.byTooltip(l10n.historyTruncatedTitle);
+              final info = find.byTooltip(l10n.sessionInfoTitle);
+
+              void expectAdjacent(Finder first, Finder second) {
+                final a = tester.getRect(first);
+                final b = tester.getRect(second);
+                if (direction == TextDirection.rtl) {
+                  expect(a.left, b.right);
+                } else {
+                  expect(a.right, b.left);
+                }
+              }
+
+              void expectCount(int count, {bool expanded = false}) {
+                final label = expanded
+                    ? l10n.taskProgressHideHidden(count)
+                    : l10n.taskProgressShowHidden(count);
+                final action = find.byTooltip(label);
+                expect(action, findsOneWidget);
+                expect(find.text(label), findsNothing);
+                expect(
+                  find.bySemanticsLabel('$count', skipOffstage: false),
+                  findsNothing,
+                );
+                final data = tester.getSemantics(action).getSemanticsData();
+                expect(data.tooltip, label);
+                expect(data.flagsCollection.isButton, isTrue);
+                expect(data.hasAction(SemanticsAction.tap), isTrue);
+                expect(
+                  find.descendant(of: action, matching: find.byType(Badge)),
+                  findsNothing,
+                );
+                final number = find.descendant(
+                  of: action,
+                  matching: find.text('$count'),
+                );
+                expect(number, findsOneWidget);
+                final style = tester.widget<Text>(number).style!;
+                expect(style.color, tester.element(action).colors.accent);
+                expect(style.color, isNot(tester.widget<Icon>(eye).color));
+                expect(style.backgroundColor, isNull);
+                expect(style.shadows, isNull);
+                final countRect = tester.getRect(number);
+                final actionRect = tester.getRect(action);
+                final eyeRect = tester.getRect(eye);
+                final gap = countRect.left - eyeRect.right;
+                final topOffset = countRect.top - eyeRect.top;
+                expect(
+                  gap,
+                  inInclusiveRange(0, 2),
+                  reason:
+                      'The count should sit immediately to the physical right',
+                );
+                expect(
+                  topOffset.abs(),
+                  lessThanOrEqualTo(4),
+                  reason: 'The count should start at the eye’s upper edge',
+                );
+                expect(countRect.overlaps(eyeRect), isFalse);
+                final group = eyeRect.expandToInclude(countRect);
+                expect(actionRect.contains(group.topLeft), isTrue);
+                expect(actionRect.contains(group.bottomRight), isTrue);
+                expect(group.center.dx, closeTo(actionRect.center.dx, 0.01));
+                expect(group.center.dy, closeTo(actionRect.center.dy, 0.01));
+                expect(tester.getSize(action), const Size.square(48));
+                expect(countRect.width, lessThanOrEqualTo(24.01));
+                expect(countRect.height, lessThanOrEqualTo(12.01));
+                if (textScale > 1) {
+                  expect(
+                    countRect.height,
+                    lessThan(tester.getSize(number).height),
+                  );
+                }
+              }
+
+              expect(eye, findsNothing);
+              final initialInfoSlot = tester.getRect(info);
+              await tester.drag(first, const Offset(-245, 0));
+              await tester.pumpAndSettle();
+              expectCount(1);
+              final single = find.byTooltip(l10n.taskProgressShowHidden(1));
+              expectAdjacent(single, info);
+              final singleSlot = tester.getRect(single);
+              await tester.drag(second, const Offset(-245, 0));
+              await tester.pumpAndSettle();
+              expect(first, findsNothing);
+              expect(second, findsNothing);
+              expect(eye, findsOneWidget);
+              expectCount(2);
+              expect(tester.getRect(show), singleSlot);
+              expect(tester.getRect(info), initialInfoSlot);
+              expectAdjacent(show, info);
+              expect(tester.getRect(list).top, tester.getRect(show).bottom);
+              expect(truncation, findsNothing);
+
+              vm.present(history.copyWith(historyTruncated: true));
+              await tester.pump();
+              expectAdjacent(show, truncation);
+              expectAdjacent(truncation, info);
+              expect(tester.takeException(), isNull);
+
+              final eyeSlot = tester.getRect(show);
+              final truncationSlot = tester.getRect(truncation);
+              final infoSlot = tester.getRect(info);
+              await tester.tap(show);
+              await tester.pump();
+              expect(eye, findsOneWidget);
+              expect(show, findsNothing);
+              expectCount(2, expanded: true);
+              expect(tester.getRect(hide), eyeSlot);
+              expect(first, findsOneWidget);
+              expect(second, findsOneWidget);
+              await tester.tap(hide);
+              await tester.pump();
+              expect(first, findsNothing);
+              expect(second, findsNothing);
+
+              final initialRuns = vm.testProgress.value!.runs;
+              final extra = <TaskProgressRun>[];
+              for (final count in [12, 123]) {
+                for (
+                  var i = extra.length;
+                  i < count - initialRuns.length;
+                  i++
+                ) {
+                  final id = 'extra-$i';
+                  store.dismiss('test-peer', 'main', id);
+                  extra.add((
+                    id: id,
+                    status: TaskProgressStatus.complete,
+                    stages: [],
+                  ));
+                }
+                vm.testProgress.value = (
+                  peer: 'test-peer',
+                  room: 'main',
+                  runs: [...initialRuns, ...extra],
+                  disconnected: false,
+                );
+                await tester.pump();
+                expectCount(count);
+                expect(
+                  tester.getRect(
+                    find.byTooltip(l10n.taskProgressShowHidden(count)),
+                  ),
+                  eyeSlot,
+                );
+                expect(tester.getRect(truncation), truncationSlot);
+                expect(tester.getRect(info), infoSlot);
+                expect(tester.takeException(), isNull);
+              }
+            },
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'the ChatPage eye allows right-clear and restores the hidden marker on Undo',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(375, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = _FakeSecureStorage();
+      var now = DateTime(2026, 1, 1);
+      final store = TaskDismissalStore(store: storage, now: () => now);
+      await store.load();
+      store.dismiss('test-peer', 'main', 'hidden');
+      store.clear('test-peer', 'main', 'cleared');
+      store.dismiss('test-peer', 'other', 'foreign');
+
+      await withReadyChat(tester, taskDismissals: store, (vm, _) async {
+        const runs = <TaskProgressRun>[
+          (
+            id: 'hidden',
+            status: TaskProgressStatus.complete,
+            stages: [
+              (id: 'stage', status: TaskProgressStatus.complete, number: 7),
+            ],
+          ),
+          (id: 'cleared', status: TaskProgressStatus.complete, stages: []),
+          (id: 'visible', status: TaskProgressStatus.stopped, stages: []),
+          (id: 'active', status: TaskProgressStatus.queued, stages: []),
+        ];
+        vm.present(
+          const ChatReady(
+            messages: [UserMsg(id: 'u', text: 'Hello')],
+          ),
+        );
+        vm.testProgress.value = (
+          peer: 'test-peer',
+          room: 'main',
+          runs: runs,
+          disconnected: false,
+        );
+        await tester.pumpAndSettle();
+        final writes = List<String?>.of(storage.taskDismissalWrites);
+        expect(writes, isNotEmpty);
+
+        final eye = find.byIcon(Icons.visibility_outlined);
+        final toggle = find.ancestor(
+          of: eye,
+          matching: find.byType(IconButton),
+        );
+        final hidden = find.byKey(const ValueKey('hidden'));
+        final cleared = find.byKey(const ValueKey('cleared'));
+        final visible = find.byKey(const ValueKey('visible'));
+        final active = find.byKey(const ValueKey('active'));
+        final handle = find.text('Background tasks · 1 in progress');
+
+        expect(toggle, findsOneWidget);
+        expect(hidden, findsNothing);
+        expect(visible, findsOneWidget);
+        expect(active, findsNothing);
+        expect(handle, findsOneWidget);
+
+        for (final expanded in [true, false, true]) {
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          expect(toggle, findsOneWidget);
+          expect(hidden, expanded ? findsOneWidget : findsNothing);
+          expect(cleared, findsNothing);
+          expect(visible, findsOneWidget);
+          expect(active, findsNothing);
+          expect(handle, findsOneWidget);
+          expect(store.hiddenCount('test-peer', 'main', runs), 1);
+          expect(store.isDismissed('test-peer', 'main', 'cleared'), isTrue);
+          expect(store.isDismissed('test-peer', 'other', 'foreign'), isTrue);
+          expect(storage.taskDismissalWrites, writes);
+        }
+
+        await tester.tap(hidden);
+        await tester.pumpAndSettle();
+        expect(find.text('Stage 7: Complete'), findsOneWidget);
+        await tester.drag(hidden, const Offset(-245, 0));
+        await tester.pumpAndSettle();
+        expect(hidden, findsOneWidget);
+        expect(find.text('Undo clear'), findsNothing);
+        expect(storage.taskDismissalWrites, writes);
+
+        Map<String, dynamic> hiddenMarker(String? payload) {
+          final decoded = jsonDecode(payload!) as Map<String, dynamic>;
+          return (decoded['entries'] as List<dynamic>)
+              .cast<Map<String, dynamic>>()
+              .singleWhere((entry) => entry['i'] == 'hidden');
+        }
+
+        final original = hiddenMarker(writes.last);
+        now = now.add(const Duration(hours: 2));
+        await tester.drag(hidden, const Offset(245, 0));
+        await tester.pumpAndSettle();
+        expect(hidden, findsNothing);
+        expect(eye, findsNothing);
+        expect(store.hiddenCount('test-peer', 'main', runs), 0);
+        expect(store.isDismissed('test-peer', 'main', 'hidden'), isTrue);
+        final tombstone = hiddenMarker(storage.taskDismissalWrites.last);
+        expect(tombstone['c'], isTrue);
+        expect(tombstone['l'], now.millisecondsSinceEpoch);
+        final restarted = TaskDismissalStore(
+          store: _FakeSecureStorage(
+            taskDismissals: Future.value(storage.taskDismissalWrites.last),
+          ),
+          now: () => now,
+        );
+        await restarted.load();
+        expect(restarted.isDismissed('test-peer', 'main', 'hidden'), isTrue);
+        expect(restarted.isHidden('test-peer', 'main', 'hidden'), isFalse);
+        expect(restarted.isHidden('test-peer', 'other', 'foreign'), isTrue);
+
+        final undo = find.text('Undo clear');
+        expect(undo, findsOneWidget);
+        await tester.tap(undo);
+        await tester.pumpAndSettle();
+        expect(eye, findsOneWidget);
+        expect(
+          find.descendant(of: toggle, matching: find.text('1')),
+          findsOneWidget,
+        );
+        expect(hidden, findsOneWidget);
+        expect(store.hiddenCount('test-peer', 'main', runs), 1);
+        expect(hiddenMarker(storage.taskDismissalWrites.last), original);
+        writes.addAll(storage.taskDismissalWrites.skip(writes.length));
+
+        await tester.tap(handle);
+        await tester.pumpAndSettle();
+        expect(active, findsOneWidget);
+        expect(hidden, findsOneWidget);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(active, findsOneWidget);
+        expect(hidden, findsNothing);
+        expect(visible, findsOneWidget);
+        expect(storage.taskDismissalWrites, writes);
+
+        // A normal terminal row still hides immediately during a preview; it
+        // doesn't join the preview until the next time the eye is opened.
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.drag(visible, const Offset(-245, 0));
+        await tester.pumpAndSettle();
+        expect(visible, findsNothing);
+        expect(hidden, findsOneWidget);
+        expect(store.hiddenCount('test-peer', 'main', runs), 2);
+        expect(store.isHidden('test-peer', 'main', 'visible'), isTrue);
+        expect(storage.taskDismissalWrites.length, greaterThan(writes.length));
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(hidden, findsNothing);
+        expect(active, findsOneWidget);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(visible, findsOneWidget);
+        expect(hidden, findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'hidden task preview waits for hydration and resets across owned rooms',
+    (tester) async {
+      final gate = Completer<String?>();
+      final now = DateTime(2026, 1, 1);
+      final store = TaskDismissalStore(
+        store: _FakeSecureStorage(taskDismissals: gate.future),
+        now: () => now,
+      );
+      final timestamp = now.millisecondsSinceEpoch;
+      await withReadyChat(tester, taskDismissals: store, (vm, _) async {
+        const hiddenRun = (
+          id: 'hidden',
+          status: TaskProgressStatus.complete,
+          stages: <TaskProgressStage>[],
+        );
+        const clearedRun = (
+          id: 'cleared',
+          status: TaskProgressStatus.complete,
+          stages: <TaskProgressStage>[],
+        );
+        const foreignRun = (
+          id: 'foreign',
+          status: TaskProgressStatus.complete,
+          stages: <TaskProgressStage>[],
+        );
+        final main = (
+          peer: 'test-peer',
+          room: 'main',
+          runs: [hiddenRun, clearedRun],
+          disconnected: false,
+        );
+        final other = (
+          peer: 'test-peer',
+          room: 'other',
+          runs: [foreignRun],
+          disconnected: false,
+        );
+        final hidden = find.byKey(const ValueKey('hidden'));
+        final cleared = find.byKey(const ValueKey('cleared'));
+        final foreign = find.byKey(const ValueKey('foreign'));
+        final eye = find.byIcon(Icons.visibility_outlined);
+        const history = ChatReady(
+          messages: [UserMsg(id: 'u', text: 'Hello')],
+        );
+        vm.present(history);
+        vm.testProgress.value = main;
+        await tester.pump();
+        expect(store.hydrated, isFalse);
+        expect(eye, findsNothing);
+        expect(hidden, findsNothing);
+        expect(cleared, findsNothing);
+        gate.complete(
+          jsonEncode({
+            'v': 1,
+            'entries': [
+              for (final (room, id) in [
+                ('main', 'hidden'),
+                ('main', 'stale'),
+                ('other', 'foreign'),
+              ])
+                {
+                  'p': 'test-peer',
+                  'r': room,
+                  'i': id,
+                  'f': timestamp,
+                  'l': timestamp,
+                  'd': true,
+                },
+              {
+                'p': 'test-peer',
+                'r': 'main',
+                'i': 'cleared',
+                'f': timestamp,
+                'l': timestamp,
+                'd': true,
+                'c': true,
+              },
+            ],
+          }),
+        );
+        await tester.pumpAndSettle();
+        final show = find.byTooltip('Show 1 hidden background task');
+        final hide = find.byTooltip('Hide 1 hidden background task');
+        expect(show, findsOneWidget);
+        expect(hidden, findsNothing);
+        expect(cleared, findsNothing);
+        await tester.tap(show);
+        await tester.pump();
+        expect(hide, findsOneWidget);
+        expect(hidden, findsOneWidget);
+
+        // An old-frame tap while the view-model snapshot changes is ignored.
+        vm.testProgress.value = other;
+        await tester.tap(hide);
+        await tester.pump();
+        expect(eye, findsNothing);
+        expect(foreign, findsNothing);
+        expect(store.isDismissed('test-peer', 'main', 'hidden'), isTrue);
+        expect(store.isDismissed('test-peer', 'other', 'foreign'), isTrue);
+
+        vm.taskRoom = 'other';
+        vm.present(history.copyWith(historyTruncated: true));
+        await tester.pump();
+        expect(show, findsOneWidget);
+        expect(foreign, findsNothing);
+        await tester.tap(show);
+        await tester.pump();
+        expect(hide, findsOneWidget);
+        expect(foreign, findsOneWidget);
+        expect(hidden, findsNothing);
+
+        vm.taskRoom = 'main';
+        vm.testProgress.value = main;
+        await tester.pump();
+        expect(show, findsOneWidget);
+        expect(hidden, findsNothing);
+        expect(foreign, findsNothing);
+        await tester.tap(show);
+        await tester.pump();
+        expect(hide, findsOneWidget);
+        expect(hidden, findsOneWidget);
+        expect(cleared, findsNothing);
+        expect(store.isDismissed('test-peer', 'main', 'hidden'), isTrue);
+        expect(store.isDismissed('test-peer', 'main', 'cleared'), isTrue);
+        expect(store.isDismissed('test-peer', 'other', 'foreign'), isTrue);
+      });
+    },
+  );
+
+  testWidgets('task minimization does not intercept chat timeline scrolling', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(375, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await withReadyChat(tester, (vm, _) async {
+      vm.present(
+        ChatReady(
+          messages: [
+            for (var i = 0; i < 40; i++) UserMsg(id: 'u$i', text: 'Message $i'),
+          ],
+        ),
+      );
+      vm.testProgress.value = (
+        peer: 'test-peer',
+        room: 'main',
+        runs: [(id: 'task', status: TaskProgressStatus.queued, stages: [])],
+        disconnected: false,
+      );
+      await tester.pumpAndSettle();
+      final panel = find.byType(TaskProgressPanel);
+      final timeline = find.byWidgetPredicate(
+        (widget) => widget is ListView && widget.reverse,
+      );
+      final scrollable = find
+          .descendant(of: timeline, matching: find.byType(Scrollable))
+          .first;
+      final summary = find.text('Background tasks · 1 in progress');
+      expect(panel, findsOneWidget);
+      expect(summary, findsOneWidget);
+      expect(find.text('Background task'), findsNothing);
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(find.text('Background task'), findsOneWidget);
+      await tester.drag(timeline, const Offset(0, 250));
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<ScrollableState>(scrollable).position.pixels,
+        greaterThan(0),
+      );
+      expect(summary, findsOneWidget);
+
+      await tester.drag(summary, const Offset(0, -80));
+      await tester.pumpAndSettle();
+      expect(summary, findsOneWidget);
+      expect(find.text('Background task'), findsNothing);
+      vm.testProgress.value = null;
+      await tester.pumpAndSettle();
+      vm.testProgress.value = (
+        peer: 'test-peer',
+        room: 'main',
+        runs: [(id: 'task', status: TaskProgressStatus.failed, stages: [])],
+        disconnected: true,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Background task'), findsOneWidget);
+      await tester.drag(find.text('Background task'), const Offset(240, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Background task'), findsNothing);
+      final completed = vm.testProgress.value;
+      vm.testProgress.value = null;
+      await tester.pumpAndSettle();
+      vm.testProgress.value = completed;
+      await tester.pumpAndSettle();
+      expect(find.text('Background task'), findsNothing);
     });
   });
 
