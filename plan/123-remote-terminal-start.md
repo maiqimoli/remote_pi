@@ -248,7 +248,8 @@ class RemoteHost {
 ### 待办
 
 - [ ] 上真机验收：rail L/N 切换、彩色状态点、长按四项菜单、编辑主机里增删地址、L 直连、N 走域名失败后自动回退到 IPv6 且高亮跳转。
-- [ ] 用长按菜单删除临时主机 `KaLi-IPv6-temporary`（用户已同意）。
+  - 2026-12-06 真机（192.168.31.237，release 4045）：L/N 双向切换 PASS（LAN↔NETV6 各切一次，切换后语义条变线路名且「已连接」）；长按 Relay 行三线路菜单出现（NET/NETV6/TUNNEL）。未覆盖：编辑主机增删地址、N 域名失败自动回退（N 线路实测可用，未触发失败场景）——留待遇到失败场景时观察。
+- [x] 用长按菜单删除临时主机 `KaLi-IPv6-temporary`（用户已同意）。（2026-12-06：该主机已不在列表里，只剩 KaLi 一条，无需再删。）
 - 阻塞：荣耀 PGT-AN20 无线调试掉线（`192.168.31.237:43235` Connection refused），需重新开启无线调试并给出新端口。
 
 **L/N 真机验收通过（2026-12-04 10:50–11:20）**：荣耀 PGT-AN20（无线调试 `192.168.31.237:42527`）。安装链路上踩了两个坑：`adb install --streaming -r <设备路径>` 报 `failed to stat`（该参数要宿主路径），而 `pm install` 直接读 `/sdcard` 会被 SELinux 挡（`avc: denied { read } ... u:r:system_server:s0 ... fuse`）。可用做法：`adb push <apk> /data/local/tmp/x.apk && adb shell pm install -r -d /data/local/tmp/x.apk`，装完删临时文件。
