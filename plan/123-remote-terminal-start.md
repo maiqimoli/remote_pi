@@ -190,7 +190,7 @@ W2 验证了现网按 `(peer, room)` 路由，无需修改 relay。保留 `.orch
 
 ---
 
-## L/N 多地址主机（2026-12-04，实现完成，待真机验收）
+## L/N 多地址主机（2026-12-04 实现，2026-12-06 真机验收通过）
 
 需求（用户 m07153/m07199/m07205）：把「管理 Pi 会话」整合进工作区 rail 的主机长条；主机状态用颜色区分；每条主机可保存多个地址（1 个局域网 + 最多 2 个远程），用 `L`/`N` 分段按钮切换；地址的增删改查只在「编辑主机」里做；拨号失败时允许自动回退到另一组。不要为同一台机器开两个主机条目。
 
@@ -247,10 +247,18 @@ class RemoteHost {
 
 ### 待办
 
-- [ ] 上真机验收：rail L/N 切换、彩色状态点、长按四项菜单、编辑主机里增删地址、L 直连、N 走域名失败后自动回退到 IPv6 且高亮跳转。
-  - 2026-12-06 真机（192.168.31.237，release 4045）：L/N 双向切换 PASS（LAN↔NETV6 各切一次，切换后语义条变线路名且「已连接」）；长按 Relay 行三线路菜单出现（NET/NETV6/TUNNEL）。未覆盖：编辑主机增删地址、N 域名失败自动回退（N 线路实测可用，未触发失败场景）——留待遇到失败场景时观察。
+- [x] 上真机验收：rail L/N 切换、彩色状态点、长按四项菜单、编辑主机里增删地址、L 直连、N 走域名失败后自动回退到 IPv6 且高亮跳转。
+  - 2026-12-06 Cockpit 2.1.29 真机验收（PGT-AN20 `192.168.31.237:43175` 无线 adb；`am start -W -n work.jacobmoura.cockpit/.MainActivity` 拉前台。FLAG_SECURE 只挡截屏像素，uiautomator 语义树可用）：
+    - 手动 L→N：点 `N` → `已连接` 且 `N selected="true"`；kali `sshd` 20:46:15 `Accepted publickey for moli from 2408:8215:501b:1510:4d3f:f0c7:aecc:9ad8` 落在 `2408:8215:501b:1510::a52 port 3022`（`kali.clawedu.xin` 的 AAAA），此前 LAN 态的 `192.168.31.40:3022 ← 192.168.31.237` 连接已不在。
+    - 跨组自动回退 + 高亮跳转：WAN 改成仅 `dead.invalid.example:3022`、点 `N` → +2.4s `连接中…`/N 高亮 + 横幅「正在连接 KaLi…」「重新连接」→ +17.5s `已连接`/L 高亮（`_persistActiveLink` 把 activeLink 写成 L）。
+    - 同组按顺序回退（高亮不跳）：WAN=`[dead.invalid.example, kali.clawedu.xin]` 保存 → +5s `连接中…`/N → +22s `已连接`/N；sshd +17s 起收到手机 IPv6 经 `[::a52]:3022` 的连接。对照：WAN 仅真域名时保存后 ≤5s `已连接`（20:50:03→20:50:08）。
+    - 长按 KaLi 行四项菜单：`在 KaLi 上打开文件夹` / `管理 Pi 会话` / `编辑主机` / `移除主机`。
+    - 编辑主机增/删：「添加地址」→ 输入 → 「保存」→ 重开对话框确认已落盘；点行尾 `×` → 「保存」→ 重开确认已删。
+    - 状态点：语义树只拿到状态文字（`已连接` ↔ `连接中…`）；颜色取不到像素（FLAG_SECURE），映射为 `cockpit_page.dart` 的 `_phaseColor`（connected→online、connecting→accent、reconnecting→warn、failed→error），无 widget 测试锁定。
+  - 未覆盖：WAN 组内「域名 → IPv6 字面」第二跳未在真机触发（第二跳用已受信任的真域名代替，避免新增主机指纹信任；顺序由 `endpointsFor` 单测覆盖）。测后主机配置已还原：LAN `192.168.31.40:3022`、WAN 仅 `kali.clawedu.xin:3022`、activeLink=N、已连接。
+  - 另记（Remote Pi app release 4045 的中继线路，不是本节的 rail）：L/N 双向切换 PASS（LAN↔NETV6 各切一次，切换后语义条变线路名且「已连接」）；长按 Relay 行三线路菜单出现（NET/NETV6/TUNNEL）。
 - [x] 用长按菜单删除临时主机 `KaLi-IPv6-temporary`（用户已同意）。（2026-12-06：该主机已不在列表里，只剩 KaLi 一条，无需再删。）
-- 阻塞：荣耀 PGT-AN20 无线调试掉线（`192.168.31.237:43235` Connection refused），需重新开启无线调试并给出新端口。
+- 阻塞已解除（2026-12-06）：无线调试重新开启后为 `192.168.31.237:43175`，上述验收经它完成；该端口每次开关无线调试都会变。
 
 **L/N 真机验收通过（2026-12-04 10:50–11:20）**：荣耀 PGT-AN20（无线调试 `192.168.31.237:42527`）。安装链路上踩了两个坑：`adb install --streaming -r <设备路径>` 报 `failed to stat`（该参数要宿主路径），而 `pm install` 直接读 `/sdcard` 会被 SELinux 挡（`avc: denied { read } ... u:r:system_server:s0 ... fuse`）。可用做法：`adb push <apk> /data/local/tmp/x.apk && adb shell pm install -r -d /data/local/tmp/x.apk`，装完删临时文件。
 
