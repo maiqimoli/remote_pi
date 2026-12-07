@@ -140,6 +140,15 @@ void main() {
   });
 
   group('relay_config — relayShortLabel', () {
+    test('N6 shorthand follows the NETV6 label on a rotated AAAA literal', () {
+      expect(relayShortLabel(kNetV6RelayUrl, 'NETV6'), 'N6');
+      expect(relayShortLabel('http://[2001:db8::5]:3000', 'NETV6'), 'N6');
+      expect(relayShortLabel('http://[2001:db8::5]:3000', 'NETv6'), 'N6');
+      // A custom v6 endpoint that is not the NETV6 line keeps its label.
+      expect(relayShortLabel('http://[2001:db8::5]:3000', 'My rack'), 'My rack');
+      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'N');
+    });
+
     test('maps each preset line to one letter, whatever it was renamed to',
         () {
       expect(relayShortLabel(kLanRelayUrl, 'LAN'), 'L');

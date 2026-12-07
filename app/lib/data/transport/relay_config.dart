@@ -171,10 +171,14 @@ String defaultRelayLabel(String url) {
 /// Custom relays keep their own label — there is no line to shorten.
 String relayShortLabel(String url, String label) {
   final preset = relayPresetUrl(url);
+  // The live AAAA literal is no longer the frozen const, so the N6
+  // shorthand also follows the NETV6 line label (plan/123).
+  if (preset == kNetV6RelayUrl || label == 'NETV6' || label == 'NETv6') {
+    return 'N6';
+  }
   return switch (preset) {
     kLanRelayUrl => 'L',
     kDefaultRelayUrl => 'N',
-    kNetV6RelayUrl => 'N6',
     kTunnelRelayUrl => 'T',
     _ => label,
   };

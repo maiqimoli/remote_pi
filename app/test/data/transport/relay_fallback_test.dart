@@ -118,4 +118,37 @@ void main() {
       expect(conn.attempts, isEmpty);
     },
   );
+
+  test(
+    'ensureSeeds does not re-seed the frozen NETV6 literal after rotation',
+    () async {
+      const rotated = 'http://[2408:aaaa::11]:3000';
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNets,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNets, 'l': 'NET'},
+          {'u': rotated, 'l': 'NETV6'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, _savedNets);
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      await prefs.setNetV6LiveUrl(rotated);
+      final switcher = RelaySwitcher(conn, prefs);
+
+      await switcher.ensureSeeds();
+
+      final urls = switcher.entries.map((entry) => entry.url).toList();
+      expect(urls, contains(rotated));
+      expect(urls, isNot(contains(kNetV6RelayUrl)),
+          reason: 'the dead frozen literal must not rejoin the walk');
+      expect(urls, contains(_savedNets));
+      expect(urls, contains(kTunnelRelayUrl));
+      expect(urls, contains(kLanRelayUrl));
+    },
+  );
 }

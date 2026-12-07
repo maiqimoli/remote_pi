@@ -23,6 +23,7 @@ class Preferences extends ChangeNotifier {
   /// Auto relay fallback (walk history entries on connect failure).
   /// Default ON — see relay_fallback.dart.
   bool _autoRelayFallback = true;
+  String? _netV6LiveUrl;
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
@@ -41,6 +42,7 @@ class Preferences extends ChangeNotifier {
   static const _kSelectedPeerEpkKey = 'prefs.selected_peer_epk';
   static const _kRelayUrlKey = 'prefs.relay_url';
   static const _kRelayHistoryKey = 'prefs.relay_history';
+  static const _kNetV6LiveKey = 'prefs.netv6_live_url';
   static const _kAutoRelayFallbackKey = 'prefs.auto_relay_fallback';
   static const _kOnboardingCompletedKey = 'prefs.onboarding_completed';
   static const _kThemeModeKey = 'prefs.theme_mode';
@@ -103,6 +105,10 @@ class Preferences extends ChangeNotifier {
   /// When the current relay fails to connect, automatically try the
   /// other remembered entries (relay_fallback.dart). Default true.
   bool get autoRelayFallback => _autoRelayFallback;
+
+  /// Live NETV6 literal after the tracker adopted a rotated AAAA. Null
+  /// while the frozen preset literal is still the identity.
+  String? get netv6LiveUrl => _netV6LiveUrl;
 
   /// Decode persisted history: JSON entries or legacy newline URLs.
   List<RelayEntry> _decodeRelayHistory(String? raw) {
@@ -203,6 +209,13 @@ class Preferences extends ChangeNotifier {
     final afBool = afRaw != 'false'; // absent = enabled
     if (afBool != _autoRelayFallback) {
       _autoRelayFallback = afBool;
+      changed = true;
+    }
+
+    final n6 = await _store.read(key: _kNetV6LiveKey);
+    final n6Cleaned = (n6 != null && n6.isNotEmpty) ? n6 : null;
+    if (n6Cleaned != _netV6LiveUrl) {
+      _netV6LiveUrl = n6Cleaned;
       changed = true;
     }
 
@@ -320,6 +333,18 @@ class Preferences extends ChangeNotifier {
       await _store.delete(key: _kRelayUrlKey);
     } else {
       await _store.write(key: _kRelayUrlKey, value: cleaned);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setNetV6LiveUrl(String? url) async {
+    final cleaned = (url == null || url.isEmpty) ? null : url;
+    if (cleaned == _netV6LiveUrl) return;
+    _netV6LiveUrl = cleaned;
+    if (cleaned == null) {
+      await _store.delete(key: _kNetV6LiveKey);
+    } else {
+      await _store.write(key: _kNetV6LiveKey, value: cleaned);
     }
     notifyListeners();
   }

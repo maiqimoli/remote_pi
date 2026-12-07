@@ -16,6 +16,7 @@ import 'dart:async';
 
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/netv6_tracker.dart';
 import 'package:app/data/transport/relay_config.dart';
 
 /// Shared manual relay switch used by Home and the chat composer.
@@ -33,8 +34,16 @@ class RelaySwitcher {
     if (current != null) {
       await _prefs.addRelayHistory(current, keepExisting: true);
     }
+    // Only a tracker-adopted rotation retires the frozen literal. A
+    // user-saved NETV6-labelled custom endpoint does not (Plan 105).
     final savedPresets = _prefs.relayHistory.map((e) => relayPresetUrl(e.url)).toSet();
+    // Once the tracker has rotated the NETV6 entry onto the live AAAA,
+    // the frozen literal must not be re-seeded (it would dead-end the
+    // fallback walk). Seed order otherwise stays NET, TUNNEL, NETV6, LAN.
+    final live = _prefs.netv6LiveUrl;
+    final rotated = live != null && live != kNetV6RelayUrl;
     for (final url in kRelayPresets.keys) {
+      if (url == kNetV6RelayUrl && rotated) continue;
       if (!savedPresets.contains(url)) await _prefs.addRelayHistory(url);
     }
   }
@@ -70,8 +79,14 @@ Future<void> bootWithRelayFallback(
   // parallel is safe.
   // ignore: unawaited_futures
   conn.boot(preferredEpk: preferredEpk);
-  if (!prefs.autoRelayFallback) return;
-  if (await _waitOnline(conn, kRelayProbeWindow, gen)) return;
+  if (!prefs.autoRelayFallback) {
+    unawaited(_safeNetV6Refresh(prefs));
+    return;
+  }
+  if (await _waitOnline(conn, kRelayProbeWindow, gen)) {
+    unawaited(_safeNetV6Refresh(prefs));
+    return;
+  }
 
   // NoPeer means nothing is paired — walking entries would be pointless.
   if (conn.status is StatusNoPeer) return;
@@ -96,6 +111,9 @@ Future<void> bootWithRelayFallback(
   if (gen != _fallbackGeneration) return;
   await prefs.setRelayUrl(current);
   await conn.disconnect();
+  // Offline too — still try to re-point NETV6 at the live AAAA so the
+  // next watchdog retry (factory re-reads prefs) can use it.
+  unawaited(_safeNetV6Refresh(prefs));
 }
 
 /// Polls [conn.status] until Online or [window] expires. A superseding
@@ -112,4 +130,13 @@ Future<bool> _waitOnline(
     await Future<void>.delayed(const Duration(milliseconds: 250));
   }
   return conn.status is StatusOnline;
+}
+
+/// Best-effort NETV6 AAAA follow — never break boot/fallback.
+Future<void> _safeNetV6Refresh(Preferences prefs) async {
+  try {
+    await NetV6Tracker.instance.refresh(prefs);
+  } catch (_) {
+    // Tracking is optional; the frozen literal / TUNNEL still work.
+  }
 }
