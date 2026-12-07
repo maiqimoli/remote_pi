@@ -115,7 +115,9 @@ dependencies:
   google_fonts: ^6.2.1
 
   # Wave 2 — renderiza o Markdown (GFM + code) da resposta do agente.
-  gpt_markdown: ^1.1.8
+  # Pin: 1.4.x GptMarkdownThemeData extends ThemeExtension<GptMarkdownThemeData>,
+  # which is not a ThemeExtension<dynamic> (agent_markdown.dart extensions:).
+  gpt_markdown: 1.2.1
 
   # Wave 2 — notificações nativas do SO (agente terminou um turno).
   flutter_local_notifications: ^22.2.0
