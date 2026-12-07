@@ -25,5 +25,7 @@
 - [x] App 中继主逻辑与设置页回归通过：初轮中继相关 101 项测试，设置文案跟进 22 项（与初轮有重叠）；最后 8 项设置测试复核 `保存 → 默认 → LAN → NET → NETV6 → NETS` 在 800、375、280 px 的显示/换行顺序，自定义记录仍可见且原历史不改。首次配对页保持原状。断言默认按钮从 NETS 切回并持久保存 `http://relay.clawedu.xin:3000`。定向分析无错误/警告，现有 info 保留。
 - [x] +4034 已构建并只原地升级荣耀 `192.168.31.237:37789` PGT-AN20。`app/build/plan122/remote-pi-candidate-debug-1.2.11-4034-arm64.apk`，146462071 bytes，SHA-256 `b4d1b224ea41d9fa0ca74e4588fa407a51e312d5ca6b3984f8901ddf5136029a`，`work.jacobmoura.remotepi` `1.2.11+4034`，arm64-v8a，v2 证书 `212bcffc00029839a07b37091b56212cbb4a144d54e494b5d7a493a58535cbe5` 与 +4033 相同；构建前 22 项设置测试通过。`pm install -r --user 0` 返回 `Success`，已安装哈希相符，CE/DE `2690810`/`2664788` 与首次安装时间 `2026-11-12 18:19:08` 不变，暂存清除，MainActivity 冷启动在前台。真机只读核对 `保存 → 默认 → LAN → NET → NETV6 → NETS`，NETS 自然换到下一行，旧按钮文案不在页面；未点击任何线路，未改 .111 或 6T。
 - 荣耀旧蜂窝诊断遗留目录 `/data/local/tmp/rp6t-cell.u8yOM8p` 与本机 `/tmp/rp6t-ui.8yOM8p`：直接核对脚本哈希、无活跃进程、`result` 空且无 `done`；已清理并验证两目录消失，未改变网络设置。此前操作员用 NET 手工确认的蜂窝往返是独立证据。
-- [ ] NETS 公网 443 原因确认，修复后蜂窝端到端通过；NET 不受影响。
-- [ ] 后续 NETV6 自动跟踪优化和实网验证单独交付。
+- 2026-12-07 复核（本机 LAN，未用蜂窝）：`https://relay.clawedu.xin:443/health` 返回 200，`ssl_verify_result=0`；证书 Let's Encrypt `CN=relay.clawedu.xin`，有效期 2026-11-28 ~ 2027-02-26。nginx `relay.conf` 在 443/8443 同证书 SNI 到 `127.0.0.1:3000`，LuCI 仍是 443 `default_server`（`_lan` + `restrict_locally`），未暴露管理站。:18 记录的旧 AAAA `2408:8215:5019:1430::11` 已轮换，当前 live AAAA 见下条。
+- 2026-12-07 DDNS：iStoreOS `/root/clawedu-cloudflare-ddns.sh` 每分钟 cron；`--check` rc=0，`relay.clawedu.xin` AAAA `2408:8215:501b:1510::11` 未漂移，`tunnel.clawedu.xin` AAAA `2408:8215:501b:1510:dc13:c7ff:fe05:da2c`。App 侧 `kNetV6RelayUrl` 仍是写死字面量，前缀再轮换时 NETV6 仍会死，需单独优化为解析 AAAA 或动态下发；实网轮换验证未做。
+- [ ] NETS 公网 443 原因确认，修复后蜂窝端到端通过；NET 不受影响。（2026-12-07 LAN 443 证书链已通，剩蜂窝入站路径未测，不可勾）
+- [ ] 后续 NETV6 自动跟踪优化和实网验证单独交付。（2026-12-07 DDNS cron/check 正常，App 字面量未跟随 AAAA，不可勾）
