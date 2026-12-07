@@ -27,5 +27,6 @@
 - 荣耀旧蜂窝诊断遗留目录 `/data/local/tmp/rp6t-cell.u8yOM8p` 与本机 `/tmp/rp6t-ui.8yOM8p`：直接核对脚本哈希、无活跃进程、`result` 空且无 `done`；已清理并验证两目录消失，未改变网络设置。此前操作员用 NET 手工确认的蜂窝往返是独立证据。
 - 2026-12-07 复核（本机 LAN，未用蜂窝）：`https://relay.clawedu.xin:443/health` 返回 200，`ssl_verify_result=0`；证书 Let's Encrypt `CN=relay.clawedu.xin`，有效期 2026-11-28 ~ 2027-02-26。nginx `relay.conf` 在 443/8443 同证书 SNI 到 `127.0.0.1:3000`，LuCI 仍是 443 `default_server`（`_lan` + `restrict_locally`），未暴露管理站。:18 记录的旧 AAAA `2408:8215:5019:1430::11` 已轮换，当前 live AAAA 见下条。
 - 2026-12-07 DDNS：iStoreOS `/root/clawedu-cloudflare-ddns.sh` 每分钟 cron；`--check` rc=0，`relay.clawedu.xin` AAAA `2408:8215:501b:1510::11` 未漂移，`tunnel.clawedu.xin` AAAA `2408:8215:501b:1510:dc13:c7ff:fe05:da2c`。App 侧 `kNetV6RelayUrl` 仍是写死字面量，前缀再轮换时 NETV6 仍会死，需单独优化为解析 AAAA 或动态下发；实网轮换验证未做。
-- [ ] NETS 公网 443 原因确认，修复后蜂窝端到端通过；NET 不受影响。（2026-12-07 LAN 443 证书链已通，剩蜂窝入站路径未测，不可勾）
+- 2026-12-07 蜂窝实测（荣耀 PGT-AN20 USB adb，关 Wi-Fi 强制 rmnet）：`relay-tunnel.clawedu.xin:8443` 200（Cloudflare A 记录可解析）；`--resolve` 到 AAAA `2408:8215:501b:1510::11` 时 **3000 与 8443 均 200**，**443 超时**。iStoreOS nft 临时放行 `::11 tcp 443` 后仍超时；同前缀 `::ddd:443`（原有 Allow-WAN-Happier-443）也超时 → **移动家宽上游拦入站 TCP 443**，非 nginx/防火墙。已回滚临时放行，只保留 8443。蜂窝 DNS 解析 `relay.clawedu.xin` 失败（AAAA-only，无 A 记录；tunnel 名有 A 记录可解析）。NETS 公网 443 本侧不可修，外出仍用 NET(8443)/TUNNEL。
+- [ ] NETS 公网 443 原因确认，修复后蜂窝端到端通过；NET 不受影响。（2026-12-07 已确认上游拦入站 443，本侧不可修，不勾；不新增 NETS 线路）
 - [ ] 后续 NETV6 自动跟踪优化和实网验证单独交付。（2026-12-07 DDNS cron/check 正常，App 字面量未跟随 AAAA，不可勾）
