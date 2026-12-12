@@ -113,3 +113,14 @@
 - App（commit 0a4de782，clawedu）：kTunnelRelayUrl → https://tunnel.clawedu.xin + 注释重写 + relay_config_test 期望同步 + pubspec 1.2.12+4053；定向测试 42/42 过。release 构建后台进行中。
 - 蜂窝 NET 双栈实测进行中：PGT-AN20 (adb 192.168.31.237:43443，隔夜端口漂移，nmap 扫 3 个候选都失败后由操作者提供) App pid 19841 前台；手机侧 /data/local/tmp/netlog.sh 每 1s 采 netstat 45 次（svc wifi disable 35s 强制蜂窝），VPS /tmp/rp123x/vps_watch.sh 同步录 :8443 对端。结果待分析。
 - 待办余量：+4053 构建完成→装 PGT-AN20+6T；plan/123 docs commit；蜂窝结果入档。
+
+## 2026-12-12 收尾记录：重启自愈实证 + 蜂窝实测状态（未验证）
+
+- 路由器 relay 主机（192.168.31.11，树莓派，2 GB）于 09:17–09:18 发生一次重启（uptime/内核日志 + VPS sshd 09:19:23 重新接受桥接会话为证）。**发起者/原因 UNKNOWN**：非本人操作；该机无持久化日志、pstore 为空、`kernel.panic=3`（panic 自动重启且无留痕），cron 前 12 条未见计划内重启。时间上紧跟 PGT-AN20 断 WiFi 之后约 1 分钟，但其 wlan0 为 DOWN、平板不是它的无线客户端，无因果证据。若是人工重启请在此注明。
+- 重启后自愈 CONFIRMED：relay 容器（unless-stopped）+ relay-bridge（init S99）自动拉起；VPS 侧 0.0.0.0:3000 与 0.0.0.0:8443 均由新桥接会话（sshd pid 4043842）持有；本机真实 DNS 三条线路全 200 —— NET v4 49.235.25.198:8443（0.046 s）、NET v6 [::11]:8443（0.070 s）、TUNNEL tunnel.clawedu.xin → 38.244.44.29（1.16 s）；relay uptime 598 s 时 conns=13。
+- 蜂窝实测：**未验证**。第一次（08:56，+4052）手机侧 netlog 只存活约 8 s 即随 WiFi 断开而终止，没采到蜂窝期；38 nginx 在窗口内零 WS 握手（仅本机 curl 探测 2 次）。第二次（09:16）关 WiFi 后自动恢复再次失效，平板离网，netlog2 无法读取。教训：仅靠无线 adb 的设备不要用 `svc wifi disable` 做断网测试——恢复环节两次失效（原因 UNKNOWN，禁用 phantom 进程监控后仍失效）；此类测试必须在 USB adb 下做。6T 无 SIM（ABSENT），不能替代。
+- 安装：OnePlus 6T 已装 1.2.12+4053（versionCode=4053）。PGT-AN20 待回网后安装。
+- 增强候选（代码已确认，未实施）：
+  1. `app/lib/data/transport/relay_fallback.dart:104-146` 重拨只由 statusStream 驱动的定时器触发（20 s 起倍增、上限 5 min），`app/lib/main.dart:202-226` 的 resumed 分支只恢复 mesh 轮询、不触发重拨，且 lib/ 下无 connectivity 监听。网络切换（WiFi↔蜂窝）后 App 可能离线最长 5 min；与 09:15 观察到的「WiFi 已回约 1 min 仍无中继连接」吻合（GUESS，机制 CONFIRMED）。建议：resumed（及网络变化）时取消挂起定时器、清零退避、立即 rewalk；并考虑下调 5 min 上限。
+  2. 自动兜底只在 `prefs.relayHistory`（用户选过的条目）里走（`relay_fallback.dart:213-216`）：每台设备需手动选过一次 NET，外出时才会被自动走到。
+
