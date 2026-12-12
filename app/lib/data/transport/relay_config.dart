@@ -186,7 +186,7 @@ String defaultRelayLabel(String url) {
 }
 
 /// Line shorthand for the tight header spots, identical on every relay
-/// surface: LAN → L, NET → N, NETV6 → N6, TUNNEL → T. It follows the
+/// surface: LAN → LAN, NET → NET, NETV6 → N6, TUNNEL → T. It follows the
 /// selected preset, never the socket's live path, so a line has one name.
 /// Custom relays keep their own label — there is no line to shorten.
 String relayShortLabel(String url, String label) {
@@ -197,8 +197,8 @@ String relayShortLabel(String url, String label) {
     return 'N6';
   }
   return switch (preset) {
-    kLanRelayUrl => 'L',
-    kDefaultRelayUrl => 'N',
+    kLanRelayUrl => 'LAN',
+    kDefaultRelayUrl => 'NET',
     kTunnelRelayUrl => 'T',
     kTestRelayUrl => 'V',
     _ => label,

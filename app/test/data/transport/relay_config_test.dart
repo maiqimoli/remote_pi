@@ -146,16 +146,16 @@ void main() {
       expect(relayShortLabel('http://[2001:db8::5]:3000', 'NETv6'), 'N6');
       // A custom v6 endpoint that is not the NETV6 line keeps its label.
       expect(relayShortLabel('http://[2001:db8::5]:3000', 'My rack'), 'My rack');
-      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'N');
+      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'NET');
     });
 
-    test('maps each preset line to one letter, whatever it was renamed to',
+    test('maps each preset line to its line name, whatever it was renamed to',
         () {
-      expect(relayShortLabel(kLanRelayUrl, 'LAN'), 'L');
-      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'N');
+      expect(relayShortLabel(kLanRelayUrl, 'LAN'), 'LAN');
+      expect(relayShortLabel(kDefaultRelayUrl, 'NET'), 'NET');
       expect(relayShortLabel(kNetV6RelayUrl, 'NETv6'), 'N6');
       expect(relayShortLabel(kTunnelRelayUrl, 'TUNNEL'), 'T');
-      expect(relayShortLabel('https://RELAY.CLAWEDU.XIN.:8443/', 'Zed'), 'N');
+      expect(relayShortLabel('https://RELAY.CLAWEDU.XIN.:8443/', 'Zed'), 'NET');
     });
 
     test('custom relays keep their own label', () {
