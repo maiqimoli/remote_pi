@@ -118,7 +118,7 @@ void main() {
     addTearDown(conn.dispose);
     await _mount(tester, RelaySwitcher(conn, prefs));
     await _open(tester);
-    expect(_titles(tester), ['LAN', 'NET', 'NETV6', 'TUNNEL', 'TEST']);
+    expect(_titles(tester), ['LAN', 'NET', 'NETV6', 'TUNNEL']);
     expect(_checkedIn('NET'), findsOneWidget);
     expect(_checkedIn('NETS'), findsNothing);
     expect(find.text('https://relay.clawedu.xin:8443'), findsOneWidget);
@@ -171,7 +171,6 @@ void main() {
         'Alpha',
         _otherLan,
         'TUNNEL',
-        'TEST',
       ]);
       expect(find.text('NETv6'), findsNothing);
       expect(find.text('NET-HTTPS'), findsNothing);
@@ -223,15 +222,13 @@ void main() {
       expect(prefs.relayHistory.map((entry) => entry.url), [
         ...history.keys,
         kTunnelRelayUrl,
-        kTestRelayUrl,
         kNetV6RelayUrl,
       ]);
       // _nets ('NET-HTTPS' as stored) normalizes to 'NET' in place; seeded
-      // presets append TUNNEL, TEST, then the refreshed NETV6.
+      // presets append TUNNEL, then the refreshed NETV6.
       expect(prefs.relayHistory.map((entry) => entry.label), [
         ...history.values.map((l) => l == 'NETS' ? 'NET' : l),
         'TUNNEL',
-        'TEST',
         'NETV6',
       ]);
       expect(tester.takeException(), isNull);

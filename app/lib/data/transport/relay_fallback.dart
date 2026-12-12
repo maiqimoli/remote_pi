@@ -16,9 +16,11 @@
 // dialed again — the app must never sit at NoPeer with nobody
 // dialing. A rewalk supervisor then keeps watching the connection
 // status: after kRelayRewalkAfter of not being Online (and not
-// already walking) the walk re-runs, with doubling backoff up to five
+// already walking) the walk re-runs, with doubling backoff up to two
 // minutes, so leaving/returning to a network heals without an app
-// restart. The TEST preset stays out of the automatic walk on
+// restart. App resume shortcuts that wait: requestRelayRewalkNow()
+// redoes the walk immediately (the network often changed while away).
+// The TEST preset stays out of the automatic walk on
 // purpose: it is a plaintext ws:// hop over the public internet, so
 // only a manual switch can land the app on it.
 
@@ -76,7 +78,7 @@ const Duration kRelayProbeWindow = Duration(seconds: 6);
 /// before re-running the walk. Doubles per consecutive failed rewalk.
 const Duration kRelayRewalkAfter = Duration(seconds: 20);
 
-const Duration _kRewalkMaxBackoff = Duration(minutes: 5);
+const Duration _kRewalkMaxBackoff = Duration(minutes: 2);
 
 int _fallbackGeneration = 0;
 Timer? _rewalkTimer;
@@ -99,7 +101,8 @@ void resetRelayFallbackForTest() {
 /// TEST (the home relay's IPv4 front door through the VPS) is a
 /// manual-only lane: the automatic walk never lands on it because
 /// that leg is plaintext ws:// (a manual switch can).
-bool _autoWalkable(String url) => relayPresetUrl(url) != kTestRelayUrl;
+bool _autoWalkable(String url) =>
+    url.trim() != kTestRelayUrl && relayPresetUrl(url) != kTestRelayUrl;
 
 Duration _nextRewalkDelay() {
   var delay = kRelayRewalkAfter;
@@ -200,6 +203,28 @@ Future<void> bootWithRelayFallback(
   } finally {
     _walking = false;
   }
+}
+
+/// App-resume shortcut (plan 123): the network often changed while
+/// the app was away (home WiFi ↔ cellular), so instead of waiting out
+/// the manager's retry backoff or the supervisor's rewalk backoff,
+/// redo the walk right now — current entry first, then the others.
+/// No-op while Online or NoPeer, and while a dial or a walk is already
+/// in flight (those run on the live network already). Safe to call
+/// unawaited.
+Future<void> requestRelayRewalkNow(
+  ConnectionManager conn,
+  Preferences prefs,
+) async {
+  final status = conn.status;
+  if (status is StatusOnline || status is StatusNoPeer) return;
+  if (status is StatusConnecting || _walking) return;
+  _rewalkTimer?.cancel();
+  _rewalkTimer = null;
+  await conn.disconnect();
+  unawaited(
+    bootWithRelayFallback(conn, prefs, preferredEpk: prefs.selectedPeerEpk),
+  );
 }
 
 /// Tries every remembered entry except [current] (TEST excluded —

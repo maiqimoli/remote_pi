@@ -56,10 +56,12 @@ const String kTunnelRelayUrl = 'https://tunnel.clawedu.xin';
 // Quick-picker seed order == fallback walk order after the current
 // endpoint fails its probe window: direct first, tunnel last resort,
 // LAN only meaningful at home.
+// TEST (the plaintext v4 front door) is no longer a first-class preset:
+// the lanes are NET / NETV6 / TUNNEL / LAN. Existing history entries keep
+// working via switchTo but are never re-seeded here.
 const kRelayPresets = {
   kDefaultRelayUrl: 'NET',
   kTunnelRelayUrl: 'TUNNEL',
-  kTestRelayUrl: 'TEST',
   kNetV6RelayUrl: 'NETV6',
   kLanRelayUrl: 'LAN',
 };

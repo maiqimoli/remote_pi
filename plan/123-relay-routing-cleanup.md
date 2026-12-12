@@ -33,14 +33,14 @@
 - [ ] NETV6 自动跟踪实网验证单独交付（+4048 已装机 2026-12-07 13:06 荣耀 PGT-AN20 USB，LAN 冒烟 COLD 582ms 无 FATAL，首屏 Relay 已连接 NET、8 在线/40 离线；当前 AAAA 健康时 tracker 应 no-op，但未抓到 tracker 日志，未强制触发解析；蜂窝/前缀轮换场景未做，不可勾）。
 - 2026-12-10 外网「检测不到」根因（CONFIRMED，本机实测）：① relay.clawedu.xin 公共 DNS 仅 AAAA 无 A（1.1.1.1 DoH 确认 Status:0 无 Answer）→ 纯 v4 网络（酒店/公司/部分 CGNAT）NET 永远解析失败；② 唯一 v4 可达预设 TUNNEL relay-tunnel.clawedu.xin:8443 在移动家宽 v4 路径 TLS 握手 ~90% 失败（curl exit 35 unexpected eof while reading，ClientHello 带 X25519MLKEM768 时 1/8，换 X25519 也仅 4/8），check-host.net 外部节点 TCP 可连但 TLS 同样本地失败；③ 同端点 :443 实测 10/10 返回同一 health body（Cloudflare 边缘证书 CN=clawedu.xin）。结论：8443 的边缘路径被中间盒掐大握手包，443 不可挡。cloudflared 是从家里向外拨的出站连接，上游拦「入站 443」的结论不约束 TUNNEL。
 - [x] 修复（代码已应用，测试见下条）：app/lib/data/transport/relay_config.dart:43 kTunnelRelayUrl 改为 https://relay-tunnel.clawedu.xin（443），注释记录 2026-12-10 实测依据；app/test/data/transport/relay_config_test.dart:202 期望同步为 wss://relay-tunnel.clawedu.xin。Pi 侧 /home/moli/.pi/remote/config.json relayFallbacks 同步改 443（备份 config.json.bak-tunnel443-20261210）。遗留：设备旧 history 里 :8443 条目仍会被 fallback 走一遍（最多浪费一个 6s 窗口、label 退化为自定义显示），后续可做 history 迁移，不阻塞。
-- [ ] fallback 单走一轮不改：app/lib/data/transport/relay_fallback.dart boot 后按 history 走一遍，走完恢复原条目后 watchdog 只重试当前 relay、不再重走；若 boot 时 TUNNEL 窗口恰逢抖动，App 会停在不可达的 NET 上直到手动切换或重启。待办：offline 时周期性重走（或至少重试 TUNNEL:443）。
+- [x] fallback 单走一轮不改：app/lib/data/transport/relay_fallback.dart boot 后按 history 走一遍，走完恢复原条目后 watchdog 只重试当前 relay、不再重走；若 boot 时 TUNNEL 窗口恰逢抖动，App 会停在不可达的 NET 上直到手动切换或重启。待办：offline 时周期性重走（或至少重试 TUNNEL:443）。2026-12-12：rewalk 监督器（0a4de782）+ 回前台立即重走（`requestRelayRewalkNow`，+4054）已实现并有单测覆盖；真机换网未验证。
 - 2026-12-11 测试 relay 上线（CONFIRMED）：49.235.25.198（腾讯云，`49vps` ssh 别名）部署同版本 relay 二进制（cargo release d630985d…，commit 15a2f519），systemd 单元 `relay-test.service`（明文 :3000，DB /var/lib/relay-test/mesh.db，user relay-test），`/health` 返回 ok。App 接入：`kTestRelayUrl = http://49.235.25.198:3000` 预设 TEST，seed 顺序 NET→TUNNEL→TEST→NETV6→LAN（fallback 同序），设置页 chip 跟随显示，短标签 X。Pi 侧 config.json relayFallbacks 加同一 URL。该线路是纯 v4 独立公网路径，用于把「其他网络检测不到」与家里基础设施解耦定位：TEST 通而 NET/TUNNEL 不通 → 问题在家里链路；TEST 也不通 → 问题在 app/账号/端到端。
 - [x] TEST 预设回归：transport+settings+chat 80 项全过（+6 处期望同步：relay_fallback×2、relay_switch_sheet×3、settings_page seeds+chips 顺序——TEST 在 chip 行渲染于 NETV6 后、customs 前，与 history seeds 顺序不同）；定向 analyze 无新增（settings_page_test 1 个 prefer_function_declarations info 为存量，stash 后仍在）。
 - [x] TEST 线路实测（PGP110 +4051，2026-12-11 07:45 CONFIRMED）：App 手动切 TEST → VPS relay `conns` 0→1（App WS 上行确认），回切 LAN → conns 归 0、首页恢复 8 在线。TEST 下「在线 0 / 离线 44」与预期一致——**Pi 侧扩展不在线是 TEST 下看不到 agent 的原因**，不是 App 侧连接问题。
 - [x] Pi 侧连 TEST 端到端验证（2026-12-11 08:15 CONFIRMED）：临时起 `pi --mode rpc --no-session --no-extensions -e remote-pi/dist/index.js`，env `REMOTE_PI_DAEMON=1` + `REMOTE_PI_DIRECT_CONFIG='{"agent_name":"vps-probe","auto_start_relay":true}'`（内联 JSON，**不是文件路径**——传路径会被当 JSON 解析失败静默跳过 auto-init，此前 conns 不涨就是这个原因）+ `REMOTE_PI_RELAY=http://49.235.25.198:3000`。App 切 TEST 后首页出现「V | vps-probe | 在线」（短标签 V 渲染正确），VPS `conns=2`（App+Pi）。验证完已清理：App 回 LAN、probe 进程已杀、conns 归 0。
 - 教训（代理环境）：本机 shell 有 `NODE_USE_ENV_PROXY=1` + `https_proxy=127.0.0.1:7890`，实测 ws/HTTP 到 49.235.25.198 三种配置（走代理 / 加 NO_PROXY / 关环境代理）全通，代理不是 Pi 连不上 TEST 的原因；Pi 侧连不上的唯一原因是 DIRECT_CONFIG 传了文件路径。
 - 短标签改 V：relayShortLabel TEST 线路 shorthand 由 X 改为 V（VPS 首字母，用户指定），transport 回归 30 项通过。
-- [ ] PGT-AN20 装 +4052（+4049 在机；adb 端口失效 No route to host，设备回网后装）。2026-12-11 14:27 再查：ping 100% 丢包，adb 5555/37789/42081/42453 全关、mdns 无服务，仍未回网。
+- [x] PGT-AN20 装 +4052（+4049 在机；adb 端口失效 No route to host，设备回网后装）。2026-12-11 14:27 再查：ping 100% 丢包，adb 5555/37789/42081/42453 全关、mdns 无服务，仍未回网。2026-12-12：已回网（无线 adb `192.168.31.237:41399`），直接装了 +4053（dumpsys versionCode=4053）。
 
 ## 2026-12-11 追加：6T 接入 + TEST 线路实测 + +4052
 
@@ -123,4 +123,26 @@
 - 增强候选（代码已确认，未实施）：
   1. `app/lib/data/transport/relay_fallback.dart:104-146` 重拨只由 statusStream 驱动的定时器触发（20 s 起倍增、上限 5 min），`app/lib/main.dart:202-226` 的 resumed 分支只恢复 mesh 轮询、不触发重拨，且 lib/ 下无 connectivity 监听。网络切换（WiFi↔蜂窝）后 App 可能离线最长 5 min；与 09:15 观察到的「WiFi 已回约 1 min 仍无中继连接」吻合（GUESS，机制 CONFIRMED）。建议：resumed（及网络变化）时取消挂起定时器、清零退避、立即 rewalk；并考虑下调 5 min 上限。
   2. 自动兜底只在 `prefs.relayHistory`（用户选过的条目）里走（`relay_fallback.dart:213-216`）：每台设备需手动选过一次 NET，外出时才会被自动走到。
+
+## 2026-12-12 回前台立即重走 + 退避上限 2 min（+4054 已构建，未装机）
+
+- 代码（未 commit，分支 clawedu，基线 0929586a）：`app/lib/data/transport/relay_fallback.dart:214` 新增 `Future<void> requestRelayRewalkNow(ConnectionManager conn, Preferences prefs)` —— Online / NoPeer / Connecting / 正在走（`_walking`）时直接返回；否则取消挂起的 rewalk 定时器 → `await conn.disconnect()`（顺带清掉 ConnectionManager 自己挂着的重试定时器）→ `bootWithRelayFallback(..., preferredEpk: prefs.selectedPeerEpk)`。`_kRewalkMaxBackoff` 5 min → 2 min（`:81`）。`app/lib/main.dart:212-229` 的 `AppLifecycleState.resumed` 分支调用它。
+- **语义更正**（修正上一节「网络切换后 App 可能离线最长 5 min」）：ConnectionManager 对**当前条目**自带重试退避 `[1, 2, 5, 10, 30]` s（`connection_manager.dart:77`），与监督器无关；监督器的 20 s→上限 只推迟「换到其它条目」。换网后当前条目可通时 ≤30 s 内自己会回；最长 5 min（现 2 min）只是「当前条目不通、等它被换掉」的上界。09:15「WiFi 已回约 1 min 仍无中继连接」不能只由监督器退避解释，原因仍 UNKNOWN。
+- 测试：`app/test/data/transport/relay_fallback_test.dart` 新增 4 项（回前台立刻重走、走到新网络可用的条目、Online/NoPeer/拨号中为 no-op、上限 2 min），该文件 11/11 通过；analyze 仅既有 info。
+- 构建 +4054（1.2.12+4054，CONFIRMED）：`systemd-run --user … scripts/docker-build-apk-patched.sh release`，`assembleRelease` 544.4 s；`app/build/app/outputs/flutter-apk/app-release.apk` 105,732,084 B，SHA-256 `de3aac62a62d044cd777936635aeea51bfadb7469569de37cac8f1541416fea2`，versionCode=4054，arm64-v8a，签名证书 SHA-256 `212bcffc00029839a07b37091b56212cbb4a144d54e494b5d7a493a58535cbe5`（与 +4053 相同，可原地升级）。+4053 留档 `/tmp/rp123x/rp-4053.apk`。
+- 装机：**未装**。12:35 两台都不在线 —— 6T 的 USB 已拔（`lsusb` 无 Android 设备），平板 `adb connect 192.168.31.237:41399` → Connection refused。在机版本：6T 与平板均为 +4053（平板 dumpsys versionCode=4053）。
+- 平板 App 当前选中的是 **TEST**（装机后 netstat：`192.168.31.237:38338 → 49.235.25.198:3000 ESTABLISHED`），蜂窝验 NET 之前先切到 NET。
+- 第二次蜂窝实测（09:16）**零设备侧证据**：`/data/local/tmp/netlog2.sh` 暂存到平板时就已损坏（`od -c` 见首行 `#` 后跟乱码字节；运行只留下 `syntax error: unexpected ')'`）。损坏原因 UNKNOWN —— 同一套 b64 暂存路径事后在平板上复验 md5 一致。平板关 WiFi 后没自动恢复的原因同样 UNKNOWN（logcat 已轮转）。
+- 答「TEST 是不是并入了 NET」：四扇门通同一个家里 relay —— LAN `:3000`、NET `:8443`（v6 直连 + v4 经 VPS SSH 桥）、TEST（VPS `:3000` 明文，走同一条 SSH 桥）、TUNNEL（38 nginx → VPS `:8443`）。TEST 只是 NET v4 那条腿的明文门，NET 可以取代 TEST。
+- 未做：网络变化监听（pubspec 无 connectivity 类依赖，不为此新增插件）；`requestRelayRewalkNow` 的真机换网验证。
+
+
+
+## 2026-12-12 晚间：蜂窝 NET 实测收口 + 线路收敛去 TEST（决策：只留 LAN/NET/TUNNEL）
+
+- **PGT-AN20 已装 4053**（lastUpdateTime 2026-12-12 09:37:56），待装项关闭。
+- **蜂窝 NET 实测 CONFIRMED（VPS 侧证据链）**：平板 20:54:53 关 WiFi（App 已切 NET，WiFi 下先确认 LAN 直连 192.168.31.11:3000 可用）→ VPS 49.235.25.198 上出现山东联通 CGNAT 出口 123.128.47.67 的两条 `ESTAB :8443`（sshd 9624 = 路由器反向桥 permitlisten 通道），时间点与断网吻合；v4 走 A 记录→VPS 桥的链路成立。设备侧 logcat 因无线 adb 随断网丢失，以 VPS 侧为证。
+- **svc wifi 定时恢复第 3 次失败**（setsid 后台 45 s/100 s 双保险都没活过 adbd 断开）——平板 WiFi 由操作者手动恢复；此坑与 [[remotepi-on-device-acceptance-via-adb]] 记录一致。
+- **线路收敛（操作者决策）**：preset 只留 LAN / NET(含 NETV6) / TUNNEL。改动（分支 clawedu）：`relay_config.dart` kRelayPresets 删 `kTestRelayUrl: 'TEST'`（TEST URL 常量保留，历史条目 switchTo 仍可用但不再播种）；`relay_fallback.dart` _autoWalkable 双保险（URL 串 + preset 匹配都排除 TEST）；settings chips followingLabels 去 TEST。3 个测试文件 11 处断言同步，flutter test 19/19 过，flutter analyze 无新增问题（86 条全是存量 material_ui 弃用 info + 1 条存量 lint）。
+- 未装机：TEST 收敛改动未构建/未装；+4054（rewalk 回前台重走）也仍未装机。
 

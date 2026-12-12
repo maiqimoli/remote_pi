@@ -6,6 +6,7 @@ import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/pairing/storage.dart';
@@ -215,6 +216,14 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         bgConfirm.setForeground(true);
         // ignore: unawaited_futures
         KeepAliveService.stop();
+        // Plan 123 — the network may have changed while away (home WiFi
+        // ↔ cellular): redo the relay walk now instead of waiting out
+        // the rewalk backoff.
+        // ignore: unawaited_futures
+        requestRelayRewalkNow(
+          injector.get<ConnectionManager>(),
+          injector.get<Preferences>(),
+        );
       case AppLifecycleState.inactive:
         meshSync.stopPolling();
       case AppLifecycleState.paused:

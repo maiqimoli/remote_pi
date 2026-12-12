@@ -136,7 +136,6 @@ void main() {
         _savedNets,
         ...customs,
         kTunnelRelayUrl,
-        kTestRelayUrl,
         kNetV6RelayUrl,
         kLanRelayUrl,
       ]);
@@ -177,7 +176,8 @@ void main() {
           reason: 'the dead frozen literal must not rejoin the walk');
       expect(urls, contains(_savedNets));
       expect(urls, contains(kTunnelRelayUrl));
-      expect(urls, contains(kTestRelayUrl));
+      expect(urls, isNot(contains(kTestRelayUrl)),
+          reason: 'TEST is no longer a first-class preset (plan/123)');
       expect(urls, contains(kLanRelayUrl));
     },
   );
@@ -347,4 +347,166 @@ void main() {
       });
     },
   );
+
+  test(
+    'app resume redoes the walk now instead of waiting out the backoff',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': 'https://backup.test', 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, _savedNetsResolved);
+      conn.networkUp = false;
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.elapse(
+          const Duration(seconds: 15),
+        ); // walk exhausted, 20s rewalk pending
+        async.flushMicrotasks();
+        expect(conn.attempts.length, 3);
+
+        // The network is back, but the manager has not reported Online.
+        conn.networkUp = true;
+        conn.testStatus = const StatusRetrying(
+          nextRetry: Duration(seconds: 30),
+          attempt: 4,
+        );
+        unawaited(requestRelayRewalkNow(conn, prefs));
+        async.flushMicrotasks();
+
+        expect(conn.attempts.map((a) => a.$1).toList(), [
+          _savedNetsResolved,
+          'https://backup.test',
+          _savedNetsResolved,
+          _savedNetsResolved, // dialed again right away — no 20s wait
+        ]);
+        expect(conn.status, isA<StatusOnline>());
+
+        async.elapse(const Duration(seconds: 100));
+        async.flushMicrotasks();
+        expect(conn.attempts.length, 4); // the cancelled rewalk never fired
+      });
+    },
+  );
+
+  test('app resume walks to the entry that works on the new network', () async {
+    const backup = 'https://backup.test';
+    FlutterSecureStorage.setMockInitialValues({
+      'prefs.relay_url': _savedNetsResolved,
+      'prefs.relay_history': jsonEncode([
+        {'u': _savedNetsResolved, 'l': 'NET'},
+        {'u': backup, 'l': 'Backup'},
+      ]),
+    });
+    final prefs = Preferences(store);
+    final storage = PairingStorage(store);
+    final conn = _RecordingConnection(storage, prefs, backup);
+    conn.networkUp = false;
+    addTearDown(prefs.dispose);
+    addTearDown(storage.dispose);
+    addTearDown(conn.dispose);
+    await prefs.load();
+    fakeAsync((async) {
+      unawaited(bootWithRelayFallback(conn, prefs));
+      async.elapse(const Duration(seconds: 15));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 3);
+
+      conn.networkUp = true; // only the backup entry is reachable now
+      unawaited(requestRelayRewalkNow(conn, prefs));
+      async.elapse(const Duration(seconds: 7)); // NET probe window
+      async.flushMicrotasks();
+
+      expect(conn.attempts.map((a) => a.$1).toList(), [
+        _savedNetsResolved,
+        backup,
+        _savedNetsResolved,
+        _savedNetsResolved, // current entry still goes first
+        backup, // then the one that works
+      ]);
+      expect(prefs.relayUrl, backup);
+      expect(conn.status, isA<StatusOnline>());
+    });
+  });
+
+  test('app resume is a no-op while Online, NoPeer, or mid-dial', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'prefs.relay_url': _savedNetsResolved,
+      'prefs.relay_history': jsonEncode([
+        {'u': _savedNetsResolved, 'l': 'NET'},
+      ]),
+    });
+    final prefs = Preferences(store);
+    final storage = PairingStorage(store);
+    final conn = _RecordingConnection(storage, prefs, _savedNetsResolved);
+    addTearDown(prefs.dispose);
+    addTearDown(storage.dispose);
+    addTearDown(conn.dispose);
+    await prefs.load();
+    fakeAsync((async) {
+      unawaited(bootWithRelayFallback(conn, prefs));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 1); // Online at boot
+
+      unawaited(requestRelayRewalkNow(conn, prefs));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 1); // Online: nothing torn down
+
+      conn.testStatus = const StatusNoPeer();
+      unawaited(requestRelayRewalkNow(conn, prefs));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 1); // nothing paired — walking is pointless
+
+      conn.testStatus = const StatusConnecting();
+      unawaited(requestRelayRewalkNow(conn, prefs));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 1); // a dial is already in flight
+    });
+  });
+
+  test('the rewalk backoff caps at two minutes', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'prefs.relay_url': _savedNetsResolved,
+      'prefs.relay_history': jsonEncode([
+        {'u': _savedNetsResolved, 'l': 'NET'},
+        {'u': 'https://backup.test', 'l': 'Backup'},
+      ]),
+    });
+    final prefs = Preferences(store);
+    final storage = PairingStorage(store);
+    final conn = _RecordingConnection(storage, prefs, '');
+    addTearDown(prefs.dispose);
+    addTearDown(storage.dispose);
+    addTearDown(conn.dispose);
+    await prefs.load();
+    fakeAsync((async) {
+      unawaited(bootWithRelayFallback(conn, prefs));
+      // Boot walk ends at 12s; rewalks run at 32s, 78s and 164s (20/40/80s
+      // backoff), each taking a 6s probe window.
+      async.elapse(const Duration(seconds: 289));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 9); // the 160s step is capped to 120s…
+
+      async.elapse(const Duration(seconds: 10));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 11); // …so the 4th rewalk ran at 290s
+
+      async.elapse(const Duration(seconds: 116));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 11);
+
+      async.elapse(const Duration(seconds: 10));
+      async.flushMicrotasks();
+      expect(conn.attempts.length, 13); // and the 5th at 416s, not later
+    });
+  });
 }
