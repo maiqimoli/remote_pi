@@ -203,7 +203,7 @@ class _RelaySectionState extends State<_RelaySection> {
 
   List<Widget> _chipEntries(SettingsViewModel vm, AppColors colors) {
     final history = vm.relayHistory;
-    const followingLabels = ['NET', 'NETV6'];
+    const followingLabels = ['NET', 'NETV6', 'TEST'];
     String displayLabel(RelayEntry entry) =>
         entry.label == 'NETv6' ? 'NETV6' : entry.label;
     // Group for display only; history order also drives connection fallback.

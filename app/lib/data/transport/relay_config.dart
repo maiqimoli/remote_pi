@@ -31,10 +31,27 @@ const String kDefaultRelayUrl = 'https://relay.clawedu.xin:8443';
 /// cron `/root/clawedu-cloudflare-ddns.sh`). 2026-12-02: the old literal
 /// (`2408:8215:5014:de70::11`) was dead — fixed to the live prefix.
 const String kNetV6RelayUrl = 'http://[2408:8215:501b:1510::11]:3000';
-/// Last-resort entry through the Cloudflare Tunnel — the only path that
+/// IPv4 front door to the HOME relay (2026-12-11). The Tencent Cloud VPS
+/// (49.235.25.198) has a public IPv4; the home router keeps a reverse SSH
+/// tunnel open to it (VPS:3000 → relay:3000, relay-bridge on the router),
+/// so this URL lands in the same room as NET / LAN / TUNNEL — which is
+/// what v4-only networks need, since NET is AAAA-only and cannot resolve
+/// there. Plain ws:// (no TLS on this leg): it stays a manual-only lane in
+/// relay_fallback.dart so a blocked TLS lane never silently downgrades the
+/// app to cleartext.
+const String kTestRelayUrl = 'http://49.235.25.198:3000';
+/// Last-resort entry through the VPS TLS front door — the only path that
 /// works from v4-only networks (hotel wifi, carrier CGNAT) where the
-/// direct WAN AAAA is unreachable. Slower (edge + WebSocket hop), always up.
-const String kTunnelRelayUrl = 'https://relay-tunnel.clawedu.xin:8443';
+/// direct WAN AAAA is unreachable. Slower (extra TLS + proxy hop), always up.
+///
+/// 2026-12-12: tunnel.clawedu.xin resolves to the Rainyun box
+/// (38.244.44.29), whose nginx terminates a Let's Encrypt cert and then
+/// re-encrypts to the home relay's own TLS on :8443 across the Tencent VPS
+/// bridge. Plaintext HTTP to the VPS with a domain Host header is killed by
+/// Tencent's unlicensed-domain webblock, hence the double TLS. Replaces the
+/// retired Cloudflare Tunnel endpoint (relay-tunnel.clawedu.xin); TLS now
+/// terminates at 38.244.44.29, unlike the end-to-end NET lane.
+const String kTunnelRelayUrl = 'https://tunnel.clawedu.xin';
 
 // Quick-picker seed order == fallback walk order after the current
 // endpoint fails its probe window: direct first, tunnel last resort,
@@ -42,6 +59,7 @@ const String kTunnelRelayUrl = 'https://relay-tunnel.clawedu.xin:8443';
 const kRelayPresets = {
   kDefaultRelayUrl: 'NET',
   kTunnelRelayUrl: 'TUNNEL',
+  kTestRelayUrl: 'TEST',
   kNetV6RelayUrl: 'NETV6',
   kLanRelayUrl: 'LAN',
 };
@@ -180,6 +198,7 @@ String relayShortLabel(String url, String label) {
     kLanRelayUrl => 'L',
     kDefaultRelayUrl => 'N',
     kTunnelRelayUrl => 'T',
+    kTestRelayUrl => 'V',
     _ => label,
   };
 }

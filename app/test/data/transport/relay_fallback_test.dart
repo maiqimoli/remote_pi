@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/data/preferences/preferences.dart';
@@ -6,11 +7,15 @@ import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
 import 'package:app/data/transport/relay_fallback.dart';
 import 'package:app/pairing/storage.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _official = 'https://RELAY-RP1.JACOBMOURA.WORK.:8443';
 const _savedNets = 'https://RELAY.CLAWEDU.XIN.:8443/';
+// resolveRelayUrl normalizes case/trailing slash — the walk and attempts
+// comparisons see the resolved form, so new tests seed this one.
+const _savedNetsResolved = 'https://relay.clawedu.xin:8443';
 const _peer = PeerRecord(
   remoteEpk: 'fixture-peer',
   sessionName: 'Paired fixture',
@@ -29,23 +34,46 @@ class _RecordingConnection extends ConnectionManager {
 
   final Preferences prefs;
   final String onlineUrl;
+  /// When false, boot() stays non-Online even for [onlineUrl] —
+  /// simulates the network being down.
+  bool networkUp = true;
   final attempts = <(String, String?)>[];
+  final _emitted = StreamController<ConnectionStatus>.broadcast();
   ConnectionStatus _testStatus = const StatusOffline(reason: 'fixture');
 
   @override
   ConnectionStatus get status => _testStatus;
 
   @override
+  Stream<ConnectionStatus> get statusStream => _emitted.stream;
+
+  set testStatus(ConnectionStatus s) => _testStatus = s;
+
+  void emitStatus(ConnectionStatus s) => _emitted.add(s);
+
+  @override
   Future<void> boot({String? preferredEpk}) async {
     final url = resolveRelayUrl(prefs);
     attempts.add((url, preferredEpk));
-    if (url == onlineUrl) _testStatus = StatusOnline(_OnlineChannel());
+    if (networkUp && url == onlineUrl) {
+      _testStatus = StatusOnline(_OnlineChannel());
+    }
+    // The real manager announces every transition on the stream.
+    _emitted.add(_testStatus);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_emitted.close());
+    super.dispose();
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const store = FlutterSecureStorage();
+
+  tearDown(resetRelayFallbackForTest);
 
   test(
     'boot replaces the official preference, then skips official history',
@@ -108,6 +136,7 @@ void main() {
         _savedNets,
         ...customs,
         kTunnelRelayUrl,
+        kTestRelayUrl,
         kNetV6RelayUrl,
         kLanRelayUrl,
       ]);
@@ -148,7 +177,174 @@ void main() {
           reason: 'the dead frozen literal must not rejoin the walk');
       expect(urls, contains(_savedNets));
       expect(urls, contains(kTunnelRelayUrl));
+      expect(urls, contains(kTestRelayUrl));
       expect(urls, contains(kLanRelayUrl));
+    },
+  );
+
+  test(
+    'exhausted walk restores the original entry and dials it again',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': 'https://backup.test', 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, '');
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.elapse(const Duration(seconds: 15)); // two probe windows + restore
+        async.flushMicrotasks();
+
+        expect(conn.attempts.map((a) => a.$1), [
+          _savedNetsResolved, // original entry probed first
+          'https://backup.test', // the only candidate
+          _savedNetsResolved, // restored AND dialed again — never idle at NoPeer
+        ]);
+        expect(prefs.relayUrl, _savedNetsResolved);
+      });
+    },
+  );
+
+  test(
+    'the auto walk never lands on the manual-only TEST lane',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': kTestRelayUrl, 'l': 'TEST'},
+          {'u': 'https://backup.test', 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, '');
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.elapse(const Duration(seconds: 15));
+        async.flushMicrotasks();
+
+        final urls = conn.attempts.map((a) => a.$1).toList();
+        expect(urls, isNot(contains(kTestRelayUrl)));
+        expect(urls, [
+          _savedNetsResolved,
+          'https://backup.test',
+          _savedNetsResolved,
+        ]);
+      });
+    },
+  );
+
+  test(
+    'the rewalk supervisor re-walks with doubling backoff until Online',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': 'https://backup.test', 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, '');
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.elapse(const Duration(seconds: 15)); // initial walk + restore
+        async.flushMicrotasks();
+        expect(conn.attempts.length, 3);
+
+        async.elapse(const Duration(seconds: 30)); // 20s rewalk + 6s probe + restore
+        async.flushMicrotasks();
+        expect(conn.attempts.map((a) => a.$1), [
+          _savedNetsResolved,
+          'https://backup.test',
+          _savedNetsResolved,
+          'https://backup.test', // rewalk retried the candidate
+          _savedNetsResolved,
+        ]);
+
+        final before = conn.attempts.length;
+        async.elapse(const Duration(seconds: 20)); // < the doubled 40s backoff
+        async.flushMicrotasks();
+        expect(conn.attempts.length, before);
+
+        conn.testStatus = StatusOnline(_OnlineChannel()); // network healed
+        conn.emitStatus(conn.status);
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 60)); // would cross the 40s timer
+        async.flushMicrotasks();
+        expect(conn.attempts.length, before); // Online cancelled the rewalk
+      });
+    },
+  );
+
+  test(
+    'the supervisor rewalks when a working relay later goes offline',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': 'https://backup.test', 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, _savedNetsResolved);
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.flushMicrotasks();
+        expect(conn.attempts.map((a) => a.$1), [_savedNetsResolved]); // Online at boot
+
+        // Home WiFi dropped while the app sat connected.
+        conn.networkUp = false;
+        conn.testStatus =
+            StatusRetrying(nextRetry: const Duration(seconds: 5), attempt: 1);
+        conn.emitStatus(conn.status);
+        async.flushMicrotasks(); // listener arms the rewalk timer
+        async.elapse(const Duration(seconds: 28)); // 20s rewalk + 6s probe + restore
+        async.flushMicrotasks();
+        expect(conn.attempts.map((a) => a.$1), [
+          _savedNetsResolved,
+          'https://backup.test', // tried the other entry
+          _savedNetsResolved, // restored and dialed again
+        ]);
+
+        final before = conn.attempts.length;
+        async.elapse(const Duration(seconds: 20)); // < the doubled 40s backoff
+        async.flushMicrotasks();
+        expect(conn.attempts.length, before);
+
+        // The manager's own retry loop got through and reported Online.
+        conn.testStatus = StatusOnline(_OnlineChannel());
+        conn.emitStatus(conn.status);
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 60));
+        async.flushMicrotasks();
+        expect(conn.attempts.length, before); // Online cancelled the rewalk
+      });
     },
   );
 }

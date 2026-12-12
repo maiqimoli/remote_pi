@@ -262,11 +262,13 @@ void main() {
     expect(prefs.relayHistory.map((entry) => entry.url), [
       ...entries.keys,
       kTunnelRelayUrl,
+      kTestRelayUrl,
       kNetV6RelayUrl,
     ]);
     expect(prefs.relayHistory.map((entry) => entry.label), [
       ...entries.values.map((l) => l == 'NETS' ? 'NET' : l),
       'TUNNEL',
+      'TEST',
       'NETV6',
     ]);
     final stripHistory = (Map<dynamic, dynamic> m) => Map.of(m)
@@ -282,6 +284,7 @@ void main() {
       [
         ...entries.keys.where((url) => url != presetLan),
         kTunnelRelayUrl,
+        kTestRelayUrl,
         kNetV6RelayUrl,
       ],
     );
@@ -299,12 +302,14 @@ void main() {
     expect(prefs.relayHistory.map((entry) => entry.url), [
       ...entries.keys.where((url) => url != customLan && url != presetLan),
       kTunnelRelayUrl,
+      kTestRelayUrl,
       kNetV6RelayUrl,
       presetLan,
     ]);
     expectRelayLayout([
       'NET',
       'NETV6',
+      'TEST',
       ...extraChips,
       'TUNNEL',
       'Renamed preset',

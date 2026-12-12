@@ -6,11 +6,21 @@
 // "which entry connects" implicitly identifies the network. On boot
 // (or manual switch) the current entry gets a probe window; if it
 // doesn't come Online in time, the remaining history entries are
-// tried in saved order. The working
-// URL is persisted via prefs.setRelayUrl so the watchdog keeps using
-// it. Every entry into this helper bumps a generation counter — a
-// newer boot/switch supersedes an in-flight chain so a stale loop can
-// never fight a live user action.
+// tried in saved order. The working URL is persisted via
+// prefs.setRelayUrl so the watchdog keeps using it. Every entry into
+// this helper bumps a generation counter — a newer boot/switch
+// supersedes an in-flight chain so a stale loop can never fight a
+// live user action.
+//
+// When every candidate fails, the original entry is restored AND
+// dialed again — the app must never sit at NoPeer with nobody
+// dialing. A rewalk supervisor then keeps watching the connection
+// status: after kRelayRewalkAfter of not being Online (and not
+// already walking) the walk re-runs, with doubling backoff up to five
+// minutes, so leaving/returning to a network heals without an app
+// restart. The TEST preset stays out of the automatic walk on
+// purpose: it is a plaintext ws:// hop over the public internet, so
+// only a manual switch can land the app on it.
 
 import 'dart:async';
 
@@ -62,7 +72,79 @@ class RelaySwitcher {
 /// How long one relay entry gets to prove itself before moving on.
 const Duration kRelayProbeWindow = Duration(seconds: 6);
 
+/// How long the rewalk supervisor waits after a non-Online status
+/// before re-running the walk. Doubles per consecutive failed rewalk.
+const Duration kRelayRewalkAfter = Duration(seconds: 20);
+
+const Duration _kRewalkMaxBackoff = Duration(minutes: 5);
+
 int _fallbackGeneration = 0;
+Timer? _rewalkTimer;
+int _rewalkBackoffIndex = 0;
+bool _walking = false;
+StreamSubscription<ConnectionStatus>? _rewalkSub;
+
+/// Test hook: clears module-level walk/rewalk state so tests start
+/// clean and no stale timer fires into a later test.
+void resetRelayFallbackForTest() {
+  _fallbackGeneration++;
+  _rewalkTimer?.cancel();
+  _rewalkTimer = null;
+  _rewalkBackoffIndex = 0;
+  _walking = false;
+  unawaited(_rewalkSub?.cancel());
+  _rewalkSub = null;
+}
+
+/// TEST (the home relay's IPv4 front door through the VPS) is a
+/// manual-only lane: the automatic walk never lands on it because
+/// that leg is plaintext ws:// (a manual switch can).
+bool _autoWalkable(String url) => relayPresetUrl(url) != kTestRelayUrl;
+
+Duration _nextRewalkDelay() {
+  var delay = kRelayRewalkAfter;
+  for (var i = 0; i < _rewalkBackoffIndex; i++) {
+    delay *= 2;
+    if (delay >= _kRewalkMaxBackoff) return _kRewalkMaxBackoff;
+  }
+  return delay;
+}
+
+/// Watches [conn.statusStream]: Online resets the backoff and cancels
+/// any pending rewalk; a persistent non-Online state (e.g. the home
+/// WiFi dropped after leaving the house) schedules the next rewalk.
+void _armRewalkSupervisor(
+  ConnectionManager conn,
+  Preferences prefs,
+  String? preferredEpk,
+) {
+  unawaited(_rewalkSub?.cancel());
+  _rewalkSub = conn.statusStream.listen((status) {
+    if (status is StatusOnline) {
+      _rewalkBackoffIndex = 0;
+      _rewalkTimer?.cancel();
+      _rewalkTimer = null;
+      return;
+    }
+    if (status is StatusNoPeer || _walking || _rewalkTimer != null) return;
+    if (!prefs.autoRelayFallback) return;
+    _scheduleRewalk(conn, prefs, preferredEpk);
+  });
+}
+
+void _scheduleRewalk(
+  ConnectionManager conn,
+  Preferences prefs,
+  String? preferredEpk,
+) {
+  if (_rewalkTimer != null) return;
+  final gen = _fallbackGeneration;
+  _rewalkTimer = Timer(_nextRewalkDelay(), () {
+    _rewalkTimer = null;
+    if (gen != _fallbackGeneration || !prefs.autoRelayFallback) return;
+    unawaited(_rewalk(conn, prefs, preferredEpk, gen));
+  });
+}
 
 /// Boots [conn] and, when the auto-fallback preference is enabled,
 /// automatically retries the other remembered relay endpoints until
@@ -73,58 +155,128 @@ Future<void> bootWithRelayFallback(
   String? preferredEpk,
 }) async {
   final gen = ++_fallbackGeneration;
-  // Fire-and-forget: boot() returns after the first dial completes or
-  // schedules a retry, but a hung dial can outlive the probe window —
-  // disconnect() below cancels the in-flight token, so probing in
-  // parallel is safe.
-  // ignore: unawaited_futures
-  conn.boot(preferredEpk: preferredEpk);
-  if (!prefs.autoRelayFallback) {
-    unawaited(_safeNetV6Refresh(prefs));
-    return;
-  }
-  if (await _waitOnline(conn, kRelayProbeWindow, gen)) {
-    unawaited(_safeNetV6Refresh(prefs));
-    return;
-  }
+  _rewalkBackoffIndex = 0;
+  _armRewalkSupervisor(conn, prefs, preferredEpk);
+  _walking = true;
+  try {
+    // Fire-and-forget: boot() returns after the first dial completes or
+    // schedules a retry, but a hung dial can outlive the probe window —
+    // disconnect() below cancels the in-flight token, so probing in
+    // parallel is safe.
+    // ignore: unawaited_futures
+    conn.boot(preferredEpk: preferredEpk);
+    if (!prefs.autoRelayFallback) {
+      unawaited(_safeNetV6Refresh(prefs));
+      return;
+    }
+    if (await _waitOnline(conn, kRelayProbeWindow, gen)) {
+      unawaited(_safeNetV6Refresh(prefs));
+      return;
+    }
 
-  // NoPeer means nothing is paired — walking entries would be pointless.
-  if (conn.status is StatusNoPeer) return;
+    // NoPeer means nothing is paired — walking entries would be pointless.
+    if (conn.status is StatusNoPeer) return;
 
-  final current = resolveRelayUrl(prefs);
+    final current = resolveRelayUrl(prefs);
+    if (await _walkCandidates(conn, prefs, preferredEpk, gen, current)) {
+      unawaited(_safeNetV6Refresh(prefs));
+      return;
+    }
+    if (gen != _fallbackGeneration) return; // superseded
+    if (conn.status is StatusNoPeer) return;
+
+    // Nothing connected — restore the user's original entry and dial
+    // it again so the app never idles at NoPeer; the rewalk supervisor
+    // re-runs the walk after kRelayRewalkAfter in case the network
+    // situation changed (e.g. cellular came up).
+    await prefs.setRelayUrl(current);
+    await conn.disconnect();
+    // ignore: unawaited_futures
+    conn.boot(preferredEpk: preferredEpk);
+    _scheduleRewalk(conn, prefs, preferredEpk);
+    // Offline too — still try to re-point NETV6 at the live AAAA so the
+    // next retry (factory re-reads prefs) can use it.
+    unawaited(_safeNetV6Refresh(prefs));
+  } finally {
+    _walking = false;
+  }
+}
+
+/// Tries every remembered entry except [current] (TEST excluded —
+/// manual-only, see [_autoWalkable]). Returns true when one came Online.
+Future<bool> _walkCandidates(
+  ConnectionManager conn,
+  Preferences prefs,
+  String? preferredEpk,
+  int gen,
+  String current,
+) async {
   final candidates = prefs.relayHistory
       .map((e) => e.url)
       .where((u) => u != current)
+      .where(_autoWalkable)
       .toSet() // dedup, preserves history order (LAN, NET, NETv6, ...)
       .toList();
   for (final url in candidates) {
-    if (gen != _fallbackGeneration) return; // superseded
+    if (gen != _fallbackGeneration) return false; // superseded
     await prefs.setRelayUrl(url);
     await conn.disconnect();
     // ignore: unawaited_futures
     conn.boot(preferredEpk: preferredEpk);
-    if (await _waitOnline(conn, kRelayProbeWindow, gen)) return;
-    if (conn.status is StatusNoPeer) return;
+    if (await _waitOnline(conn, kRelayProbeWindow, gen)) return true;
+    if (conn.status is StatusNoPeer) return false;
   }
-  // Nothing connected — restore the user's original entry and let the
-  // watchdog retry it; the offline state stays visible in the UI.
-  if (gen != _fallbackGeneration) return;
-  await prefs.setRelayUrl(current);
-  await conn.disconnect();
-  // Offline too — still try to re-point NETV6 at the live AAAA so the
-  // next watchdog retry (factory re-reads prefs) can use it.
-  unawaited(_safeNetV6Refresh(prefs));
+  return false;
 }
 
-/// Polls [conn.status] until Online or [window] expires. A superseding
-/// generation returns immediately (the caller chain will abort anyway).
+/// The supervisor's timer fired: if the current relay is still not
+/// Online, walk the other entries again. On exhaustion the original
+/// entry is restored and the next rewalk backs off further.
+Future<void> _rewalk(
+  ConnectionManager conn,
+  Preferences prefs,
+  String? preferredEpk,
+  int gen,
+) async {
+  if (gen != _fallbackGeneration || !prefs.autoRelayFallback) return;
+  if (conn.status is StatusOnline) {
+    _rewalkBackoffIndex = 0;
+    return;
+  }
+  if (conn.status is StatusNoPeer) return;
+  _walking = true;
+  try {
+    final current = resolveRelayUrl(prefs);
+    final connected = await _walkCandidates(conn, prefs, preferredEpk, gen, current);
+    if (gen != _fallbackGeneration) return; // superseded
+    if (connected) {
+      _rewalkBackoffIndex = 0;
+      unawaited(_safeNetV6Refresh(prefs));
+      return;
+    }
+    _rewalkBackoffIndex++;
+    if (conn.status is StatusNoPeer) return;
+    await prefs.setRelayUrl(current);
+    await conn.disconnect();
+    // ignore: unawaited_futures
+    conn.boot(preferredEpk: preferredEpk);
+    _scheduleRewalk(conn, prefs, preferredEpk);
+  } finally {
+    _walking = false;
+  }
+}
+
+/// Polls [conn.status] until Online or [window] expires. Counts
+/// 250 ms rounds instead of using a wall-clock deadline so fakeAsync
+/// tests can drive the wait deterministically. A superseding
+/// generation returns immediately (the caller chain aborts anyway).
 Future<bool> _waitOnline(
   ConnectionManager conn,
   Duration window,
   int gen,
 ) async {
-  final deadline = DateTime.now().add(window);
-  while (DateTime.now().isBefore(deadline)) {
+  final rounds = (window.inMilliseconds / 250).round().clamp(1, 4096);
+  for (var i = 0; i < rounds; i++) {
     if (gen != _fallbackGeneration) return true;
     if (conn.status is StatusOnline) return true;
     await Future<void>.delayed(const Duration(milliseconds: 250));
