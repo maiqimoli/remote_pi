@@ -31,3 +31,85 @@
 - [x] NETS 公网 443 不修：2026-12-07 蜂窝实测移动家宽上游拦入站 TCP 443（临时放行 ::11:443 仍超时），本侧不可修；产品不需要 443，NET 与 TUNNEL 均走 8443，不新增 NETS 线路。
 - 2026-12-07 NETV6 自动跟踪实现（已随 +4048 装机）：`app/lib/data/transport/netv6_tracker.dart` 解析 `relay.clawedu.xin` AAAA（LAN lookup → 1.1.1.1 与 223.5.5.5 DoH）并逐个探 `http://[addr]:3000/health`，首个 200 才改写 history（label 仍 `NETV6`）与当前 URL（仅当当前就是旧 NETV6 字面量才跟随）；当前字面量仍健康则不动。AliDNS 仍答旧前缀，所以健康检查必须，不能盲信 DNS。`prefs.netv6_live_url` 记录轮换后字面量，`ensureSeeds` 只在 tracker 已轮换时跳过冻结预设（Plan 105 的自定义 NETV6 行为不变）。app 全量 822 过，analyze 仍 86 info（material.dart 弃用，未新增）。
 - [ ] NETV6 自动跟踪实网验证单独交付（+4048 已装机 2026-12-07 13:06 荣耀 PGT-AN20 USB，LAN 冒烟 COLD 582ms 无 FATAL，首屏 Relay 已连接 NET、8 在线/40 离线；当前 AAAA 健康时 tracker 应 no-op，但未抓到 tracker 日志，未强制触发解析；蜂窝/前缀轮换场景未做，不可勾）。
+- 2026-12-10 外网「检测不到」根因（CONFIRMED，本机实测）：① relay.clawedu.xin 公共 DNS 仅 AAAA 无 A（1.1.1.1 DoH 确认 Status:0 无 Answer）→ 纯 v4 网络（酒店/公司/部分 CGNAT）NET 永远解析失败；② 唯一 v4 可达预设 TUNNEL relay-tunnel.clawedu.xin:8443 在移动家宽 v4 路径 TLS 握手 ~90% 失败（curl exit 35 unexpected eof while reading，ClientHello 带 X25519MLKEM768 时 1/8，换 X25519 也仅 4/8），check-host.net 外部节点 TCP 可连但 TLS 同样本地失败；③ 同端点 :443 实测 10/10 返回同一 health body（Cloudflare 边缘证书 CN=clawedu.xin）。结论：8443 的边缘路径被中间盒掐大握手包，443 不可挡。cloudflared 是从家里向外拨的出站连接，上游拦「入站 443」的结论不约束 TUNNEL。
+- [x] 修复（代码已应用，测试见下条）：app/lib/data/transport/relay_config.dart:43 kTunnelRelayUrl 改为 https://relay-tunnel.clawedu.xin（443），注释记录 2026-12-10 实测依据；app/test/data/transport/relay_config_test.dart:202 期望同步为 wss://relay-tunnel.clawedu.xin。Pi 侧 /home/moli/.pi/remote/config.json relayFallbacks 同步改 443（备份 config.json.bak-tunnel443-20261210）。遗留：设备旧 history 里 :8443 条目仍会被 fallback 走一遍（最多浪费一个 6s 窗口、label 退化为自定义显示），后续可做 history 迁移，不阻塞。
+- [ ] fallback 单走一轮不改：app/lib/data/transport/relay_fallback.dart boot 后按 history 走一遍，走完恢复原条目后 watchdog 只重试当前 relay、不再重走；若 boot 时 TUNNEL 窗口恰逢抖动，App 会停在不可达的 NET 上直到手动切换或重启。待办：offline 时周期性重走（或至少重试 TUNNEL:443）。
+- 2026-12-11 测试 relay 上线（CONFIRMED）：49.235.25.198（腾讯云，`49vps` ssh 别名）部署同版本 relay 二进制（cargo release d630985d…，commit 15a2f519），systemd 单元 `relay-test.service`（明文 :3000，DB /var/lib/relay-test/mesh.db，user relay-test），`/health` 返回 ok。App 接入：`kTestRelayUrl = http://49.235.25.198:3000` 预设 TEST，seed 顺序 NET→TUNNEL→TEST→NETV6→LAN（fallback 同序），设置页 chip 跟随显示，短标签 X。Pi 侧 config.json relayFallbacks 加同一 URL。该线路是纯 v4 独立公网路径，用于把「其他网络检测不到」与家里基础设施解耦定位：TEST 通而 NET/TUNNEL 不通 → 问题在家里链路；TEST 也不通 → 问题在 app/账号/端到端。
+- [x] TEST 预设回归：transport+settings+chat 80 项全过（+6 处期望同步：relay_fallback×2、relay_switch_sheet×3、settings_page seeds+chips 顺序——TEST 在 chip 行渲染于 NETV6 后、customs 前，与 history seeds 顺序不同）；定向 analyze 无新增（settings_page_test 1 个 prefer_function_declarations info 为存量，stash 后仍在）。
+- [x] TEST 线路实测（PGP110 +4051，2026-12-11 07:45 CONFIRMED）：App 手动切 TEST → VPS relay `conns` 0→1（App WS 上行确认），回切 LAN → conns 归 0、首页恢复 8 在线。TEST 下「在线 0 / 离线 44」与预期一致——**Pi 侧扩展不在线是 TEST 下看不到 agent 的原因**，不是 App 侧连接问题。
+- [x] Pi 侧连 TEST 端到端验证（2026-12-11 08:15 CONFIRMED）：临时起 `pi --mode rpc --no-session --no-extensions -e remote-pi/dist/index.js`，env `REMOTE_PI_DAEMON=1` + `REMOTE_PI_DIRECT_CONFIG='{"agent_name":"vps-probe","auto_start_relay":true}'`（内联 JSON，**不是文件路径**——传路径会被当 JSON 解析失败静默跳过 auto-init，此前 conns 不涨就是这个原因）+ `REMOTE_PI_RELAY=http://49.235.25.198:3000`。App 切 TEST 后首页出现「V | vps-probe | 在线」（短标签 V 渲染正确），VPS `conns=2`（App+Pi）。验证完已清理：App 回 LAN、probe 进程已杀、conns 归 0。
+- 教训（代理环境）：本机 shell 有 `NODE_USE_ENV_PROXY=1` + `https_proxy=127.0.0.1:7890`，实测 ws/HTTP 到 49.235.25.198 三种配置（走代理 / 加 NO_PROXY / 关环境代理）全通，代理不是 Pi 连不上 TEST 的原因；Pi 侧连不上的唯一原因是 DIRECT_CONFIG 传了文件路径。
+- 短标签改 V：relayShortLabel TEST 线路 shorthand 由 X 改为 V（VPS 首字母，用户指定），transport 回归 30 项通过。
+- [ ] PGT-AN20 装 +4052（+4049 在机；adb 端口失效 No route to host，设备回网后装）。2026-12-11 14:27 再查：ping 100% 丢包，adb 5555/37789/42081/42453 全关、mdns 无服务，仍未回网。
+
+## 2026-12-11 追加：6T 接入 + TEST 线路实测 + +4052
+
+- **OnePlus 6T（718b4b09, USB）配对完成**：App 曾被禁用（enabled=2），`su -c pm enable` 恢复后扫码页「无法扫码？改为粘贴配对码」贴探针 agent（pair-6t-f2，连家 relay）的 `remotepi://pair?t=…&epk=…&n=…&rm=…` URI，昵称保存后入网：主页「Relay · 已连接 · NET」在线 9。配对持久化（+4052 覆盖装后仍在）。
+- **TEST 线路（VPS 独立 IPv4）真机验证通过**：6T 设置页切 TEST → 保存 →「已连接 · TEST」，VPS `GET :3000/health` conns 0→1（6T 自身）；再放探针 agent vps-test 连 VPS relay，6T 首页出现「V vps-test · 在线」（在线 1）。已切回 NET。
+- 6T 上对 2026-12-10 的复测仍成立：NET（经代理出口 v6 回家）通、TUNNEL 经境外出口基本不通（HTTP 530 / TLS reset）。
+- **+4052**（1.2.12+4052，仅 version bump + relay_fallback 测试修复，lib 行为与 +4051 一致）：release 构建成功（105.7MB，aapt versionCode=4052），已装 PGP110（192.168.31.111:37209）与 6T（718b4b09，覆盖装，配对保留）。全量 flutter test 822 过 / 4 失败——失败全为 test/data/sync/sync_service_test.dart 的 timing flake（整文件单跑 93/93 过），该文件不在本次改动集。
+- 基建教训：本会话 pi.bash 派生的 setsid/nohup 后台任务会被连带杀（exit 143），长任务一律 `systemd-run --user --unit=… -p StandardOutput=file:…`。
+
+- Pi 侧 TEST 验证待做：本机 pi-extension 的 relayFallbacks 已含 http://49.235.25.198:3000，但 pi-extension 只有重连时才轮换候选（plan/126 ladder）；要让 Pi 立即挂上 TEST relay 需重启 pi（`_relayCandidates` 在手动 start 时重置为 [primary, ...fallbacks]）。
+
+## 2026-12-11 追加：TEST 并入家中 relay（VPS 桥）与自愈验收
+
+- **TEST 不再是独立 relay**（CONFIRMED 2026-12-11 14:30）：`http://49.235.25.198:3000` 由 VPS 上 sshd 的反向转发进家中 relay（路由器 `127.0.0.1:3000`），与 LAN / NET / TUNNEL 是同一个实例、同一个房间。同一时刻取 `/health` 三次，LAN 直连与 VPS 入口的 `version 0.3.3`、`git_commit 9958a4ac-dirty`、`conns 13`、`uptime_secs` 全部一致（±1s）。回答「TEST 是不是并入 NET 了」：入口不同（NET 走 v6 直连 8443，TEST 走 v4 字面量 3000 的明文 ws），落地相同。`relay-test.service`（`:13000` 的独立 relay）`conns 0`、无 established 连接，现已无人使用。
+- 桥的实现（CONFIRMED）：路由器 `/usr/bin/relay-bridge.sh`（29 行）后台跑 Dropbear 客户端（v2024.86）`ssh -y -T -K 30 -I 0 -i /root/.ssh/id_ed25519_vps -p 3022 -o BatchMode=yes -R 0.0.0.0:3000:127.0.0.1:3000 root@49.235.25.198`（`-K 30` 为客户端保活），每 15s 经 `VPS:3000/health` 探一次，连续 2 次非 200 即杀 ssh，10s 后重拨；`/etc/init.d/relay-bridge` 开机自启（K10/S99）。VPS `/root/.ssh/authorized_keys`（2 行，sha256 前 16 位 `4a3bcfdd96ff5110`）中该 key 带 `restrict,port-forwarding,permitlisten="0.0.0.0:3000",command="sleep 2147483647"`，改动前备份在 `/root/.bridge-backup-20261211/`；VPS sshd `ClientAliveInterval 15`、`ClientAliveCountMax 3`、`PasswordAuthentication no`、`PermitRootLogin without-password`。
+- 自愈 v2 实测（CONFIRMED，11:18–11:20）：路由器侧全黑洞 102s，探活 `000` 到 11:20:33，11:20:35 新 ssh 会话接上并绑定 `:3000`，11:20:38 `/health` 回 200，端到端恢复约 2 分钟。
+- 假死会话回收（CONFIRMED 2/2，VPS 侧四元组黑洞，不经 NAT 改写端口）：牺牲会话（`-K 0`、无转发）被黑洞后，sshd 记 `Timeout, client not responding` 并退出，用时 118s（13:14:22→13:16:20）与 99s（13:25:37→13:27:16）。第二次带 strace：10 次 ppoll 里 7 次超时、3 次被 POLLOUT 提前唤醒；理论值 60–75s，实测偏长的原因未定（GUESS：提前唤醒那一轮不计入）。现网桥接会话未做黑洞（当时 13 个在线连接在用），`:3000` 监听随会话退出的直接验证未做（旁证：监听 fd 属于会话进程，11:20:35 新会话绑定成功）。
+- **+4052 与源码一致**（CONFIRMED）：`app/build/app/outputs/flutter-apk/app-release.apk`（10:15，105,732,084 B）之后 `app/lib/data/transport/relay_config.dart`（11:00）与 `app/lib/data/transport/relay_fallback.dart`（11:12）的改动只有 `///` 注释（按上一会话记录里的 old/new 原文逐条核对）。14:46 重跑 `relay_fallback_test` / `relay_config_test` / `relay_switch_sheet_test` / `settings_page_test` 四个文件 `All tests passed!`。PGP110 与 6T 的已装包 `versionCode=4052`（10:26 装）。
+- **离线重走已写在工作区，未提交、未实网验证**：`app/lib/data/transport/relay_fallback.dart:77` `kRelayRewalkAfter`（20s）内不在线即起一轮重走，间隔每次翻倍、上限 `:79` `_kRewalkMaxBackoff`（5 分钟，`:104` `_nextRewalkDelay`），回到 Online 后归零；`:102` `_autoWalkable` 把 TEST 排除在自动走之外（TLS 线路不通时不静默降级到明文）。上面「fallback 单走一轮不改」一项的代码部分已完成，实网那一步仍不可勾。
+- 未验证 / 未做：
+  - PGT-AN20 装 +4052（设备离线）。
+  - App 在纯 IPv4 外网的实机验证：6T 无 SIM（流量走 tun0 上的 VPN），PGT-AN20 离线，PGP110 有 SIM 但是 Wi-Fi adb（关 Wi-Fi 即失联）。做法：PGP110 插 USB 后关 Wi-Fi，看首页落到 `TUNNEL` 还是 `TEST`、离线后是否自己重走；或在任一手机的蜂窝上手动切 `TUNNEL` / `TEST` 各看一次。
+  - Pi 侧走 TEST（见上一节末条）。
+  - `relay-test.service` 是否停用待定。
+- 工具：VPS `/tmp/rp_t.sh <对端端口> [秒]` 对单个 sshd 会话做四元组黑洞（拒绝以现网桥接为目标），日志 `/tmp/rp_t.log`。
+
+## 2026-12-11 追加：NET 双栈化（纯 v4 经 VPS 8443 转发）
+
+- **动机**：`relay.clawedu.xin` 原本 AAAA-only（`2408:8215:…`），NET 在纯 v4 网络必挂；实测 TUNNEL（CF 隧道）当时也不可用——本机连两个 CF edge IP 全 000，路由器 cloudflared journal 反复 `Lost connection with the edge`（与 6T 上历史 530 吻合）；TEST 明文线只手动。解决方式：复用 VPS 桥把 NET 做成真双栈，一个 URL 两条栈，App/Pi 零配置改动。
+- **改动（全部有备份）**：
+  - VPS `/root/.ssh/authorized_keys` 桥 key 追加 `permitlisten="0.0.0.0:8443"`（备份 `authorized_keys.bak-8443-20261211`）。
+  - 路由器 `/usr/bin/relay-bridge.sh` 加一行 `-R 0.0.0.0:8443:127.0.0.1:8443`（备份 `/root/relay-bridge.sh.bak-8443-20261211`；新版 31 行 md5 前缀 `ce75dc33c8`）；kill 旧桥 shell+ssh 双 pid，procd respawn（5s）用新脚本重连，新会话 sshd pid 同时持有 `0.0.0.0:3000` 与 `0.0.0.0:8443`。
+  - Cloudflare（zone `0b5ed1125ae340b7906a304965b6eea9`，token 用 `~/.config/cloudflare/tunnel-api-token`）给 `relay.clawedu.xin` 建 A 记录 → `49.235.25.198`，**proxied=false（灰云）**、TTL 300（记录 id 前缀 `8135df68`）。灰云是必须的：开橙云会走移动连 CF edge 这条已实测不通的路。
+  - 腾讯云安全组实测 8443 入站本来就放行，未改动。
+- **验证**：
+  - `curl -4 --resolve relay.clawedu.xin:8443:49.235.25.198 …/health` → **200 / 0.023s**，curl 默认严格校验证书通过 → SNI/证书端到端有效（VPS 只碰加密字节）。
+  - 记录生效：1.1.1.1 DoH 返回 A 记录；VPS 侧 dig 返回 `49.235.25.198`；v6 直连 200 不变；`:3000` health `conns 13` 不变。
+  - 本机 `curl -4`（真实 DNS）短暂 000 是**自污染负缓存**：resolv.conf 直连 `223.5.5.5`/`119.29.29.29`，建记录前自己探过一次，NODATA 负缓存 ≤30 分钟自愈；新客户端（无历史缓存）立即解析。已据此确认不能拿本机当 v4 DNS 验证样本，真机蜂窝验证才作数。
+- **Pi 侧收尾**：`~/.pi/remote/config.json` 的 `relayFallbacks` 移除 TEST（备份 `config.json.bak-no-test-20261211`），现为 `[TUNNEL]`，下次 pi 启动生效。v4 场景由同一条 NET URL 的 A 记录自动覆盖；若 TUNNEL 也要删，NET 仍缺「家宽 v6 + VPS 都挂」时的兜底，暂留。
+- **App**：无需改动——NET preset URL 不变；TEST 保持手动线（`_autoWalkable` 排除不变）。
+- **回滚**：删 A 记录 + 路由器脚本删 `-R 8443` 行重启 `relay-bridge` 服务即可，两个备份文件都在原机。
+- **未验证**：真机蜂窝（纯 v4）实网走 NET 双栈（原「实机验证」项，现在只需任一有 SIM 的手机关 Wi-Fi 切 NET 看一次）。
+
+
+## 2026-12-11 tunnel.clawedu.xin 重指向 + VPS 角色收敛（CONFIRMED）
+
+- DDNS：路由器 `/root/clawedu-cloudflare-ddns.sh` 注释 `run tunnel` 行（备份 .bak-20261211-tunnel），避免每分钟把记录改回家宽 AAAA。
+- CF（zone 0b5ed1…，API token 本机）：`tunnel.clawedu.xin` AAAA(家宽) 已删，新建 A → **34.244.44.29**（操作者指定，灰云 TTL 300，记录 79b77300…）；1.1.1.1/8.8.8.8 双确认生效。
+- 34.244.44.29 探测：443 = 自签 OpenWrt 证书（似既有隧道入口），3000 = TCP 通但非 relay /health。**未验证**：该机用途与凭据；App 拨 https://tunnel.clawedu.xin 会因证书不匹配失败，需 34.x 上配 LE 才可用（待操作者给 SSH）。
+- `relay-tunnel.clawedu.xin`（橙云 CNAME → cloudflared）保留未动，旧 App build 的 TUNNEL preset 语义不变。
+- VPS 49.235.25.198 角色收敛：操作者确认只保留桥（3000=TEST、8443=NET v4，已交付已验证）+ 延迟用途，**不做** nginx/LE TLS 前门；`relay.clawedu.xin` A → 49（8443 端到端 TLS）不变。
+- Pi 兜底：`~/.pi/remote/config.json` relayFallbacks = ['https://relay-tunnel.clawedu.xin']（已改，下次启动生效）。
+- 未结：PGT-AN20 装 +4052；真机蜂窝验 NET 双栈；9 个文件未 commit（等操作者）。
+
+
+## 2026-12-11 tunnel.clawedu.xin → 38.244.44.29 TLS 前门（CONFIRMED，替代 CF TUNNEL）
+
+- IP 澄清：操作者先报 34.244.44.29（已按指示改过 A，后证实 ssh 密钥 `id_ed25519_rainyun_38_244_44_29` adminops 对应 **38.244.44.29** rainyun Debian 13），A 记录已修正 → 38.244.44.29；34.x 上的 OpenWrt 自签证书=443 被某既有链路占用，与 38 无关。34→38 期间 DoH 缓存 ≤300s 自愈。
+- 38 上配置（nginx 1.x + certbot 4.0，sites-available/tunnel.clawedu.xin，先 snakeoil 占位过 nginx -t，certbot --nginx 签 LE 后换 fullchain/privkey，reload）：80 → 301 https；443 LE ECDSA（到期 2027-03-11）→ proxy_pass **49.235.25.198:3000**（非 127.0.0.1——桥监听在 VPS；踩过 502：reload 异步，测早了，重测即通），带 Upgrade/Connection 头与 3600s 读写超时（WS 兜底）。
+- 验证（本机真实 DNS）：`https://tunnel.clawedu.xin/health` = 200, TLS verify=0, remote_ip=38.244.44.29, ~1.2s（rainyun 海外,兜底线可接受）；WS 探测 404（relay 应答=代理链通）。
+- Pi 兜底切换：`~/.pi/remote/config.json` relayFallbacks = ['https://tunnel.clawedu.xin']（备份 .bak-tunnel38-20261211，下次 pi 启动生效）。
+- 信任边界：TLS 在 38 终止，38 能看明文（与 NET 端到端不等价）；38 上跑着 cpamc/grok/yunxi 等其他业务，隔离靠 nginx server block。
+- 链路总览：App TUNNEL(preset 仍是 relay-tunnel.clawedu.xin,下次打包换 kTunnelRelayUrl) → 38:443 TLS → 49:3000 桥 → 家 relay。旧 CF cloudflared 仍在路由器跑（无害）。
+- 回滚：删 38 的 sites-enabled/tunnel.clawedu.xin 软链 + reload；Pi config 换回备份。
+
+
+## 2026-12-12 TUNNEL 前门修复（腾讯 webblock）+ 4053 + commit（CONFIRMED）
+
+- 38 nginx 两处修复：① 配置文件里 $ 被多转义成字面 \\$（b64 投递事故），Upgrade 头没有展开 → axum 400；② 差分定位到**腾讯云未备案域名阻断**：到 49.235.25.198 的明文 HTTP 只要 Host 带域名（不管哪个）就空响应/302 dnspod webblock 页（Host=IP 或 TLS 8443 不受影响）。最终配置：443 LE TLS 终止 → proxy_pass **https://49.235.25.198:8443**（proxy_ssl_verify off，与 NET 同一条 SSH 加密隧道），WS 握手 101、/health 200、本机真实 DNS 全链路验证通过。38→49 段现在是加密的，VPS 入口只看密文。
+- App（commit 0a4de782，clawedu）：kTunnelRelayUrl → https://tunnel.clawedu.xin + 注释重写 + relay_config_test 期望同步 + pubspec 1.2.12+4053；定向测试 42/42 过。release 构建后台进行中。
+- 蜂窝 NET 双栈实测进行中：PGT-AN20 (adb 192.168.31.237:43443，隔夜端口漂移，nmap 扫 3 个候选都失败后由操作者提供) App pid 19841 前台；手机侧 /data/local/tmp/netlog.sh 每 1s 采 netstat 45 次（svc wifi disable 35s 强制蜂窝），VPS /tmp/rp123x/vps_watch.sh 同步录 :8443 对端。结果待分析。
+- 待办余量：+4053 构建完成→装 PGT-AN20+6T；plan/123 docs commit；蜂窝结果入档。
