@@ -1,4 +1,5 @@
 // Chat header, session details, and finalized/live message layout regressions.
+import '../mui_finders.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -38,7 +39,7 @@ import 'package:app/ui/home/home_page.dart';
 import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
 import 'package:app/ui/update/states/update_banner_state.dart';
 import 'package:app/ui/update/viewmodels/update_banner_viewmodel.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart' show FontLoader;
@@ -279,7 +280,7 @@ void main() {
 
       // Device remains discoverable without taking a second visual line.
       expect(find.text('MacBook de Jacob'), findsNothing);
-      expect(find.byTooltip('My Project · MacBook de Jacob'), findsOneWidget);
+      expect(muiTooltip('My Project · MacBook de Jacob'), findsOneWidget);
       expect(find.text('My Project'), findsOneWidget);
 
       // The info button renders immediately — even with no PeerRecord loaded
@@ -737,7 +738,7 @@ void main() {
             final title = find.text(name);
             final modelText = find.text(model);
             final working = find.text('working…');
-            final info = find.byTooltip('Session info');
+            final info = muiTooltip('Session info');
             final bar = find.ancestor(
               of: title,
               matching: find.byWidgetPredicate(
@@ -805,7 +806,7 @@ void main() {
           await tester.pumpAndSettle();
           final context = tester.element(find.byType(ChatPage));
           final l10n = AppLocalizations.of(context)!;
-          final tooltip = find.byTooltip(l10n.historyTruncatedTitle);
+          final tooltip = muiTooltip(l10n.historyTruncatedTitle);
           final button = find.widgetWithIcon(IconButton, Icons.history);
           final glyph = find.descendant(
             of: button,
@@ -989,10 +990,10 @@ void main() {
                 tester.element(find.byType(ChatPage)),
               )!;
               final eye = find.byIcon(Icons.visibility_outlined);
-              final show = find.byTooltip(l10n.taskProgressShowHidden(2));
-              final hide = find.byTooltip(l10n.taskProgressHideHidden(2));
-              final truncation = find.byTooltip(l10n.historyTruncatedTitle);
-              final info = find.byTooltip(l10n.sessionInfoTitle);
+              final show = muiTooltip(l10n.taskProgressShowHidden(2));
+              final hide = muiTooltip(l10n.taskProgressHideHidden(2));
+              final truncation = muiTooltip(l10n.historyTruncatedTitle);
+              final info = muiTooltip(l10n.sessionInfoTitle);
 
               void expectAdjacent(Finder first, Finder second) {
                 final a = tester.getRect(first);
@@ -1008,7 +1009,7 @@ void main() {
                 final label = expanded
                     ? l10n.taskProgressHideHidden(count)
                     : l10n.taskProgressShowHidden(count);
-                final action = find.byTooltip(label);
+                final action = muiTooltip(label);
                 expect(action, findsOneWidget);
                 expect(find.text(label), findsNothing);
                 expect(
@@ -1071,7 +1072,7 @@ void main() {
               await tester.drag(first, const Offset(-245, 0));
               await tester.pumpAndSettle();
               expectCount(1);
-              final single = find.byTooltip(l10n.taskProgressShowHidden(1));
+              final single = muiTooltip(l10n.taskProgressShowHidden(1));
               expectAdjacent(single, info);
               final singleSlot = tester.getRect(single);
               await tester.drag(second, const Offset(-245, 0));
@@ -1134,7 +1135,7 @@ void main() {
                 expectCount(count);
                 expect(
                   tester.getRect(
-                    find.byTooltip(l10n.taskProgressShowHidden(count)),
+                    muiTooltip(l10n.taskProgressShowHidden(count)),
                   ),
                   eyeSlot,
                 );
@@ -1392,8 +1393,8 @@ void main() {
           }),
         );
         await tester.pumpAndSettle();
-        final show = find.byTooltip('Show 1 hidden background task');
-        final hide = find.byTooltip('Hide 1 hidden background task');
+        final show = muiTooltip('Show 1 hidden background task');
+        final hide = muiTooltip('Hide 1 hidden background task');
         expect(show, findsOneWidget);
         expect(hidden, findsNothing);
         expect(cleared, findsNothing);
@@ -1643,7 +1644,7 @@ void main() {
         if (working) {
           expect(action.hitTestable(), findsOneWidget);
           expect(tester.getSize(action), const Size.square(48));
-          expect(find.byTooltip('Stop'), findsOneWidget);
+          expect(muiTooltip('Stop'), findsOneWidget);
         }
       }
       // At 220dp the test font wraps the hint and sets a taller minimum.
@@ -1720,7 +1721,7 @@ void main() {
         final readingAt = position.pixels;
         expect(readingAt - position.minScrollExtent, greaterThan(280));
         expect(jumpToLatest.hitTestable(), findsOneWidget);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(muiTooltip(label), findsOneWidget);
         expect(find.bySemanticsLabel(label), findsOneWidget);
         expect(tester.getSize(jumpToLatest), const Size.square(48));
         expect(tester.getRect(chatList()), viewport, reason: 'overlay only');
@@ -1883,12 +1884,12 @@ void main() {
                 ),
               )
               .didExceedMaxLines;
-          final info = find.byTooltip(l10n.sessionInfoTitle);
-          final history = find.byTooltip(l10n.historyTruncatedTitle);
+          final info = muiTooltip(l10n.sessionInfoTitle);
+          final history = muiTooltip(l10n.historyTruncatedTitle);
           for (final (width, current, short, full, next, nextLabel, nextShort)
               in [
-                (220.0, lan, 'L', 'LAN', nets, 'NET', 'N'),
-                (280.0, nets, 'N', 'NET', netV6, 'NETV6', 'N6'),
+                (220.0, lan, 'LAN', 'LAN', nets, 'NET', 'NET'),
+                (280.0, nets, 'NET', 'NET', netV6, 'NETV6', 'N6'),
                 (375.0, netV6, 'N6', 'NETV6', tunnel, 'TUNNEL', 'T'),
                 (375.0, tunnel, 'T', 'TUNNEL', custom, customLabel, customLabel),
               ]) {
@@ -1914,7 +1915,7 @@ void main() {
             final display = relayText(short);
             final announcement = '${l10n.sectionRelay}: $full · $current';
             expect(display.hitTestable(), findsOneWidget);
-            expect(find.byTooltip(announcement), findsOneWidget);
+            expect(muiTooltip(announcement), findsOneWidget);
             expect(find.bySemanticsLabel(announcement), findsOneWidget);
             expect(find.bySemanticsLabel(short), findsNothing);
             expect(status, findsOneWidget);
@@ -1992,7 +1993,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(vm.state, same(chatState));
           expect(customText, findsNothing);
-          expect(relayText('L'), findsOneWidget);
+          expect(relayText('LAN'), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
         locale: locale,
@@ -2058,8 +2059,8 @@ void main() {
       await tester.tap(find.text('Relay'));
       await tester.pumpAndSettle();
       expect(prefs.relayUrl, lan);
-      // One shorthand per line — the preset letter, never a live-path W.
-      expect(find.text('L ▾'), findsOneWidget);
+      // One shorthand per line — the preset label, never a live-path W.
+      expect(find.text('LAN ▾'), findsOneWidget);
       expect(find.text('W'), findsNothing);
       final title = find.text('Switch relay');
       expect(title, findsOneWidget);
@@ -2077,7 +2078,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(title, findsNothing);
       expect(prefs.relayUrl, net);
-      expect(find.text('N ▾'), findsOneWidget);
+      expect(find.text('NET ▾'), findsOneWidget);
       expect(find.text('Relay updated'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {

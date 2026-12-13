@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
 
+  material_ui: ^1.5.0
   remote_pi_identity:
     path: ../
 

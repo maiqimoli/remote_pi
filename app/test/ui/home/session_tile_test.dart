@@ -1,4 +1,5 @@
 import 'package:app/data/sync/unread_store.dart';
+import '../mui_finders.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
@@ -70,7 +71,7 @@ void main() {
           ),
         );
         final tile = tester.getRect(find.byType(SessionTile));
-        final status = find.byTooltip('online');
+        final status = muiTooltip('online');
         expect(tile.height, inInclusiveRange(48, 52));
         expect(tester.getCenter(nameText).dy, tester.getCenter(status).dy);
         expect(tester.getCenter(modelText).dy, tester.getCenter(status).dy);
@@ -118,7 +119,7 @@ void main() {
         ),
       );
       final name = find.text('project');
-      final indicator = find.byTooltip('offline');
+      final indicator = muiTooltip('offline');
       // Only the avatar letter + name are painted as text; no fake model/date.
       expect(find.byType(Text), findsNWidgets(2));
       expect(tester.getCenter(name).dy, tester.getCenter(indicator).dy);
@@ -170,7 +171,7 @@ void main() {
         expect(tester.widget<Icon>(glyph).color, color);
         expect(tester.getSize(glyph), const Size(16, 16));
         expect(_statusDot(), findsNothing);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(muiTooltip(label), findsOneWidget);
         expect(
           find.bySemanticsLabel(RegExp(RegExp.escape(label))),
           findsOneWidget,
@@ -217,7 +218,7 @@ void main() {
       expect(_statusDot(), findsNothing);
       expect(tester.widget<Icon>(indicator).color, AppColors.dark.success);
       final label = typeLabel == null ? 'online' : '$typeLabel\nonline';
-      expect(find.byTooltip(label), findsOneWidget);
+      expect(muiTooltip(label), findsOneWidget);
       if (typeLabel == null) {
         expect(find.text('terminal'), findsNothing);
         expect(find.bySemanticsLabel(RegExp('terminal')), findsNothing);
@@ -246,7 +247,7 @@ void main() {
     expect(find.byType(Text), findsNWidgets(2));
     expect(find.byIcon(LucideIcons.squareTerminal), findsOneWidget);
     expect(_statusDot(), findsNothing);
-    expect(find.byTooltip('offline'), findsOneWidget);
+    expect(muiTooltip('offline'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('offline')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('terminal')), findsNothing);
   });

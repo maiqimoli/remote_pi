@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A compact link to an attached image. Decode only when the user opens it.
 class ImageBubble extends StatelessWidget {

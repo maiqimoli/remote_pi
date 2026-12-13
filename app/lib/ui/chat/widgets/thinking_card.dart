@@ -1,6 +1,6 @@
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 ///LOCAL(patch): shared "💭 思考流" presentation — dark tinted card with muted
 /// (non-italic) text so reasoning is visually distinct from the markdown

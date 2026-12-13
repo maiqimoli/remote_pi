@@ -1,4 +1,5 @@
 // Plan/30 — InputBar image wiring: attach button gating by vision, preview +
+import '../../mui_finders.dart';
 // remove, send-with-image. Drives a real AttachmentViewModel + fakes.
 
 import 'dart:async';
@@ -11,7 +12,7 @@ import 'package:app/domain/session_state.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -215,7 +216,7 @@ void main() {
     );
     expect(bounds.size, const Size.square(48));
     expect(bounds.left, greaterThan(tester.getRect(send).right));
-    expect(find.byTooltip('Stop'), findsOneWidget);
+    expect(muiTooltip('Stop'), findsOneWidget);
     expect(find.bySemanticsLabel('Stop'), findsOneWidget);
     await tester.tapAt(bounds.bottomRight - const Offset(2, 2));
     await tester.pump();

@@ -6,7 +6,7 @@
 import 'package:app/protocol/protocol.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ExtensionUiRequest _richRequest({String id = 'tool:tc_1'}) =>

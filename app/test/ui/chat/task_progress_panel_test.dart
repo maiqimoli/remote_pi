@@ -5,7 +5,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/chat/widgets/task_progress_panel.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';

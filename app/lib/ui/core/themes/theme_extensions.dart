@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:app/ui/core/themes/app_colors.dart';
 import 'package:app/ui/core/themes/app_typography.dart';

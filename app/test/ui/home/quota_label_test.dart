@@ -2,7 +2,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/home/widgets/quota_sparkline.dart';
 import 'package:app/ui/home/widgets/session_tile.dart' show quotaSuffix;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// plan/77 — the tile quota suffix and the sheet trend summary are localized

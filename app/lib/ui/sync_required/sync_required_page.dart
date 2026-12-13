@@ -4,7 +4,7 @@ import 'package:app/config/dependencies.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 

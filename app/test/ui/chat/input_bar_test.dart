@@ -1,13 +1,14 @@
 // Plan/28 Wave C — settings/quick-actions icon visibility in the
 // chat input bar.
 
+import '../mui_finders.dart';
 import 'dart:async';
 
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -298,7 +299,7 @@ void main() {
         expect(find.byKey(const Key('composer-model')), findsNothing);
         expect(find.byKey(const Key('composer-relay')), findsNothing);
         expect(retry.hitTestable(), findsOneWidget);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(muiTooltip(label), findsOneWidget);
         expect(find.bySemanticsLabel(label), findsOneWidget);
         final retryRect = tester.getRect(retry);
         expect(retryRect.size, const Size.square(48));
@@ -486,7 +487,7 @@ void main() {
         expect(glyph, findsOneWidget);
         expect(tester.getSize(glyph), const Size.square(18));
         expect(find.text(label), findsNothing);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(muiTooltip(label), findsOneWidget);
         expect(find.bySemanticsLabel(label), findsOneWidget);
         final colors = tester.element(action).colors;
         expect(face, findsOneWidget);
@@ -516,7 +517,7 @@ void main() {
             tester.widget<AnimatedContainer>(face).decoration! as BoxDecoration;
         expect(disabledFace.color, colors.muted.withValues(alpha: 0.3));
         expect(disabledFace.boxShadow, isNull);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(muiTooltip(label), findsOneWidget);
         await tester.tap(action);
         await pump(hasTarget: false);
         expect(tester.widget<IconButton>(action).onPressed, isNull);
@@ -695,7 +696,7 @@ void main() {
       expect(bounds.left, greaterThan(tester.getRect(send).right));
       expect(bounds.right, lessThanOrEqualTo(width));
       expect(fieldRect.width, greaterThan(28)); // More than the text padding.
-      expect(find.byTooltip(label), findsOneWidget);
+      expect(muiTooltip(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
       final glyph = find.descendant(
         of: stop,

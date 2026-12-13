@@ -2,7 +2,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/routing/adaptive.dart' show kMaxContentWidth;
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/home/states/home_state.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// Plan-38 Fase 3 — presence filter for the Home list. A 3-pill segmented

@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:gpt_markdown/custom_widgets/markdown_config.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -53,10 +52,15 @@ class AgentMarkdown extends StatelessWidget {
       data,
       style: typo.mono,
       onLinkTap: (url, _) => _openLink(context, url),
-      // Inline `code` — subtle highlight, keeps the baseline.
-      highlightBuilder: (context, text, style) => Text(
-        text,
+      // Inline `code` — subtle highlight, keeps the baseline. Span form:
+      // selectable, wraps on the baseline (highlightBuilder was deprecated).
+      inlineCodeBuilder: (context, code, style, codeStyle) => CodeTextSpan(
+        text: code,
         style: typo.mono.copyWith(
+          color: colors.highlight,
+          backgroundColor: colors.codeBg,
+        ),
+        codeStyle: codeStyle.copyWith(
           color: colors.highlight,
           backgroundColor: colors.codeBg,
         ),

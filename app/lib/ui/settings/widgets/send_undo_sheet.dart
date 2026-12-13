@@ -1,7 +1,7 @@
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pick an undo window (0 = no undo).
 ///

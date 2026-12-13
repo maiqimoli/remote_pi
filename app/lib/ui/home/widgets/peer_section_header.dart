@@ -1,6 +1,6 @@
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Per-pairing section header on the Home list (one per Pi). Shows the device
 /// label (nickname → sessionName → epk prefix). The old `via <harness>`

@@ -3,7 +3,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/relay_error_l10n.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/onboarding/states/onboarding_state.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// Empty custom URL is allowed — onboarding treats it as "use default

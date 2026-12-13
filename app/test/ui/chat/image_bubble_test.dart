@@ -1,9 +1,10 @@
 import 'dart:convert';
+import '../mui_finders.dart';
 
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/widgets/image_bubble.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 2×1 PNG, so we can exercise the codec and the contain preview.
@@ -88,7 +89,7 @@ void main() {
     await two.up();
     await one.up();
 
-    await tester.tap(find.byTooltip('Close'));
+    await tester.tap(muiTooltip('Close'));
     await tester.pumpAndSettle();
     expect(viewer, findsNothing);
     expect(scroll.offset, 525);
@@ -172,7 +173,7 @@ void main() {
       }
       expect(broken, findsOneWidget);
       expect(find.text('Image failed to load'), findsOneWidget);
-      await tester.tap(find.byTooltip('Close'));
+      await tester.tap(muiTooltip('Close'));
       await tester.pumpAndSettle();
       expect(find.text('Image'), findsOneWidget);
       expect(tester.takeException(), isNull);

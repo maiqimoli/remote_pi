@@ -1,5 +1,5 @@
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One selectable option inside [showSettingOptionSheet].
 class SettingOption<T> {

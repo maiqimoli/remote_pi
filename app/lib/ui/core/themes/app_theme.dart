@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:app/ui/core/themes/app_colors.dart';
 import 'package:app/ui/core/themes/app_typography.dart';
@@ -41,7 +41,6 @@ ThemeData _buildTheme({
       surfaceContainerHighest: colors.surface,
       surfaceTint: colors.accent,
       onSurfaceVariant: colors.muted,
-      surfaceVariant: colors.codeBg,
       inverseSurface: colors.text,
       onInverseSurface: colors.bg,
       inversePrimary: colors.accent,

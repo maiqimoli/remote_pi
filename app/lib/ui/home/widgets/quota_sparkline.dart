@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart' show QuotaSnapshot;
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// plan/74 W1 — tiny quota sparkline drawn from the Pi's compact trend
 /// buckets. Deliberately dependency-free (CustomPainter, no chart lib):

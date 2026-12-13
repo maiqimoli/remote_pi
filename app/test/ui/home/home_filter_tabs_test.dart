@@ -5,7 +5,7 @@
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/home/states/home_state.dart';
 import 'package:app/ui/home/widgets/home_filter_tabs.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Plan/57 — full-screen modal rendering an interactive `extension_ui_request`
 /// (ask_user via pi-ask).

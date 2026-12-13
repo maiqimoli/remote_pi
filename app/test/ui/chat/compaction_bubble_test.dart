@@ -4,7 +4,7 @@
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/message_bubble.dart';
 import 'package:app/ui/core/themes/themes.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 

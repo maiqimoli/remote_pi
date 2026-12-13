@@ -1,5 +1,5 @@
 import 'package:app/routing/adaptive.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Tablet split-view fix: the Quick Actions sheet is a modal route on the
 /// detail-pane navigator. Switching the selected session (master list) swaps

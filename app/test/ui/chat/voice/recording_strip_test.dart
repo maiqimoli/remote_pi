@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/chat/voice/widgets/recording_strip.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
