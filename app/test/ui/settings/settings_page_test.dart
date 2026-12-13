@@ -269,7 +269,7 @@ void main() {
       'TUNNEL',
       'NETV6',
     ]);
-    final stripHistory = (Map<dynamic, dynamic> m) => Map.of(m)
+    Map<dynamic, dynamic> stripHistory(Map<dynamic, dynamic> m) => Map.of(m)
       ..remove('prefs.relay_history');
     expect(stripHistory(await store.readAll()), stripHistory(storedBefore));
 

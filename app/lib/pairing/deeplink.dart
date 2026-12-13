@@ -63,7 +63,11 @@ Future<void> handleDeeplinkTarget({
       for (final p in peers) {
         pairs.add((p, await loadRooms(p.remoteEpk)));
       }
-      debugPrint('DEEPLINK poll peers=${peers.length} rooms=' + pairs.map((p) => p.$2.length).join(',') + ' cwds=' + pairs.expand((p) => p.$2.take(3).map((r) => (r.cwd ?? '-'))).join('|'));
+      debugPrint(
+        'DEEPLINK poll peers=${peers.length} '
+        'rooms=${pairs.map((p) => p.$2.length).join(',')} '
+        'cwds=${pairs.expand((p) => p.$2.take(3).map((r) => (r.cwd ?? '-'))).join('|')}',
+      );
       final m = matchRoomByCwd(pairs, target);
       if (m != null) {
         debugPrint('DEEPLINK match room=${m.roomId}');

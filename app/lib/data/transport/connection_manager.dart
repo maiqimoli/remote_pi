@@ -1093,7 +1093,9 @@ class ConnectionManager extends Service {
         final sorted = [...group]..sort(
           (a, b) => b.startedAt.compareTo(a.startedAt),
         );
-        for (final r in sorted.skip(1)) dropped.add(r.roomId);
+        for (final r in sorted.skip(1)) {
+          dropped.add(r.roomId);
+        }
       }
     }
     final nameGroups = <String, List<RoomInfo>>{};
@@ -1114,7 +1116,9 @@ class ConnectionManager extends Service {
         final sorted = [...group]..sort(
           (a, b) => b.startedAt.compareTo(a.startedAt),
         );
-        for (final r in sorted.skip(1)) dropped.add(r.roomId);
+        for (final r in sorted.skip(1)) {
+          dropped.add(r.roomId);
+        }
       }
     }
     if (dropped.isEmpty) return list;

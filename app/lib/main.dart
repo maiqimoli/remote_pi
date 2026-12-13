@@ -115,8 +115,8 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
             m.device,
             false,
           );
-          var _chatOk = false;
-          var _lastBootFix = 0;
+          var chatOk = false;
+          var lastBootFix = 0;
           for (var i = 0; i < 240; i++) {
             await Future.delayed(const Duration(milliseconds: 500));
             var p = '';
@@ -127,8 +127,8 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
             }
             if (p == '/boot' || p == '/sync-required' || p == '/onboarding') {
               final now = DateTime.now().millisecondsSinceEpoch;
-              if (now - _lastBootFix > 4000) {
-                _lastBootFix = now;
+              if (now - lastBootFix > 4000) {
+                lastBootFix = now;
                 debugPrint('DEEPLINK bootfix at $p');
                 try {
                   final r = await injector.get<OwnerIdentityBridge>().boot();
@@ -171,14 +171,15 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
               try {
                 q = _router.routerDelegate.currentConfiguration.uri.path;
               } catch (_) {}
-              if (k == 1 || k == 6 || q == '/chat')
+              if (k == 1 || k == 6 || q == '/chat') {
                 debugPrint('DEEPLINK g$k q=$q');
+              }
               if (q == '/chat') {
-                _chatOk = true;
+                chatOk = true;
                 break;
               }
             }
-            if (_chatOk) break;
+            if (chatOk) break;
             _router.push(
               '/chat',
               extra: {'title': m.title, 'device': m.device, 'online': false},
@@ -189,16 +190,17 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
               try {
                 q = _router.routerDelegate.currentConfiguration.uri.path;
               } catch (_) {}
-              if (k == 1 || k == 6 || q == '/chat')
+              if (k == 1 || k == 6 || q == '/chat') {
                 debugPrint('DEEPLINK k$k q=$q');
+              }
               if (q == '/chat') {
-                _chatOk = true;
+                chatOk = true;
                 break;
               }
             }
-            if (_chatOk) break;
+            if (chatOk) break;
           }
-          debugPrint('DEEPLINK done ok=$_chatOk');
+          debugPrint('DEEPLINK done ok=$chatOk');
         },
       );
     } catch (_) {

@@ -67,7 +67,7 @@ class SyncService extends Service {
   IChannel? _subscribedChannel;
 
   /// LOCAL(20261113-9): live-turn body buffers for the background badge —
-  /// key '<epk>:<room>' → (in_reply_to → body text). Filled by agent_chunk,
+  /// key `<epk>:<room>` → (in_reply_to → body text). Filled by agent_chunk,
   /// consumed (and removed) by the closing agent_done.
   final Map<String, Map<String, StringBuffer>> _bgTurnBuffers = {};
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;

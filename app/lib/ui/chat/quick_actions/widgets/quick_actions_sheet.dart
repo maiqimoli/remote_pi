@@ -286,6 +286,11 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
   /// the connection is about to drop, so tell the user what is happening.
   Future<void> _onRestartDaemon(QuickActionsViewModel vm) async {
     final rootNavigator = Navigator.of(context, rootNavigator: true);
+    // Read the label before the await: after the restart the sheet may be
+    // gone, and reading l10n off a BuildContext across an async gap is
+    // exactly what the lint flags.
+    final restartingLabel =
+        AppLocalizations.of(rootNavigator.context)!.qaRestarting;
     Navigator.of(context).pop();
     final confirm = await showDialog<bool>(
       context: rootNavigator.context,
@@ -347,7 +352,7 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
     widget.messenger.showSnackBar(
       SnackBar(
         content: Text(
-          AppLocalizations.of(rootNavigator.context)!.qaRestarting,
+          restartingLabel,
           style: TextStyle(fontFamily: kMonoFamily),
         ),
       ),
