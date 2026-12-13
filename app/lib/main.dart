@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/config/dependencies.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
@@ -16,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
 import 'package:app/routing/app_router.dart';
 import 'package:app/ui/core/themes/themes.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -53,6 +56,8 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
 
   static const _intentCh = MethodChannel('remotepi/intent');
   bool _deeplinkBusy = false;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  Timer? _connDebounce;
 
   @override
   void initState() {
@@ -67,6 +72,20 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
     });
     // ignore: unawaited_futures
     _runDeeplink();
+    // Plan 123 — network change (WiFi ↔ cellular / LAN enter): redo the
+    // relay walk instead of waiting out the supervisor backoff. The walk
+    // itself no-ops while Online / NoPeer / mid-dial. Debounce 800 ms:
+    // Android often emits two events for one switch.
+    _connSub = Connectivity().onConnectivityChanged.listen((_) {
+      _connDebounce?.cancel();
+      _connDebounce = Timer(const Duration(milliseconds: 800), () {
+        // ignore: unawaited_futures
+        requestRelayRewalkNow(
+          injector.get<ConnectionManager>(),
+          injector.get<Preferences>(),
+        );
+      });
+    });
   }
 
   Future<void> _runDeeplink() async {
@@ -189,6 +208,8 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _connSub?.cancel();
+    _connDebounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     disposeDependencies();
     super.dispose();
