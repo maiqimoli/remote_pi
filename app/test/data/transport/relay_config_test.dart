@@ -63,6 +63,18 @@ void main() {
       expect(relayUrlValidationMessage(url), kRelayUrlInvalidGeneric);
     });
 
+    test('rejects the retired Tencent VPS front door, any port', () {
+      for (final url in const [
+        'http://49.235.25.198:3000',
+        'http://49.235.25.198:8443/',
+      ]) {
+        expect(isValidRelayUrl(url), isFalse, reason: url);
+        expect(relayUrlValidationMessage(url), kRelayUrlInvalidGeneric);
+      }
+      // A lookalike host is not the retired IP.
+      expect(isValidRelayUrl('http://49.235.25.198.example:3000'), isTrue);
+    });
+
     test('rejects stale v6 literals from retired ISP prefixes, any port', () {
       for (final url in const [
         'http://[2408:8215:5019:1430::11]:3000',
@@ -208,6 +220,7 @@ void main() {
         'https://relay-rp1.jacobmoura.work',
         'http://RELAY-RP1.JACOBMOURA.WORK.:3000/',
         'wss://relay-rp1.jacobmoura.work:9443',
+        'http://49.235.25.198:3000',
       ]) {
         const custom = 'https://relay-rp1.jacobmoura.work.example';
         final store = _FakeStore();

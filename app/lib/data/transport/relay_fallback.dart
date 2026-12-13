@@ -98,12 +98,6 @@ void resetRelayFallbackForTest() {
   _rewalkSub = null;
 }
 
-/// TEST (the home relay's IPv4 front door through the VPS) is a
-/// manual-only lane: the automatic walk never lands on it because
-/// that leg is plaintext ws:// (a manual switch can).
-bool _autoWalkable(String url) =>
-    url.trim() != kTestRelayUrl && relayPresetUrl(url) != kTestRelayUrl;
-
 Duration _nextRewalkDelay() {
   var delay = kRelayRewalkAfter;
   for (var i = 0; i < _rewalkBackoffIndex; i++) {
@@ -227,8 +221,9 @@ Future<void> requestRelayRewalkNow(
   );
 }
 
-/// Tries every remembered entry except [current] (TEST excluded —
-/// manual-only, see [_autoWalkable]). Returns true when one came Online.
+/// Tries every remembered entry except [current]. Retired endpoints
+/// (see [isRetiredRelayUrl]) never reach the history, so they are never
+/// walked. Returns true when one came Online.
 Future<bool> _walkCandidates(
   ConnectionManager conn,
   Preferences prefs,
@@ -239,7 +234,6 @@ Future<bool> _walkCandidates(
   final candidates = prefs.relayHistory
       .map((e) => e.url)
       .where((u) => u != current)
-      .where(_autoWalkable)
       .toSet() // dedup, preserves history order (LAN, NET, NETv6, ...)
       .toList();
   for (final url in candidates) {

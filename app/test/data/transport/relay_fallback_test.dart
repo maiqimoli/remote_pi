@@ -16,6 +16,9 @@ const _savedNets = 'https://RELAY.CLAWEDU.XIN.:8443/';
 // resolveRelayUrl normalizes case/trailing slash — the walk and attempts
 // comparisons see the resolved form, so new tests seed this one.
 const _savedNetsResolved = 'https://relay.clawedu.xin:8443';
+// The plaintext v4 front door on the Tencent VPS — retired with the VPS on
+// 2026-12-13 (plan/124). Old installs still have it in their history.
+const _retiredTest = 'http://49.235.25.198:3000';
 const _peer = PeerRecord(
   remoteEpk: 'fixture-peer',
   sessionName: 'Paired fixture',
@@ -176,8 +179,8 @@ void main() {
           reason: 'the dead frozen literal must not rejoin the walk');
       expect(urls, contains(_savedNets));
       expect(urls, contains(kTunnelRelayUrl));
-      expect(urls, isNot(contains(kTestRelayUrl)),
-          reason: 'TEST is no longer a first-class preset (plan/123)');
+      expect(urls, isNot(contains(_retiredTest)),
+          reason: 'the retired plaintext VPS lane is never re-seeded');
       expect(urls, contains(kLanRelayUrl));
     },
   );
@@ -215,13 +218,13 @@ void main() {
   );
 
   test(
-    'the auto walk never lands on the manual-only TEST lane',
+    'the retired plaintext VPS lane is dropped from history and never walked',
     () async {
       FlutterSecureStorage.setMockInitialValues({
         'prefs.relay_url': _savedNetsResolved,
         'prefs.relay_history': jsonEncode([
           {'u': _savedNetsResolved, 'l': 'NET'},
-          {'u': kTestRelayUrl, 'l': 'TEST'},
+          {'u': _retiredTest, 'l': 'TEST'},
           {'u': 'https://backup.test', 'l': 'Backup'},
         ]),
       });
@@ -237,8 +240,12 @@ void main() {
         async.elapse(const Duration(seconds: 15));
         async.flushMicrotasks();
 
+        expect(
+          prefs.relayHistory.map((e) => e.url),
+          isNot(contains(_retiredTest)),
+        );
         final urls = conn.attempts.map((a) => a.$1).toList();
-        expect(urls, isNot(contains(kTestRelayUrl)));
+        expect(urls, isNot(contains(_retiredTest)));
         expect(urls, [
           _savedNetsResolved,
           'https://backup.test',

@@ -31,34 +31,35 @@ const String kDefaultRelayUrl = 'https://relay.clawedu.xin:8443';
 /// cron `/root/clawedu-cloudflare-ddns.sh`). 2026-12-02: the old literal
 /// (`2408:8215:5014:de70::11`) was dead — fixed to the live prefix.
 const String kNetV6RelayUrl = 'http://[2408:8215:501b:1510::11]:3000';
-/// IPv4 front door to the HOME relay (2026-12-11). The Tencent Cloud VPS
-/// (49.235.25.198) has a public IPv4; the home router keeps a reverse SSH
-/// tunnel open to it (VPS:3000 → relay:3000, relay-bridge on the router),
-/// so this URL lands in the same room as NET / LAN / TUNNEL — which is
-/// what v4-only networks need, since NET is AAAA-only and cannot resolve
-/// there. Plain ws:// (no TLS on this leg): it stays a manual-only lane in
-/// relay_fallback.dart so a blocked TLS lane never silently downgrades the
-/// app to cleartext.
-const String kTestRelayUrl = 'http://49.235.25.198:3000';
+/// 2026-12-13: the plaintext IPv4 front door (the Tencent VPS
+/// 49.235.25.198, not renewed) is retired — see [_retiredRelayHosts]. NET's
+/// A record is gone too, so NET is AAAA-only again and v4-only networks are
+/// served by TUNNEL.
 /// Last-resort entry through the VPS TLS front door — the only path that
 /// works from v4-only networks (hotel wifi, carrier CGNAT) where the
 /// direct WAN AAAA is unreachable. Slower (extra TLS + proxy hop), always up.
 ///
 /// 2026-12-12: tunnel.clawedu.xin resolves to the Rainyun box
 /// (38.244.44.29), whose nginx terminates a Let's Encrypt cert and then
-/// re-encrypts to the home relay's own TLS on :8443 across the Tencent VPS
-/// bridge. Plaintext HTTP to the VPS with a domain Host header is killed by
-/// Tencent's unlicensed-domain webblock, hence the double TLS. Replaces the
-/// retired Cloudflare Tunnel endpoint (relay-tunnel.clawedu.xin); TLS now
-/// terminates at 38.244.44.29, unlike the end-to-end NET lane.
+/// re-encrypts to the home relay's own TLS on :8443. Plaintext HTTP to the
+/// VPS with a domain Host header is killed by the unlicensed-domain
+/// webblock, hence the double TLS. Replaces the retired Cloudflare Tunnel
+/// endpoint (relay-tunnel.clawedu.xin); TLS terminates at 38.244.44.29,
+/// unlike the end-to-end NET lane.
+///
+/// 2026-12-13: the backend hop is now 127.0.0.1:8443 on the Rainyun box —
+/// the home router's second reverse-SSH bridge (relay-bridge38) lands the
+/// relay there directly. It no longer depends on the retired Tencent VPS
+/// (plan/124); a handshake costs ~2.5s (overseas RTT inside an ssh tunnel),
+/// which is why this stays the last-resort lane.
 const String kTunnelRelayUrl = 'https://tunnel.clawedu.xin';
 
 // Quick-picker seed order == fallback walk order after the current
 // endpoint fails its probe window: direct first, tunnel last resort,
 // LAN only meaningful at home.
-// TEST (the plaintext v4 front door) is no longer a first-class preset:
-// the lanes are NET / NETV6 / TUNNEL / LAN. Existing history entries keep
-// working via switchTo but are never re-seeded here.
+// The lanes are NET / NETV6 / TUNNEL / LAN. The plaintext v4 front door
+// (TEST) was retired on 2026-12-13 with its VPS: its history entries are
+// dropped on load by [isRetiredRelayUrl].
 const kRelayPresets = {
   kDefaultRelayUrl: 'NET',
   kTunnelRelayUrl: 'TUNNEL',
@@ -66,7 +67,12 @@ const kRelayPresets = {
   kLanRelayUrl: 'LAN',
 };
 
-const _retiredRelayHost = 'relay-rp1.jacobmoura.work';
+const _retiredRelayHosts = [
+  'relay-rp1.jacobmoura.work',
+  // 2026-12-13: the Tencent VPS was not renewed; the IP will be reassigned,
+  // so a stale plaintext entry must never be dialled again.
+  '49.235.25.198',
+];
 
 /// Stale v6 literals from earlier ISP prefixes. The whole /64s are gone
 /// (the PD prefix rotated), so anything under them is dead — drop the
@@ -87,7 +93,7 @@ bool isRetiredRelayUrl(String url) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null) return false;
   final host = _relayHost(uri);
-  return host == _retiredRelayHost ||
+  return _retiredRelayHosts.contains(host) ||
       _retiredV6Prefixes.any(host.startsWith);
 }
 
@@ -200,7 +206,6 @@ String relayShortLabel(String url, String label) {
     kLanRelayUrl => 'LAN',
     kDefaultRelayUrl => 'NET',
     kTunnelRelayUrl => 'T',
-    kTestRelayUrl => 'V',
     _ => label,
   };
 }
