@@ -3172,6 +3172,68 @@ void main() {
       expect(messages(s.epk), isEmpty);
     });
 
+    // LOCAL(20261213-1): a settled local row that predates a truncated
+    // snapshot's window is dead weight — it must not be preserved, or it
+    // pins itself to the newest end of the chat and reappears on every open.
+    test('a truncated snapshot drops settled rows older than its window', () async {
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      s.ch.failUserWrite = true;
+
+      await s.sync.sendMessage('stale attempt');
+      await _settle();
+      final stale = messages(s.epk).single;
+      expect(stale.sendOutcome, UserMsgStatus.unconfirmed);
+
+      final windowStart = stale.ts.add(const Duration(minutes: 5));
+      s.ch.push(
+        SessionHistory(
+          inReplyTo: 'sync-trunc',
+          sessionStartedAt: 0,
+          events: [
+            UserInputEvt(
+              ts: windowStart.millisecondsSinceEpoch,
+              id: 'fresh',
+              text: 'inside the window',
+            ),
+          ],
+          eos: true,
+          truncated: true,
+        ),
+      );
+      await _settle();
+      expect(messages(s.epk).map((r) => r.id), ['fresh']);
+    });
+
+    test('an untruncated snapshot still preserves a settled local row', () async {
+      final s = await setup();
+      addTearDown(s.conn.dispose);
+      addTearDown(s.sync.dispose);
+      s.ch.failUserWrite = true;
+
+      await s.sync.sendMessage('stale attempt');
+      await _settle();
+      final stale = messages(s.epk).single;
+
+      s.ch.push(
+        SessionHistory(
+          inReplyTo: 'sync-plain',
+          sessionStartedAt: 0,
+          events: [
+            UserInputEvt(
+              ts: stale.ts.add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+              id: 'fresh',
+              text: 'inside the window',
+            ),
+          ],
+          eos: true,
+        ),
+      );
+      await _settle();
+      expect(messages(s.epk).map((r) => r.id), contains(stale.id));
+    });
+
     test('deleteUnconfirmedUserMessage refuses a confirmed turn', () async {
       final s = await setup();
       addTearDown(s.conn.dispose);

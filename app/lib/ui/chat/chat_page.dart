@@ -542,6 +542,7 @@ class ChatPage extends StatelessWidget {
         :final messages,
         :final streaming,
         :final currentProviderFailureId,
+        :final historyReady,
       ) =>
         () {
           // Waiting for tokens is a header state, not a message or separator.
@@ -555,6 +556,7 @@ class ChatPage extends StatelessWidget {
           return _MessageList(
             key: ValueKey((peer?.remoteEpk, peer?.roomId)),
             messages: messages,
+            historyReady: historyReady,
             hideToolCalls: hideToolCalls,
             streaming: visibleStream,
             currentProviderFailureId: currentProviderFailureId,
@@ -761,6 +763,10 @@ typedef _MessageRow = ({ChatMessage message, int count, bool historical});
 
 class _MessageList extends StatefulWidget {
   final List<ChatMessage> messages;
+
+  /// LOCAL(20261213-1): false until the first server snapshot for this room
+  /// has been applied. Cached rows are held back while false.
+  final bool historyReady;
   final bool hideToolCalls;
   final StreamingMessage? streaming;
   final String? currentProviderFailureId;
@@ -771,6 +777,7 @@ class _MessageList extends StatefulWidget {
   const _MessageList({
     super.key,
     required this.messages,
+    this.historyReady = true,
     required this.hideToolCalls,
     required this.streaming,
     required this.currentProviderFailureId,
@@ -1029,6 +1036,18 @@ class _MessageListState extends State<_MessageList> {
 
   @override
   Widget build(BuildContext context) {
+    // LOCAL(20261213-1): the sync has not landed yet, so whatever Hive holds
+    // is last session's window — showing it makes stale rows flash on open.
+    if (!widget.historyReady) {
+      _showJump = false;
+      return const Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
     final hasVisibleHistory = _hasVisibleHistory ??= widget.hideToolCalls
         ? widget.messages.any((m) => m is! ToolEvent)
         : widget.messages.isNotEmpty;

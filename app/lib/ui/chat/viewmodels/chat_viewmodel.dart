@@ -75,6 +75,14 @@ class ChatViewModel extends ViewModel<ChatState> {
   bool _historyTruncated = false;
   StreamSubscription<void>? _truncSub;
 
+  // LOCAL(20261213-1): gate the first paint on the first applied snapshot so
+  // a stale local window never flashes while the sync is still in flight.
+  // The timer is the offline fallback — an unreachable peer must not leave
+  // the chat on a spinner forever.
+  bool _historyReady = true;
+  StreamSubscription<String?>? _historyAppliedSub;
+  Timer? _historyReadyFallback;
+
   ChatViewModel(this._read, this._sync, this._conn, this._prefs, this._storage)
     : super(const ChatReady(messages: [])) {
     // Plan/32f — do NOT seed _streaming/_working from the shared SyncService
@@ -226,6 +234,26 @@ class ChatViewModel extends ViewModel<ChatState> {
       _recompute();
     });
 
+    // LOCAL(20261213-1): hold cached rows back until this room's first
+    // snapshot lands (or the fallback fires).
+    _historyAppliedSub?.cancel();
+    _historyReadyFallback?.cancel();
+    _historyReady = _sync.hasAppliedHistory(epk, roomId);
+    _historyAppliedSub = _sync.historyAppliedChanges.listen((key) {
+      if (key != null && key != '$epk:$roomId') return;
+      if (_historyReady) return;
+      _historyReady = true;
+      _historyReadyFallback?.cancel();
+      _recompute();
+    });
+    if (!_historyReady) {
+      _historyReadyFallback = Timer(const Duration(milliseconds: 1500), () {
+        if (_historyReady) return;
+        _historyReady = true;
+        _recompute();
+      });
+    }
+
     _bootstrapping = false;
     _sync.requestSync();
     _recompute();
@@ -351,6 +379,7 @@ class ChatViewModel extends ViewModel<ChatState> {
           ? _sync.currentProviderFailureId
           : null,
       historyTruncated: _historyTruncated,
+      historyReady: _historyReady,
       isOffline: isOffline,
       pairingRevoked: _pairingRevoked,
       peerOfflineReason: _peerOfflineReason,
@@ -479,6 +508,8 @@ class ChatViewModel extends ViewModel<ChatState> {
     _attachHeartbeat?.cancel();
     _msgsSub?.cancel();
     _runtimeSub?.cancel();
+    _historyAppliedSub?.cancel();
+    _historyReadyFallback?.cancel();
     _streamingSub?.cancel();
     _workingSub?.cancel();
     _queuedSub?.cancel();

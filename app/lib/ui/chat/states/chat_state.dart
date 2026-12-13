@@ -28,6 +28,11 @@ class ChatReady extends ChatState {
 
   /// The Pi only sent the most recent history events for this room.
   final bool historyTruncated;
+
+  /// LOCAL(20261213-1): false until the first server snapshot for this room
+  /// has been applied in this process. The chat holds the cached rows back
+  /// while false so a stale local window never flashes on open.
+  final bool historyReady;
   final bool isOffline; // true → input disabled, banner visible
   // True once the Mac signalled this device is no longer in peers.json
   // (relay returned an `unknown_peer` error). Stays true until the user
@@ -70,6 +75,7 @@ class ChatReady extends ChatState {
     this.streaming,
     this.currentProviderFailureId,
     this.historyTruncated = false,
+    this.historyReady = true,
     this.isOffline = false,
     this.pairingRevoked = false,
     this.peerOfflineReason,
@@ -84,6 +90,7 @@ class ChatReady extends ChatState {
     List<ChatMessage>? messages,
     StreamingMessage? streaming,
     bool? historyTruncated,
+    bool? historyReady,
     bool? isOffline,
     bool? pairingRevoked,
     String? peerOfflineReason,
@@ -102,6 +109,7 @@ class ChatReady extends ChatState {
     streaming: clearStreaming ? null : (streaming ?? this.streaming),
     currentProviderFailureId: currentProviderFailureId,
     historyTruncated: historyTruncated ?? this.historyTruncated,
+    historyReady: historyReady ?? this.historyReady,
     isOffline: isOffline ?? this.isOffline,
     pairingRevoked: pairingRevoked ?? this.pairingRevoked,
     peerOfflineReason: clearPeerOffline
@@ -127,6 +135,7 @@ class ChatReady extends ChatState {
       other.streaming == streaming &&
       other.currentProviderFailureId == currentProviderFailureId &&
       other.historyTruncated == historyTruncated &&
+      other.historyReady == historyReady &&
       other.isOffline == isOffline &&
       other.pairingRevoked == pairingRevoked &&
       other.peerOfflineReason == peerOfflineReason &&

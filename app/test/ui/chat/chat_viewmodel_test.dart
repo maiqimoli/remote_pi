@@ -172,7 +172,14 @@ void main() {
       expect(state.messages, same(messages));
       expect(state.historyTruncated, truncated);
     }
-    expect(flags, [true, false]);
+    // LOCAL(20261213-1): the first snapshot also flips historyReady, which
+    // emits its own notify — compare the flag transitions, not the raw
+    // notification count.
+    final transitions = <bool>[];
+    for (final f in flags) {
+      if (transitions.isEmpty || transitions.last != f) transitions.add(f);
+    }
+    expect(transitions, [true, false]);
   });
 
   test('density step 4: resends a wire-correlated prompt once, only in its room', () async {

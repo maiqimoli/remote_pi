@@ -52,6 +52,13 @@ class SyncService extends Service {
   final StreamController<String?> _truncatedController =
       StreamController<String?>.broadcast();
 
+  // LOCAL(20261213-1): rooms whose snapshot has been applied at least once
+  // in this process. ChatPage holds the cached rows back until then, so a
+  // stale local window never flashes on open.
+  final Set<String> _historyAppliedRooms = {};
+  final StreamController<String?> _historyAppliedController =
+      StreamController<String?>.broadcast();
+
   StreamSubscription<ConnectionStatus>? _connSub;
   StreamSubscription<ServerMessage>? _msgSub;
   StreamSubscription<BackgroundMessage>? _bgSub;
@@ -185,6 +192,13 @@ class SyncService extends Service {
   bool isTruncated(String epk, String room) =>
       _truncatedRooms.contains('$epk:$room');
   Stream<String?> get truncatedChanges => _truncatedController.stream;
+
+  /// LOCAL(20261213-1): true once a server snapshot has landed for this room
+  /// in this process — the cached Hive rows can be trusted after that.
+  bool hasAppliedHistory(String epk, String room) =>
+      _historyAppliedRooms.contains('$epk:$room');
+  Stream<String?> get historyAppliedChanges =>
+      _historyAppliedController.stream;
 
   // Streaming — in-memory only (#7).
   final StringBuffer _chunkBuffer = StringBuffer();
@@ -1465,12 +1479,23 @@ class SyncService extends Service {
       // Preserve local user rows the Pi hasn't confirmed — still pending, or
       // already settled as not sent / unconfirmed (Plan/93): a snapshot
       // without their id says nothing about them.
+      // Plan/1xx — a truncated snapshot means the server window starts at
+      // rows.first; anything older is gone from the Pi branch (a compacted
+      // session keeps only its post-compaction tail). A settled local row
+      // (notSent / unconfirmed / typed failure) that predates that window is
+      // dead weight: preserving it pins it to the newest end of the chat
+      // forever, so it reappears on every open. Drop those, but never a row
+      // that is still in flight and never when the window is not truncated.
+      final windowStart = h.truncated && rows.isNotEmpty ? rows.first.ts : null;
       final preserved = <MessageRecord>[];
       for (final v in box.values) {
         final r = MessageRecord.fromJson(_coerce(v));
         if (((r.role == MsgRole.user && (r.pending || r.sendOutcome != null)) ||
                 r.failureTurnId != null) &&
             !historyIds.contains(_key(r.role, r.id))) {
+          if (windowStart != null && !r.pending && r.ts.isBefore(windowStart)) {
+            continue;
+          }
           preserved.add(r);
         }
       }
@@ -1550,6 +1575,12 @@ class SyncService extends Service {
     } else if (!nowTruncated && wasTruncated) {
       _truncatedRooms.remove(tKey);
       if (!_truncatedController.isClosed) _truncatedController.add(tKey);
+    }
+    // LOCAL(20261213-1): emit only on the first apply per room in this
+    // process — ChatPage gates its first paint on it.
+    if (_historyAppliedRooms.add(tKey) &&
+        !_historyAppliedController.isClosed) {
+      _historyAppliedController.add(tKey);
     }
   }
 
@@ -2096,5 +2127,6 @@ class SyncService extends Service {
     _workingController.close();
     _queuedController.close();
     _truncatedController.close();
+    _historyAppliedController.close();
   }
 }
