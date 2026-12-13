@@ -79,13 +79,20 @@ abstract final class ProviderFailureDetail {
     final hit = c.contains('quota') ||
         ty.contains('quota') ||
         m.toLowerCase().contains('quota failed') ||
-        m.toLowerCase().contains('insufficient');
+        m.toLowerCase().contains('insufficient') ||
+        // Chinese quota exhaustion wording (e.g. ZCode/中转站 failures
+        // wrapped as invalid_request_error): no free text is echoed —
+        // the fixed phrase below is the only output.
+        m.contains('额度已用尽') ||
+        m.contains('额度已耗尽') ||
+        m.contains('余额不足') ||
+        m.contains('套餐额度');
     if (!hit) return null;
     final amounts = _quotaAmounts.firstMatch(m);
     if (amounts != null) {
       return '额度不足：余额 ${amounts[1] ?? ''}，需 ${amounts[2] ?? ''}';
     }
-    return '额度不足';
+    return 'provider 额度已用尽，请切换模型或充值';
   }
 
   static final _rateLimit = RegExp(r'rate[\s_-]?limit|too many requests', caseSensitive: false);
@@ -134,10 +141,21 @@ abstract final class ProviderFailureDetail {
   /// Provider-side channel exhaustion: either every channel for the model is
   /// busy, or the key's group has no channel for that model at all.
   static String? _channelReason(Object? reason, String? typeStr) {
-    if (reason is! String || typeStr != null) return null;
+    if (reason is! String) return null;
     if (reason.contains('渠道并发已满') || reason.contains('无可用渠道')) {
       return reason;
     }
+    // Concurrency exhaustion arriving under a typed error (e.g. ZCode
+    // "user concurrency limit exceeded" wrapped as invalid_request_error):
+    // fixed phrase only — account/terminal details stay out of history.
+    if (reason.contains('并发额度') ||
+        reason.contains('并发上限') ||
+        reason.contains('并发额度被占用') ||
+        reason.contains('concurrency limit')) {
+      return 'provider 并发额度被占用，请稍后再试或换账号';
+    }
+    // The rest of the channel heuristics only apply to untyped failures.
+    if (typeStr != null) return null;
     final hit = _channelFull.firstMatch(reason);
     if (hit == null) return null;
     return hit.group(0)!.toLowerCase().contains('channel') &&
