@@ -19,35 +19,64 @@ Rainyun `38.244.44.29`（海外，ping 188ms）已有 tunnel.clawedu.xin 的 ngi
 1. `/etc/ssh/sshd_config.d/50-gatewayports.conf` → `GatewayPorts clientspecified`
    （38 原本没有这行，默认 `no`，`-R 0.0.0.0:8443` 会绑失败）。`sshd -t` → reload ssh。
 2. `adminops@38:~/.ssh/authorized_keys` 追加一条受限项（备份 `authorized_keys.bak-20261213`）：
-   `restrict,port-forwarding,permitlisten="0.0.0.0:8443",command="sleep 2147483647"` + 路由器桥公钥
+   `restrict,port-forwarding,permitlisten="0.0.0.0:8443",command="cat >/dev/null"` + 路由器桥公钥
+   （2026-12-14 由 `command="sleep 2147483647"` 改过来，备份 `authorized_keys.bak-20261214`：
+   `sleep` 不读 stdin，会话断开后不退出，38 上堆了十几个孤儿；`cat` 靠 stdin EOF 随会话退出，
+   客户端因此必须给 ssh 一个没人写的 FIFO 当 stdin，见路由器侧）
    `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKCF/ptgdW8n4beoLykfenDaVuvegygJvgUJTmTNTfjv router-relay-bridge`。
    只给 8443，不给 3000。
 3. `ufw allow 8443/tcp`（原规则仅 22/80/443/59773/53512，policy DROP）。回滚 `ufw delete allow 8443/tcp`。
 4. `/etc/nginx/sites-available/tunnel.clawedu.xin`：`proxy_pass https://49.235.25.198:8443` →
    `https://127.0.0.1:8443`（备份同目录 `.bak-20261213-49`）。`nginx -t` → reload nginx。
    vhost 自带 `proxy_ssl_verify off`（relay 证书 CN 是 relay.clawedu.xin，与 SNI 不符）。
+5. `/etc/ssh/sshd_config.d/60-clientalive.conf`（2026-12-14）：`ClientAliveInterval 30` + `ClientAliveCountMax 3`，
+   死对端 90s 内回收，`0.0.0.0:8443` 才能及时让给重拨的新会话。影响全机 sshd（默认 0 = 不探活）。
+   回滚：删该文件 + `systemctl reload ssh`。
 
 ### 路由器侧（192.168.31.11，iStoreOS 6.6.119 aarch64）
 - 新增 `/usr/bin/relay-bridge38.sh`：`ssh -y -T -K 30 -I 0 -i /root/.ssh/id_ed25519_vps -p 22`
   → `adminops@38.244.44.29`，只 `-R 0.0.0.0:8443:127.0.0.1:8443`；
   watchdog 每 30s `curl -s -m 20 -k https://38.244.44.29:8443/health`，连续 2 次非 200 才重拨
-  （海外握手 2–3s，沿用 49 那条的 15s/-m 5 窗口会误杀）。
+  （直连 TLS 握手约 0.7s、偶有 SYN 丢包；沿用 49 那条的 15s/-m 5 窗口会误杀）。
+  2026-12-14 重写（旧版留作 `relay-bridge38.sh.bak-20261214`），补了旧版没有的四件事：
+  `logger -t relay-bridge38` 记 `started` / `ssh up` / `probe failed`（code + streak + errormsg）/ `redial` / `ssh gone rc=`；
+  阻塞命令一律 `cmd & wait $!` 并 `trap` TERM/INT（procd 的 stop/restart 能顺手收掉 ssh，不再留孤儿）；
+  `-o ExitOnForwardFailure=yes`（8443 被旧会话占着时立刻退出走 10s 重试，不空跑无转发的会话）；
+  stdin 接没人写的 FIFO `/tmp/relay-bridge38.in`（`exec 3<>` 后 `<&3`），配合 38 侧的 `cat`。
+  04:28 再补（v4）：探活输出分段计时 `tcp= tls= total=` 与 `errormsg`，失败时附一个不经隧道的旁证（直连 `38:22` 的
+  TCP 建连时间 → `path=ok tcp=…` / `path=down`），区分「到 38 的路断了」和「路通但隧道死了」；dbclient 的 stderr 落
+  `/tmp/relay-bridge38.ssherr`，`ssh gone` 那行带 `why=[最后两行]`（退出原因只在这里）。
+- **必须以 gid 65534（nogroup）跑**。路由器上 OpenClash 是 `fake-ip-tun` + `rule` 模式，路由器自身出站默认被 nft
+  `openclash_mangle_output` 打上 mark `0x162` 送进 `utun`；38.244.44.29 不在 `china_ip_route` 里，落在 `Match` 兜底规则，
+  从「FreePool」免费节点出去（12-14 抓到桥会话的 `chains=["🇭🇰 中国香港 (Hong Kong) 130","🆓 FreePool","🚀 手动选择"]`，
+  38 看到的来源是东京 `202.144.192.76`，不是家宽）。OpenClash 对 `skgid 65534` 一律 `return`（它自己的核心就这么跑，
+  `/etc/init.d/openclash` 里 `procd_set_param group "nogroup"`），桥照抄：`/etc/init.d/relay-bridge38` 的 `start_service`
+  加 `procd_set_param user root` + `procd_set_param group nogroup`（备份 `.bak-20261214`）。删掉这两行 = 回到被接管。
+  在路由器上手工验证同理：root 身份直接 `curl` 会被接管（`time_connect` 0.001s 就是特征），要用
+  `start-stop-daemon -S -b -c root:nogroup …` 起一个 nogroup 进程再 curl。
 - 新增 `/etc/init.d/relay-bridge38`（START=99 STOP=10 USE_PROCD=1，respawn 3600 5 0），已 enable + start。
 - `/root/.ssh/known_hosts` 追加 38 的 ed25519 host key
   `AAAAC3NzaC1lZDI1NTE5AAAAIIVS17UhmEcNBUT4YlmRzpmee9n626smWfjEpA6YbA28`。
-- 49 那条 `relay-bridge` **未动**、仍 enabled：NET v4 目前仍走 49，DNS 未改。
+- 49 那条 `relay-bridge`（`-R 3000` + `-R 8443` → `49:3022`）已于 2026-12-13 `stop` + `disable`，残留的 ssh 已 kill，
+  `ubus call service list '{"name":"relay-bridge"}'` 为空。脚本文件没删（`/usr/bin/relay-bridge.sh` 及 `.v1`、
+  `/root/relay-bridge.sh.bak-8443-20261211`），探活仍指向 `49:3000`：**不要再 enable**，除非把探活和 `-R` 一起改掉。
 
 ## 实测数据（家里，curl --noproxy '*'）
 
 | 路径 | TLS 握手 | total |
 |---|---|---|
-| `49.235.25.198:8443`（国内直连桥，NET v4 现状） | 0.010s | **0.017–0.022s** |
-| `38.244.44.29:8443`（海外 ssh 桥，端到端 TLS） | 1.49–3.04s | **2.3–5.0s** |
-| `tunnel.clawedu.xin` 改前（38→49:8443→家） | 0.38–0.43s | 1.12–2.44s |
-| `tunnel.clawedu.xin` 改后（38→127.0.0.1:8443→家） | 0.38–0.44s | 2.3–3.2s |
+| `49.235.25.198:8443`（国内直连桥，NET v4 前门，已退役） | 0.010s | **0.017–0.022s** |
+| `38.244.44.29:8443`（海外 ssh 桥，端到端 TLS，**联通直连**） | 0.69–0.75s | **1.04–1.14s** |
+| `tunnel.clawedu.xin`（38 nginx → `127.0.0.1:8443` → 桥 → 家） | 0.33–0.39s | **1.05–1.15s** |
 
-即：38 当 v4 前门约比 49 慢 **150 倍**；TUNNEL 因为少了一跳（不再经腾讯云）但后段变成跨洋 ssh，
-总时间反而涨了约 2 倍。两条都 200，功能通、延迟差。
+2026-12-14 04:31 复测，5 轮 × 2 个请求全部 200：PC 用 `--interface wlan0` 绑定接口直出（绕开本机 mihomo TUN），
+`tunnel` 用 `--resolve` 指到 38。到 38 的 TCP 建连 0.147–0.188s（RTT 约 150–190ms）。路由器自己的探活同量级：
+`200 tcp=0.15–0.18 tls=0.71–0.76 total=1.06–1.14`。
+
+**更正**：12-13 评估时写的「`38:8443` total 2.3–5.0s、TUNNEL 改后 2.3–3.2s、改后反而涨 2 倍」是桥流量被 OpenClash
+接管、走 FreePool 免费节点时测的，不是 38 的真实表现。改直连后：38 当 v4 前门仍比 49 慢两个数量级
+（约 50 倍，绝对值 1.1s），「不能接 NET v4 前门」的结论不变；TUNNEL 是 1.05–1.15s，和 12-13 的「改前 1.12–2.44s」
+同一水平，没有变慢。
 
 ## Aceite
 
@@ -70,10 +99,73 @@ Rainyun `38.244.44.29`（海外，ping 188ms）已有 tunnel.clawedu.xin 的 ngi
    非一等预设、不参与自动 walk）。路由器 49 那条脚本里的 `-R 3000` 到停用 49 时一起删。
 4. 38 上的桥不是白做：它给 TUNNEL 一条不依赖 49 的后段，也是 v4 的最后兜底（慢但通）。
 
+### Decisões finais（2026-12-13 用户拍板，12-13/14 执行）
+
+上面的 1–4 是评估期的建议，最终以这里为准：
+
+- **49 不续费**，到期即弃，不另买国内机。决定 1 作废。
+- **NET v4 道下掉**：Cloudflare 上 `relay.clawedu.xin` 的 A 记录（`49.235.25.198`，id `8135df685427824468353fb67e004428`）
+  已删除，NET 变 AAAA-only（`2408:8214:501c:6c40::11`；DDNS 脚本只维护 AAAA，不会把 A 建回）。
+  纯 v4 网络由 TUNNEL 覆盖（`38:443` nginx → `127.0.0.1:8443` → 家），`38:8443` 是 v4 的最后兜底。
+  代价：v4-only 网络下 TUNNEL 握手 2–5s（原 49 直连 0.02s）。
+- **TUNNEL 后段保持 38 → `127.0.0.1:8443`**（决定 2 照旧）。
+- **`relay-test` / `p2wlan-live-*` 不迁**，随 49 消亡。核实过没有依赖：Remote-pi 的 app / pi-extension / relay 代码、
+  plan、`~/.pi/agent` 配置都不引用 `:13000`；P2WLan 本机配置的 `server_url` 是 `https://youjia.clawedu.xin`，
+  源码与文档里没有 49。需要时在别处重建。
+- **app 侧 TEST 预设退役**：`kTestRelayUrl` 删除，`49.235.25.198` 进 `_retiredRelayHosts`（commit `8d6d0a1d`；
+  `flutter analyze` 0 issue，`flutter test` 840 全过）。
+
+## 稳定性修复（2026-12-14）
+
+**更正**：评估期写过「5.5 小时只重拨 1 次」，是错的。38 的 journal 里 `Accepted publickey for adminops` 显示
+12-13 22:24 – 12-14 03:23 之间桥会话重建了十几次（00:32、01:05、01:30、01:34、01:40、01:42、01:55、02:18、
+02:20、02:20、02:21、02:30、03:23 …），每次 = TUNNEL / v4 中断 12–130s。当时只看了路由器上 ssh 进程的
+PID 递增，没看服务端。
+
+两个结构性缺陷（都会让 8443 被占、重拨绑不上）：
+
+- 38 侧 forced command 是 `sleep 2147483647`：无 pty 会话断开时它收不到 SIGHUP、也不读 stdin，永远不退出；
+  sshd 又没开 ClientAlive（默认 0），死对端要等约 2h 的 TCP keepalive 才回收。清理时 38 上有 17 个 ppid=1 的孤儿 `sleep`。
+- 路由器侧旧 wrapper 没有 trap：procd `stop`/`restart` 只杀 wrapper，子 `ssh` 变孤儿继续占着 8443；
+- **桥流量本身走的是 OpenClash 免费节点**（第三个缺陷，前两个修完才暴露）：12-14 发现路由器 → 38 的 `ssh -R` 被
+  `fake-ip-tun` 接管，从 FreePool 的香港免费节点出去（38 上看到的桥会话来源是东京 `202.144.192.76`，不是家宽）。
+  免费节点一抖隧道就断，这最可能就是夜里十几次重建的直接原因，也是当时「38:8443 握手 1.5–3s」的来源。
+  之前写「路由器 → 38 直连、不经 utun」是错的：不带 mark 的 `ip route get` 显示走 `br-lan`，但出站包实际被 nft
+  打了 mark `0x162`（`ip route get 38.244.44.29 mark 0x162` → `dev utun table 354`）。修法见路由器侧的 gid nogroup。
+
+修法即 38 侧第 2、5 项、路由器侧的重写，以及 `relay-bridge38` 以 gid nogroup 运行。验证（04:16–04:17）：
+
+- [x] `start` → `logread` 出现 `started` / `ssh up pid=443`；38 上 `0.0.0.0:8443` 由新 sshd-session 持有，子进程是 `cat`；
+      路由器 → `38:8443/health` 200（1.4–1.5s），`tunnel.clawedu.xin/health` 200（1.4–1.6s）。
+- [x] `stop` → 日志 `stopping: closing ssh 443`；路由器上无 `relay-bridge38.sh` / 指向 38 的 ssh 残留；
+      38 上监听立即消失、无孤儿 `cat`。`start` → 12s 内恢复 200。
+- [x] 抖动的触发原因 → 最可能是桥流量被 OpenClash 接管去走免费节点（上面第三个缺陷）。旧日志缓冲只有 990 行、
+      旧脚本不记日志，夜里的现场已丢，所以是「最可能」而非确证。改直连后的观测（04:24:58 切换）：
+      - 第一条会话 30s 后 `rc=1` 退出（当时还是旧日志格式，没有 `why=`；同一时段直连探测有 SYN 25s 无应答、
+        一次 TLS 失败），10s 后重拨，之后到 04:28:40 正常。
+      - 04:28:40 换 v4 重启后自发重拨 0 次、探活失败 0 次（截至 04:43）。
+      - 演练（04:36:36）：在 38 上 kill 掉桥会话的远端 `cat` → 隧道继续通了约 20s，04:36:58 dbclient 退出，
+        日志 `ssh gone pid=26192 rc=143 why=[Terminated ]`，10s 后重拨，04:37:08 `ssh up`，探活回到 200（total 1.12s）。
+        另起一条同样的会话单测：远端命令被杀后 dbclient 1s 内退出、stderr 就是 `Terminated`、rc=143。
+        即远端侧挂掉时 TUNNEL / v4 中断约 32s 后自愈，且 `why=` 能记下原因。
+      - 切换后头 40 秒直连有过一阵丢包，之后 10 轮采样全部正常：到 38 的 TCP 建连 0.147–0.187s，
+        ping 0% 丢包、RTT 184–187ms。
+
 ## 未决 / 下一步
 
-- [ ] 49 的到期日与续费价：如果只差十几块，续下来继续当 v4 前门 + 承载 relay-test / p2wlan-live-*。
-- [ ] `relay-test.service`、`p2wlan-live-control.service`、`p2wlan-live-relay.service` 是否还要保留（与 49 同生共死）。
-- [ ] 若确定不续 49：`relay.clawedu.xin` 的 A 记录改 38（接受 2–5s），或直接下掉 NET v4 道，
-      让 TUNNEL / NETV6 / LAN 覆盖；同时改 `relay-bridge.sh` 的探活与 `-R 3000`，再停 49 桥。
-- [ ] app 侧：relay history 里的 TEST chip 长按删除；`kTestRelayUrl` 字面量可留（不参与 walk）。
+- [x] 49 续不续 → 不续（用户 2026-12-13 决定）。到期日没核实：49 的 ssh（`:3022` / `:22`）自 12-14 起连不上
+      （`kex_exchange_identification: Connection closed by remote host`），要去腾讯云控制台看。
+- [x] `relay-test` / `p2wlan-live-*` → 不迁，随 49 消亡。
+- [x] A 记录 → 直接下掉 NET v4 道（不是改 38）；49 桥已 stop + disable。
+- [x] app 侧 → TEST 预设连同 `kTestRelayUrl` 一起删了（commit `8d6d0a1d`）。设备上现装的 4060 不含这次改动，
+      装下一个包后 TEST chip 在加载时自动被丢弃（`preferences.dart` 的 `isRetiredRelayUrl` 过滤），不用手动删。
+- [ ] 桥稳定性观察（长期，目前只有十几分钟的样本）：路由器 `logread` 保留很短（见下一条），权威记录在 38 上：
+      `sudo journalctl -u ssh | grep "Accepted publickey for adminops from 123.128.47.67"`，每次 = 一次拨号；
+      再对照路由器 `logread | grep relay-bridge38` 的 `ssh gone … why=[…]` 与 `probe failed … path=` 判定原因。
+      来源若不是 `123.128.47.67`，说明又被 OpenClash 接管了。
+- [ ] （顺带发现，未处理）路由器 `logread` 只留几分钟的原因：`/root/mihomo-kele` 那个核心（pid 8660）在 syslog 里狂刷
+      `[TCP] dial EG-TH 192.168.31.30:39976 --> zcode.z.ai:443 error: 82.38.31.195:8080 connect error`
+      ——192.168.31.30 那块板的流量被分到一个已经失效的免费节点。
+
+- [ ] 路由器自身解析 `tunnel.clawedu.xin` 为 NXDOMAIN（OpenClash `clash_meta` DNS `127.0.0.1#7874` 的假象；
+      `@223.5.5.5` / `@192.168.31.1` 都正确）。桥探活用 IP 字面量不受影响，LAN 客户端用主路由做 DNS 也不受影响；未处理。
