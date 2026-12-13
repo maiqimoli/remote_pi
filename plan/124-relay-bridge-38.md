@@ -158,8 +158,13 @@ PID 递增，没看服务端。
 - [x] `relay-test` / `p2wlan-live-*` → 不迁，随 49 消亡。
 - [x] A 记录 → 直接下掉 NET v4 道（不是改 38）；49 桥已 stop + disable。
 - [x] app 侧 → TEST 预设连同 `kTestRelayUrl` 一起删了（commit `8d6d0a1d`）。设备上现装的 4060 不含这次改动，
-      装下一个包后 TEST chip 在加载时自动被丢弃（`preferences.dart` 的 `isRetiredRelayUrl` 过滤），不用手动删。
-- [ ] 桥稳定性观察（长期，目前只有十几分钟的样本）：路由器 `logread` 保留很短（见下一条），权威记录在 38 上：
+      装下一个包后 TEST chip 在加载时自动被丢弃（`preferences.dart` 的 `isRetiredRelayUrl` 过滤），不用手动删。不为它单独出包：并进下一次发版（bump 到 1.2.14+4061；用户 12-14 决定）。
+      迁移后实机复核（12-14 04:53）：6T 上现装的 4060 冷启动后首屏「Relay 已连接 NET」。该机的流量先经它自己的
+      TUN 代理（fake-ip，socket 对端是 198.18.0.4:8443），设备上看不到最终出口；但 49 的 8443 已拒连，所以只能是
+      经 AAAA 到家。平板当时 App 在后台，未复核。
+- [ ] 桥稳定性观察（长期；v4 上线后头 36 分钟的样本：04:28:40–05:04:48 自发重拨 0 次、探活失败 0 次，
+      38 上桥钥匙的拨号只有 04:28:42 起拨与 04:37:10 演练后重拨两次，探活稳定在 `200 total≈1.1–1.2s`；过夜表现未验证）。
+      路由器 `logread` 保留很短（见下一条），权威记录在 38 上：
       `sudo journalctl -u ssh | grep "Accepted publickey for adminops from 123.128.47.67"`，每次 = 一次拨号；
       再对照路由器 `logread | grep relay-bridge38` 的 `ssh gone … why=[…]` 与 `probe failed … path=` 判定原因。
       来源若不是 `123.128.47.67`，说明又被 OpenClash 接管了。
