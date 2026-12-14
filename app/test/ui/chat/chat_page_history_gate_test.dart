@@ -279,12 +279,35 @@ void main() {
       });
 
       // An unreachable peer never sends session_history: the chat must not
-      // sit on a spinner forever.
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect((vm.state as ChatReady).historyReady, isFalse);
-
-      await Future<void>.delayed(const Duration(milliseconds: 1600));
-      expect((vm.state as ChatReady).historyReady, isTrue);
+      // sit on a spinner forever. The gate is a real 1500 ms timer, so
+      // asserting after fixed wall-clock sleeps raced it under load (a 120 ms
+      // sleep could overshoot 1500 ms and flip the first expect). Sample the
+      // state instead: the gate must be OBSERVED closed at some point, and
+      // must then open on its own.
+      var sawClosedGate = false;
+      final started = DateTime.now();
+      const budget = Duration(seconds: 20);
+      while (DateTime.now().difference(started) < budget) {
+        final state = vm.state;
+        if (state is ChatReady) {
+          if (!state.historyReady) {
+            sawClosedGate = true;
+          } else if (sawClosedGate) {
+            break;
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(
+        sawClosedGate,
+        isTrue,
+        reason: 'the gate must hold while no snapshot has arrived',
+      );
+      expect(
+        (vm.state as ChatReady).historyReady,
+        isTrue,
+        reason: 'the fallback timer must open the gate without a snapshot',
+      );
     },
   );
 }

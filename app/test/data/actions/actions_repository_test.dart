@@ -79,6 +79,20 @@ _setup({Duration timeout = const Duration(seconds: 5)}) async {
   return (repo: repo, cm: cm, ch: ch);
 }
 
+/// Room snapshots go through a `Timer(Duration.zero)` debounce plus a
+/// broadcast microtask even when `emitDebounce` is zero, so a fixed
+/// sleep loses that race on a cold isolate. Poll the observable state
+/// instead (mirrors `waitForCond` in home_viewmodel_test.dart).
+Future<void> waitForCond(
+  bool Function() cond, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (!cond() && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+  }
+}
+
 void main() {
   group('catalogue freshness controlled clock', () {
     test(
@@ -597,7 +611,9 @@ void main() {
         final s = await _setup();
         // Prime the cache.
         final firstFuture = s.repo.listModels();
-        await Future<void>.delayed(const Duration(milliseconds: 1));
+        await waitForCond(
+          () => s.ch.sent.whereType<ListModels>().isNotEmpty,
+        );
         final firstSent = s.ch.sent.whereType<ListModels>().single;
         const opus = WireModel(
           id: 'claude-opus-4-7',
@@ -630,7 +646,12 @@ void main() {
             model: 'claude-opus-4-7',
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        // Wait for the announced model to land before switching it, so the
+        // repository really sees `opus -> gpt-4o` instead of one merged
+        // emission with no previous knowledge to compare against.
+        await waitForCond(
+          () => s.repo.activeRoomMeta.model == 'claude-opus-4-7',
+        );
         s.ch.pushControl(
           const RoomMetaUpdated(
             peer: 'epk_actions',
@@ -640,12 +661,14 @@ void main() {
             hasThinking: false,
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await waitForCond(() => s.repo.activeRoomMeta.model == 'gpt-4o');
 
         // Cache should be busted: third listModels triggers a fresh
         // network call.
         final third = s.repo.listModels();
-        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await waitForCond(
+          () => s.ch.sent.whereType<ListModels>().length >= 2,
+        );
         final newSends = s.ch.sent.whereType<ListModels>().toList();
         expect(
           newSends.length,
