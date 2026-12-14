@@ -133,6 +133,29 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Plan 126 #6 — message notifications. Policy lives in Dart
+        // (BackgroundMessageBridge: background only, non-active room only);
+        // this side just paints, so no callback channel is needed.
+        val message = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/message")
+        message.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "show" -> {
+                    MessageBridge.notify(
+                        this,
+                        call.argument<String>("id") ?: "",
+                        call.argument<String>("title"),
+                        call.argument<String>("message"),
+                    )
+                    result.success(true)
+                }
+                "cancel" -> {
+                    MessageBridge.cancel(this, call.argument<String>("id") ?: "")
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         // Plan 93 — display name of this device, for the label under messages
         // sent from this App. Never forwarded to the Relay or Pi. Needs no
         // permission; null when the OS exposes no name.

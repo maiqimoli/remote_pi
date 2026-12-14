@@ -937,6 +937,41 @@ void main() {
   );
 
   test(
+    'background agent messages reach the notification stream (plan 126 #6)',
+    () async {
+      final s = await setup();
+      final seen = <BackgroundAgentMessage>[];
+      final sub = s.sync.backgroundMessages.listen(seen.add);
+      addTearDown(sub.cancel);
+
+      s.ch.pushBackground(
+        BackgroundMessage(
+          room: 'roomB',
+          msg: AgentMessage(inReplyTo: 'r1', text: 'bg hello'),
+        ),
+      );
+      await _settle();
+      expect(seen, hasLength(1));
+      expect(seen.single.room, 'roomB');
+      expect(seen.single.epk, s.epk);
+      expect(seen.single.preview, 'bg hello');
+
+      // The active room stays silent: the chat is already on screen.
+      s.ch.pushBackground(
+        BackgroundMessage(
+          room: 'main',
+          msg: AgentMessage(inReplyTo: 'r2', text: 'active room'),
+        ),
+      );
+      await _settle();
+      expect(seen, hasLength(1));
+
+      s.sync.dispose();
+      s.conn.dispose();
+    },
+  );
+
+  test(
     'background live turns (agent_chunk + agent_done) badge unread (LOCAL 20261113-9)',
     () async {
       final s = await setup();

@@ -221,6 +221,12 @@ class SyncService extends Service {
   final StreamController<ExtensionUiRequest> _extensionUiController =
       StreamController<ExtensionUiRequest>.broadcast();
 
+  // Plan/126 — background agent messages, for OS-level notifications when the
+  // app is in the background and the room is not the active one. Never
+  // persisted; unread accounting stays in [UnreadStore].
+  final StreamController<BackgroundAgentMessage> _bgMsgController =
+      StreamController<BackgroundAgentMessage>.broadcast();
+
   List<QueuedMsg> _queuedMessages = const [];
   final StreamController<List<QueuedMsg>> _queuedController =
       StreamController<List<QueuedMsg>>.broadcast();
@@ -280,6 +286,12 @@ class SyncService extends Service {
   /// a full-screen modal and replies via [respondExtensionUi].
   Stream<ExtensionUiRequest> get extensionUiRequestStream =>
       _extensionUiController.stream;
+
+  /// Plan/126 — fires for agent messages arriving while the user is looking at
+  /// another room (see [_onBackgroundMessage]). Consumed by the Android
+  /// notification bridge; carries just enough to render a heads-up.
+  Stream<BackgroundAgentMessage> get backgroundMessages =>
+      _bgMsgController.stream;
   List<QueuedMsg> get queuedMessages => _queuedMessages;
   String? get queuedText =>
       _queuedMessages.isEmpty ? null : _queuedMessages.first.text;
@@ -985,12 +997,19 @@ class SyncService extends Service {
         if (preview.isEmpty) return;
         // ignore: discarded_futures
         _unread.record(epk, bg.room, preview);
+        _bgMsgController.add(
+          BackgroundAgentMessage(epk: epk, room: bg.room, preview: preview),
+        );
         break;
       case AgentMessage(:final text):
         final epk = sender ?? originEpk ?? _activeEpk;
         if (epk == null) return;
         // ignore: discarded_futures
-        _unread.record(epk, bg.room, text.isEmpty ? '(empty)' : text);
+        final body = text.isEmpty ? '(empty)' : text;
+        _unread.record(epk, bg.room, body);
+        _bgMsgController.add(
+          BackgroundAgentMessage(epk: epk, room: bg.room, preview: body),
+        );
         break;
       default:
         break; // tool_request/tool_result etc. are not badge material
@@ -2124,9 +2143,23 @@ class SyncService extends Service {
     _streamingController.close();
     _eventController.close();
     _extensionUiController.close();
+    _bgMsgController.close();
     _workingController.close();
     _queuedController.close();
     _truncatedController.close();
     _historyAppliedController.close();
   }
+}
+
+/// Plan/126 — one background agent message worth a system notification.
+class BackgroundAgentMessage {
+  final String epk;
+  final String room;
+  final String preview;
+
+  const BackgroundAgentMessage({
+    required this.epk,
+    required this.room,
+    required this.preview,
+  });
 }

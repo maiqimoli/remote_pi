@@ -62,4 +62,6 @@
 - 步 1-5 已实现并提交（clawedu 分支）。`flutter analyze` 0 issue；`flutter test` 855 全绿。
 - 顺带修的反应性缺陷（必须留在历史里）：HomeList 的 `==` 只比旧字段，`setSearch` / `togglePin` 改出的新状态与旧状态相等被吞，搜索与置顶不重建；`_onUnreadChanged` / `_onStatus` 用「构造全同实例」同样被 `==` 吞，未读角标与在线点不刷新。统一改法：HomeList 补 `query`、`pinned` 进 `==`/`hashCode`（`setEquals`），热更新路径改走新增的 `HomeViewModel.notify()`。
 - TUNNEL chip 去重有 widget test 兜底：`app/test/ui/settings/settings_page_test.dart`「duplicate TUNNEL labels paint a single chip」——同 label 只画一个、canonical preset URL 胜出、长按删的是 canonical 且旧 URL 留在 history 作 fallback。
-- 步 6（后台来消息本地通知）待做。
+- 步 6（后台来消息本地通知）已实现（单独 commit）：SyncService 在 `_onBackgroundMessage` 的 `_unread.record` 之后广播 `backgroundMessages`（`BackgroundAgentMessage{epk, room, preview}`），不碰未读语义；Dart 侧 `BackgroundMessageBridge` 只看前台标志（`setForeground` 由 `main.dart` 生命周期驱动，与 confirm 桥同一条路径），后台才发；Android 侧新增 `MessageNotifier.kt`（`remotepi/message` channel，`tag = msg_<epk>:<room>`，同一房间重复消息替换旧通知而不是叠加，点击开 App）+ `MainActivity` 注册第四条 channel。没有引 flutter_local_notifications，也没新增「当前房间」tracker——`_onBackgroundMessage` 本来就只收非活跃房间/非活跃 peer 的帧。
+- 步 6 测试：`app/test/data/platform/android_bridge_message_test.dart`（3 例：前台静默 / 后台按房间出通知且同房间替换 / 回前台停发）+ `sync_service_test.dart` 新增「background agent messages reach the notification stream」。`flutter test` 859 全绿；`:app:compileDebugKotlin` 通过。
+- 已知边界：通知标题只给到房间 id（`main` 之类）与预览，未做「点击直达该 chat」——App 没有房间级 deep-link，点击只是打开 App；同时多房间的角标仍由 UnreadStore 表达。

@@ -137,3 +137,73 @@ class ConfirmNotifications {
     }
   }
 }
+
+/// Shade-side message notifications (Plan 126 #6). Agent replies that land
+/// while the app is backgrounded and the room is not the one on screen become
+/// a per-room notification; the unread badge still owns the in-app signal.
+///
+/// Deliberately thin: no request/response round trip and no unread mutation.
+class BackgroundMessageBridge extends Service {
+  BackgroundMessageBridge(Stream<BackgroundAgentMessage> messages) {
+    _sub = messages.listen(_onMessage);
+  }
+
+  StreamSubscription<BackgroundAgentMessage>? _sub;
+  bool _foreground = true;
+
+  /// True while the UI is in front. Wired from the app lifecycle.
+  void setForeground(bool value) {
+    _foreground = value;
+  }
+
+  void _onMessage(BackgroundAgentMessage m) {
+    if (_foreground) return; // the list badge is enough while looking
+    MessageNotifications.show(
+      id: MessageNotifications.idFor(m.epk, m.room),
+      message: m.preview,
+    );
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _sub = null;
+  }
+}
+
+class MessageNotifications {
+  static const _ch = MethodChannel('remotepi/message');
+
+  static bool get supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Stable per-room id: a second message replaces the first instead of
+  /// stacking a wall of notifications.
+  static String idFor(String epk, String room) => '$epk:$room';
+
+  static Future<void> show({
+    required String id,
+    String? title,
+    String? message,
+  }) async {
+    if (!supported) return;
+    try {
+      await _ch.invokeMethod('show', {
+        'id': id,
+        'title': title,
+        'message': message,
+      });
+    } catch (e) {
+      debugPrint('[msg-notif] show failed: $e');
+    }
+  }
+
+  static Future<void> cancel(String id) async {
+    if (!supported) return;
+    try {
+      await _ch.invokeMethod('cancel', {'id': id});
+    } catch (e) {
+      debugPrint('[msg-notif] cancel failed: $e');
+    }
+  }
+}

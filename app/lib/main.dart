@@ -232,12 +232,14 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
     // transient state (shade/app-switcher) — timers pause but nothing new
     // starts.
     final bgConfirm = injector.get<BackgroundConfirmBridge>();
+    final bgMessage = injector.get<BackgroundMessageBridge>();
     switch (state) {
       case AppLifecycleState.resumed:
         meshSync.startPolling();
         // ignore: unawaited_futures
         meshSync.pullOnDemand();
         bgConfirm.setForeground(true);
+        bgMessage.setForeground(true);
         // ignore: unawaited_futures
         KeepAliveService.stop();
         // Plan 123 — the network may have changed while away (home WiFi
@@ -255,6 +257,7 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
       case AppLifecycleState.detached:
         meshSync.stopPolling();
         bgConfirm.setForeground(false);
+        bgMessage.setForeground(false);
         // ignore: unawaited_futures
         KeepAliveService.start();
     }

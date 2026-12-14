@@ -141,6 +141,15 @@ Future<void> setupDependencies() async {
   _injector.addService<BackgroundConfirmBridge>(
     () => BackgroundConfirmBridge(_injector.get<SyncService>()),
   );
+
+  // Plan 126 #6 — background message notifications. Same lifecycle gate as
+  // the confirm bridge above; only the policy differs (backgrounded AND the
+  // message is for a room the user is not looking at).
+  _injector.addService<BackgroundMessageBridge>(
+    () => BackgroundMessageBridge(
+      _injector.get<SyncService>().backgroundMessages,
+    ),
+  );
   _injector.addRepository<SessionReadRepository>(
     () => SessionReadRepository(_injector.get<LocalBoxes>()),
   );
