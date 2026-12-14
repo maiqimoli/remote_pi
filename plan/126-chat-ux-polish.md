@@ -55,7 +55,8 @@
 - 路由器 busybox 无 timeout；与本任务无关。
 
 ## Open
-- 1.2.14+4061 发版仍挂起（TEST chip 还挂着）。
+- 1.2.14+4061 已于 2026-12-14 出包并装到 OnePlus 6T `718b4b09`：`versionName=1.2.14` / `versionCode=4061`。
+- TEST chip 不是遗留项：它在 2026-12-13 随 Tencent VPS 退役一起下线（`app/lib/data/transport/relay_config.dart:61`、`app/lib/data/transport/relay_fallback.dart:23`），只剩测试夹具 `app/test/data/transport/relay_fallback_test.dart:227`，无需处理。
 - 实机手感：2026-12-14 已在 OnePlus 6T `718b4b09`（Android 15）上逐项验过，无遗留手感问题。
 
 ## 状态
