@@ -168,19 +168,40 @@ PID 递增，没看服务端。
       迁移后实机复核（12-14 04:53）：6T 上现装的 4060 冷启动后首屏「Relay 已连接 NET」。该机的流量先经它自己的
       TUN 代理（fake-ip，socket 对端是 198.18.0.4:8443），设备上看不到最终出口；但 49 的 8443 已拒连，所以只能是
       经 AAAA 到家。平板当时 App 在后台，未复核。
-- [ ] 38 上每 10 分钟一次的 `adminops` 登录（12-14 全天持续，`:00/:10/:20` 整点，钥匙是 PC 的
-      `id_ed25519_rainyun_38_244_44_29`，来源在 `123.128.47.67` 与几个代理出口之间换）。不是桥
-      （桥是长连 + 另一把钥匙）。本机 cron / systemd timer / 脚本都没找到发起者；12:20 蹲守没蹲到
-      （`/tmp/camp38.log` 没写成）。可能是用户另一台设备，也可能是还没找到的本机任务。待用户确认。
+- [ ] 38 上每 10 分钟一次的 `adminops` 登录 —— **发起方 UNKNOWN（12-15 04:20 只读取证已穷尽）**。
+      事实（CONFIRMED）：12-14 起每 `:00/:10/:20` 整点一次，会话寿命 < 0.3s（`ssh host true` 型）。
+      所用钥匙指纹与 PC 的 `~/.ssh/id_ed25519_rainyun_38_244_44_29.pub` 完全一致
+      （`SHA256:cfcH64FVs3rYbs5sDW7Oa14L5B3IZry2YaVdyUwy9g8`）；38 上 `authorized_keys` 只有两把：
+      该 PC 钥匙与桥钥匙 `SHA256:N2kquamJiHNe0ZkpnKfPteHlqNR9y289/OjPUxKghOk router-relay-bridge`
+      （带 `restrict` + `permitlisten` 8443/18443 + `command="cat >/dev/null"`）。桥是长连、钥匙不同，
+      所以**不是桥**，也不是本机定时任务。
+      来源 IP 在出口间轮换（6h 内 `Accepted publickey for adminops` 计数：`123.128.47.67` 21、
+      `162.35.179.68` 5、`147.45.50.220` 4、`80.174.118.99` 3、`164.37.224.239` 3、
+      `80.174.118.45` 2、`80.174.118.36/63`、`79.182.55.37`、`172.245.106.236` 各 1）。
+      已排除（只读手段）：PC 的 `crontab`（`*/10` 只有 ZSKU baidupan 的 `dl_monitor.py`/`api_queue.sh`，
+      不 ssh）、`systemctl --user list-timers`、`pgrep -af '38\.244'`、`lsof` 该钥匙、
+      `grep -rl` 于 `/etc/cron*`/`/etc/systemd/system`/`~/.local/bin`、`~/.bash_history`；
+      38 上 `crontab -l`（空）、`systemctl list-timers --all`（无 10 分钟项）、`/home/adminops` 与 `/tmp`
+      无 10 分钟级产物；路由器 `grep -rl '38.244.44.29' /usr/bin /usr/sbin /etc/crontabs /root`
+      只命中 `relay-bridge38.sh` 及备份与 `known_hosts`，crontab 无 38 项。
+      蹲守失败（记录教训）：38 上 `/tmp/watch38.sh` 每 0.3s 采 `ps -u adminops` 跑 470s
+      （04:03:54–04:11:43，1465 快照 / 599,724 B）**没抓到任何非我自己的会话** → 会话短于 0.3s。
+      结论：发起方是**第三台持有该私钥副本的机器或程序**（PC、38、路由器三者均已排除）。
+      再往下只能上手段（属「改」，本 plan 约束只查不改，未做）：`sshd -T` 改 `LogLevel VERBOSE` 记完整
+      会话动作、或高频采 `/proc/net/tcp` / tcpdump 抓握手。**待用户确认是否授权，或由用户自己识别该设备。**
 - [ ] 桥稳定性观察（长期；v4 上线后头 36 分钟的样本：04:28:40–05:04:48 自发重拨 0 次、探活失败 0 次，
       38 上桥钥匙的拨号只有 04:28:42 起拨与 04:37:10 演练后重拨两次，探活稳定在 `200 total≈1.1–1.2s`；过夜表现未验证）。
       路由器 `logread` 保留很短（见下一条），权威记录在 38 上：
       `sudo journalctl -u ssh | grep "Accepted publickey for adminops from 123.128.47.67"`，每次 = 一次拨号；
       再对照路由器 `logread | grep relay-bridge38` 的 `ssh gone … why=[…]` 与 `probe failed … path=` 判定原因。
       来源若不是 `123.128.47.67`，说明又被 OpenClash 接管了。
-- [ ] （顺带发现，未处理）路由器 `logread` 只留几分钟的原因：`/root/mihomo-kele` 那个核心（pid 8660）在 syslog 里狂刷
-      `[TCP] dial EG-TH 192.168.31.30:39976 --> zcode.z.ai:443 error: 82.38.31.195:8080 connect error`
-      ——192.168.31.30 那块板的流量被分到一个已经失效的免费节点。
+- [x] 路由器 `logread` 只留几分钟 —— **已查明，刷屏源已变**（12-15 04:05 复核）。
+      缓冲容量 `uci get system.@system[0].log_size` = **128**（KB），980 行 / 约 7 分钟（首 03:59:17 末 04:06:30），
+      这是环形缓冲的容量上限，不是新的故障。旧 note 说的 mihomo-kele（pid 8660）狂刷**已不存在**：
+      `logread | grep -c mihomo-kele` = 2（现 `pgrep -f mihomo-kele` 得 5129、21899）。
+      当前 top 来源：kernel 260 / avahi-daemon 151 / gitea_server 136 / homesocks 73 / openvpn 69 / dnsmasq 32。
+      192.168.31.30 板子走失效免费节点那条 `[TCP] dial … connect error` 本次未再出现在窗口内；
+      若再出现，按「那台板的出站规则被 OpenClash 分到失效节点」处理。要延长窗口只能调 `log_size`（未做，非必要）。
 
 - [ ] 路由器自身解析 `tunnel.clawedu.xin` 为 NXDOMAIN（OpenClash `clash_meta` DNS `127.0.0.1#7874` 的假象；
       `@223.5.5.5` / `@192.168.31.1` 都正确）。桥探活用 IP 字面量不受影响，LAN 客户端用主路由做 DNS 也不受影响；未处理。
