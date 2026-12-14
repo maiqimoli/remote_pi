@@ -69,6 +69,18 @@ class PlainPeerChannel implements IChannel, IControlLink {
     }
   }
 
+  /// LOCAL(20261214-126) — tell the transport whether the UI is on screen so
+  /// the demux can mirror the on-screen room's frames into the background
+  /// lane and background replies can raise a notification.
+  void setUiForeground(bool foreground) {
+    final t = _transport;
+    try {
+      (t as dynamic).setUiForeground(foreground);
+    } catch (_) {
+      // Non-WS transports don't demux — fine to ignore.
+    }
+  }
+
   @override
   Stream<ServerMessage> get serverMessages {
     if (!_started) {

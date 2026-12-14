@@ -35,6 +35,10 @@ class _FakeChannel implements IChannel, IControlLink {
   final userRooms = <String>[];
   String activeRoom = 'main';
   void setActiveRoom(String room) => activeRoom = room;
+  /// LOCAL(20261214-126): the demux needs the lifecycle flag, otherwise the
+  /// open room's replies never reach the background lane.
+  bool? uiForeground;
+  void setUiForeground(bool value) => uiForeground = value;
   @override
   Stream<ServerMessage> get serverMessages => _ctrl.stream;
   @override
@@ -990,10 +994,15 @@ void main() {
       await _settle();
       expect(seen, isEmpty);
 
+      // LOCAL(20261214-126): the flag must also reach the transport demux —
+      // the sync-layer guard alone cannot re-route the open room's frames.
+      expect(s.ch.uiForeground, isTrue);
+
       // Backgrounded while the chat route stays mounted: _activeRoomId still
       // names 'main', so only the lifecycle flag can tell us nobody is
       // looking. The reply must badge AND reach the notification bridge.
       s.sync.setUiForeground(false);
+      expect(s.ch.uiForeground, isFalse);
       s.ch.pushBackground(
         BackgroundMessage(
           room: 'main',

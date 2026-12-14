@@ -192,6 +192,16 @@ class SyncService extends Service {
   /// and [activate] won't run again to clear it.
   void setUiForeground(bool value) {
     _uiForeground = value;
+    // LOCAL(20261214-126): the WS demux classifies inbound frames by room
+    // ("on-screen room" vs "background lane"), not by lifecycle. Without
+    // telling the transport we are hidden, the room on screen keeps its
+    // replies on the foreground queue — the background lane never fires, so
+    // no unread badge and no notification. Forward the lifecycle state.
+    try {
+      (_conn.channel as dynamic).setUiForeground(value);
+    } catch (_) {
+      // Non-WS transports / test fakes don't demux — fine to ignore.
+    }
     final epk = _activeEpk;
     if (value && epk != null) {
       // ignore: discarded_futures

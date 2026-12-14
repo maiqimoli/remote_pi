@@ -125,6 +125,20 @@ class WsTransport implements PeerTransport, IControlLink {
               '[ws-in] bytes=${rawStr.length} kind=envelope '
               'ct.bytes=${bytes.length}',
             );
+            // LOCAL(20261214-126): with the app hidden the room on screen
+            // still owns `_activeRoom`, so its replies would only reach the
+            // foreground queue and the shade stayed empty. Mirror them into
+            // the background lane; the queue keeps its copy so the chat is
+            // intact when the user returns.
+            if (!transport._uiForeground && senderRoom != null) {
+              transport._background.add(
+                BackgroundFrame(
+                  room: senderRoom,
+                  bytes: bytes,
+                  sender: frame['peer'] as String?,
+                ),
+              );
+            }
             transport._queue.add(bytes);
             return;
           }
@@ -214,6 +228,20 @@ class WsTransport implements PeerTransport, IControlLink {
       return;
     }
     _activeRoom = room;
+  }
+
+  /// LOCAL(20261214-126): whether the UI is actually in front of the user.
+  ///
+  /// The inbound demux below splits by _room_ only, so the room on screen
+  /// kept its replies on the foreground path while the app sat in the
+  /// background: the agent finished, the transcript grew, and no
+  /// notification was ever posted. While hidden we mirror the on-screen
+  /// room's payloads into the background lane as well.
+  bool _uiForeground = true;
+
+  /// Driven by the app lifecycle (see SyncService.setUiForeground).
+  void setUiForeground(bool foreground) {
+    _uiForeground = foreground;
   }
 
   @override
