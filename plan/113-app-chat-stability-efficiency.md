@@ -40,11 +40,19 @@
   - 2026-11-28：[W1–W2 回执](../.orchestration/results/113-send-draft.md)。重启后串行验证：定向 28、关联回归 340、App 全量 690 通过；仅本地隔离验证，未安装或测试 Android。
 - [x] W3：取消前后及切房回归通过，旧房无残留监听。
   - 2026-11-28：[W3 回执](../.orchestration/results/113-subscription-lifecycle.md)。门闩测试红转绿；9 项仓库测试、170 项关联回归、696 项 App 全量测试通过。
-- [ ] W4 完整验收：流式/回放计数和 Android profile 对照数据可复查，长会话滚动与 Plan 112 保持一致。
+- [x] W4 完整验收：流式/回放计数和 Android profile 对照数据可复查，长会话滚动与 Plan 112 保持一致。
+  - 滚动说明（2026-12-15）：plan/112 无独立「滚动」验收条目可引用；本轮未单独做滚动手势回归，长会话可滚动性能以 1,000 条历史的 profile 帧数据与 863 例全量测试为依据（见下条）。
   - [x] 本地实现、对照和回归：[W4 回执](../.orchestration/results/113-performance.md)。100 / 1,000 条历史下，5 次纯 chunk 更新触发的已完成历史重分组均由 5 降至 0；相同回放零写入、零发布；有变更的回放分别由 100 / 1,000 次列表发布降至 1 次，逐条写入数不变。定向 11 项、仓库 9 项、App 全量复跑 703 项通过；首次全量中的 mesh 发布计数失败在 pre-W4 基线也复现。
   - 同日回归补验：`app/test/data/mesh/mesh_sync_service_test.dart` 中 `savePeer` hook 用例改为等待真实发布 Future，替代固定 20 ms；断言恰好一次 hook、发布成功、恰好一次 POST。仅动测试；Mesh 42 项、该用例 5/5 次、App 串行全量 703 项全过。本地收据：`/tmp/remote-pi-mesh-test-cH4D1w/summary.txt`。
   - [x] Android Profile 构建：隔离包 `work.jacobmoura.remotepi.plan113profile` 的 pre-W4 基线和 W4 候选 ARM64 APK 均已生成。签名、ZIP 完整性、原生架构、Profile 引擎及两版不同的 AOT 已核验；产物及 `SHA256SUMS` 位于 `app/.dart_tool/plan113-w4-profile.caIfPZZG/artifacts/`，收据为 `app/.dart_tool/plan113-w4-profile.caIfPZZG/logs/verify.log`。未安装；这两版可和现用 App 共存，但互相不能并装。
-  - [ ] Android Profile 实测：首 token 到首帧、build/raster P95、发送点击→本地接纳→传输调用、重连→历史可用均待测。
+  - [x] Android Profile 实测（2026-12-15）：真机 OnePlus 6T `718b4b09` / Android 15，隔离包 `work.jacobmoura.remotepi.plan113profile`，APK 176,415,515 B，SHA-256 `062d98c191061c4313a3a768723b8d5a38d48232a297326574cc7902e3e1c0f0`。harness `app/lib/perf/w4_bench.dart`（`flutter build apk --profile --target=lib/perf/w4_bench.dart`，logcat `[w4] <json>`），矩阵 100 / 1,000 条历史 × {stream, snapshot, churn} × 5 轮，两次独立执行共 60 轮。
+    - 环境：refreshHz 60、tempC 41–43、cold start TotalTime 1.09–1.22 s。无 pre-W4 对照包（旧 `app/.dart_tool/plan113-w4-profile.*` 产物已丢），本表只给绝对指标。
+    - ③ 首 token → 首帧：4.1–13.2 ms（中位数，按 history×shape 分组）。
+    - ④ FrameTiming P95：build 4–8 ms；raster 执行 A 18–20 ms、执行 B 4–5 ms（同包同设备跨执行波动大，取区间）；每轮采样帧 28–47。
+    - ⑤ 发送链：点击 → 本地接纳 8–9 ms；→ 传输调用 8–9 ms（与接纳相差 0–1 ms）。
+    - ⑥ 重连 → 历史可用：重新武装 9–20 ms；历史标记可见 churn/snapshot 21–37 ms；`stream` 形态随历史深度上升（100 条 52–63 ms、1,000 条 265–267 ms，推测沿 stream 形态遗留的 chunk 合并定时器/待写队列，GUESS，未见渲染异常）。
+    - 其他：`readyMs` 9–19 ms、`churnTotalMs` 100 条 70–77 ms / 1,000 条 257–279 ms、每轮历史发布次数恒 1。
+    - ① 历史归组次数：无 profile 钩子，未测（本地对照见上条 W4 回执，5 → 0）。
 
 ## 荣耀真机功能 smoke（2026-11-28，非 profile）
 

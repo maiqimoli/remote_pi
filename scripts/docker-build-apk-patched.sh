@@ -17,9 +17,9 @@ PUB_HOSTED_URL="${PUB_HOSTED_URL:-https://pub.flutter-io.cn}"
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
 
 case "$MODE" in
-  debug|release) ;;
+  debug|release|profile) ;;
   *)
-    echo "usage: $0 [debug|release]" >&2
+    echo "usage: $0 [debug|release|profile]" >&2
     exit 2
     ;;
 esac
@@ -79,4 +79,4 @@ cd "$ROOT/app"
 "$FLUTTER_BIN" pub get
 # 10G host: Gradle daemon memory is capped in ~/.gradle/gradle.properties
 # (project android/gradle.properties still asks -Xmx8G and gets OOM-killed).
-"$FLUTTER_BIN" build apk --"$MODE"
+"$FLUTTER_BIN" build apk --"$MODE" ${BUILD_TARGET:+--target="$BUILD_TARGET"}

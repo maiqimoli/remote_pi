@@ -38,7 +38,7 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "work.jacobmoura.remotepi"
+        applicationId = System.getenv("W4_APP_ID") ?: "work.jacobmoura.remotepi"
         // plan/23 § "Versão mínima Android" — the remote_pi_identity
         // plugin requires API 34 (Block Store + modern biometry), so
         // the app inherits the same floor. Bump intentional, recorded
