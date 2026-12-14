@@ -2683,7 +2683,9 @@ void main() {
           await tester.pump();
           expect(workingLabel, findsNothing);
           expect(stream, findsNothing);
-          expect(tester.widget<AgentMarkdown>(markdown).selectable, isTrue);
+          // Plan/126 #4: long-press is our context menu (copy / quote), so
+          // finalized replies are no longer wrapped in a SelectionArea.
+          expect(tester.widget<AgentMarkdown>(markdown).selectable, isFalse);
           expectNoCompletion();
 
           vm.present(

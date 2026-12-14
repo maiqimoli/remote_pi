@@ -497,7 +497,12 @@ class AssistantBubble extends StatelessWidget {
     } else if (text.startsWith('💭')) {
       content = ThinkingCard(text.replaceFirst(RegExp('^💭\\s*'), ''));
     } else {
-      content = AgentMarkdown(text, selectable: true);
+      // Plan/126 #4 device finding: AgentMarkdown's SelectionArea registered
+      // its long-press recognizer deeper in the hit-test path, so the platform
+      // text toolbar won the gesture arena and replaced the context menu — the
+      // same conflict that hit UserBubble. The menu's 复制全文 replaces partial
+      // selection, matching WeChat/Telegram: one long-press, one menu.
+      content = AgentMarkdown(text);
     }
     if (!showMeta) {
       return GestureDetector(

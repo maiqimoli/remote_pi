@@ -617,17 +617,27 @@ void main() {
     );
   });
 
-  testWidgets('AssistantBubble is selectable (copyable)', (tester) async {
+  testWidgets('AssistantBubble long-press opens the menu, not the platform '
+      'selection toolbar', (tester) async {
+    // Plan/126 #4 device finding: SelectionArea registered its long-press
+    // recognizer deeper in the hit-test path, won the gesture arena and the
+    // platform text toolbar replaced the context menu — same conflict as
+    // UserBubble. Replies now copy through the menu's 复制全文 instead.
+    var longPresses = 0;
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
-          body: AssistantBubble(AssistantMsg(id: 'a1', text: 'reply')),
+          body: AssistantBubble(
+            const AssistantMsg(id: 'a1', text: 'reply'),
+            onLongPress: () => longPresses++,
+          ),
         ),
       ),
     );
     await tester.pump();
-    // AgentMarkdown wraps the reply in a SelectionArea when selectable.
-    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(find.byType(SelectionArea), findsNothing);
+    await tester.longPress(find.text('reply'));
+    expect(longPresses, 1);
   });
 
   testWidgets('UserBubble uses plain Text so long-press opens the menu', (
