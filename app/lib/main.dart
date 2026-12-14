@@ -233,6 +233,9 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
     // starts.
     final bgConfirm = injector.get<BackgroundConfirmBridge>();
     final bgMessage = injector.get<BackgroundMessageBridge>();
+    // LOCAL(20261214-126): SyncService keeps its own foreground flag so the
+    // background-message guard can tell "open room" from "user is looking".
+    final sync = injector.get<SyncService>();
     switch (state) {
       case AppLifecycleState.resumed:
         meshSync.startPolling();
@@ -240,6 +243,7 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         meshSync.pullOnDemand();
         bgConfirm.setForeground(true);
         bgMessage.setForeground(true);
+        sync.setUiForeground(true);
         // ignore: unawaited_futures
         KeepAliveService.stop();
         // Plan 123 — the network may have changed while away (home WiFi
@@ -258,6 +262,7 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         meshSync.stopPolling();
         bgConfirm.setForeground(false);
         bgMessage.setForeground(false);
+        sync.setUiForeground(false);
         // ignore: unawaited_futures
         KeepAliveService.start();
     }

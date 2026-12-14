@@ -177,6 +177,28 @@ class SyncService extends Service {
   String _activeRoomId = 'main';
   int _writerRevision = 0;
 
+  // LOCAL(20261214-126): whether the app UI is actually in front of the user.
+  // [_activeRoomId] only ever changes inside [activate], and pressing home
+  // leaves the chat route mounted — so while away it still names the room on
+  // screen. The [\_onBackgroundMessage] guard below used to read that as
+  // "the open path owns these" and returned early for the open room's replies:
+  // no unread badge, no broadcast, no notification (and zero '[msg-notif]'
+  // logs, since the bridge was never called).
+  bool _uiForeground = true;
+
+  /// Driven by the app lifecycle (see AppRoot.didChangeAppLifecycleState).
+  /// Coming back to the front also drops the badge raised for the room that
+  /// stayed mounted while we were away — its replies are on screen on resume,
+  /// and [activate] won't run again to clear it.
+  void setUiForeground(bool value) {
+    _uiForeground = value;
+    final epk = _activeEpk;
+    if (value && epk != null) {
+      // ignore: discarded_futures
+      _unread.clear(epk, _activeRoomId);
+    }
+  }
+
   // In-memory dedupe + ordering for the active session's msgs box. Rebuilt on
   // [activate]. Key = `<role>:<id>` so a user msg and the assistant reply that
   // shares its id don't collide.
@@ -958,7 +980,9 @@ class SyncService extends Service {
   // is (epk, room), so cross-peer counting is already safe.
   void _onBackgroundMessage(BackgroundMessage bg, [String? originEpk]) {
     final sender = bg.sender;
-    if ((sender == null || sender == _activeEpk) && bg.room == _activeRoomId) {
+    if (_uiForeground &&
+        (sender == null || sender == _activeEpk) &&
+        bg.room == _activeRoomId) {
       return; // active path owns these
     }
     final msg = bg.msg;

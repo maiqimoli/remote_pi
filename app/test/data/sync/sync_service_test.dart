@@ -972,6 +972,51 @@ void main() {
   );
 
   test(
+    'ui foreground flag (LOCAL 20261214-126) gates the active-room guard',
+    () async {
+      final s = await setup();
+      final seen = <BackgroundAgentMessage>[];
+      final sub = s.sync.backgroundMessages.listen(seen.add);
+      addTearDown(sub.cancel);
+
+      // In front with the room open: the reply is already on screen.
+      s.sync.setUiForeground(true);
+      s.ch.pushBackground(
+        BackgroundMessage(
+          room: 'main',
+          msg: AgentMessage(inReplyTo: 'a1', text: 'while in front'),
+        ),
+      );
+      await _settle();
+      expect(seen, isEmpty);
+
+      // Backgrounded while the chat route stays mounted: _activeRoomId still
+      // names 'main', so only the lifecycle flag can tell us nobody is
+      // looking. The reply must badge AND reach the notification bridge.
+      s.sync.setUiForeground(false);
+      s.ch.pushBackground(
+        BackgroundMessage(
+          room: 'main',
+          msg: AgentMessage(inReplyTo: 'a2', text: 'while away'),
+        ),
+      );
+      await _settle();
+      expect(seen, hasLength(1));
+      expect(seen.single.room, 'main');
+      expect(seen.single.preview, 'while away');
+      expect(s.unread.get(s.epk, 'main')?.preview, 'while away');
+
+      // Returning to the front clears the badge for the room on screen.
+      s.sync.setUiForeground(true);
+      await _settle();
+      expect(s.unread.get(s.epk, 'main'), isNull);
+
+      s.sync.dispose();
+      s.conn.dispose();
+    },
+  );
+
+  test(
     'background live turns (agent_chunk + agent_done) badge unread (LOCAL 20261113-9)',
     () async {
       final s = await setup();
