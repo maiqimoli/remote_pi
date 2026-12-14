@@ -70,6 +70,15 @@ class InputBar extends StatefulWidget {
   /// button (offline/streaming); vision/has-image gating is internal.
   final VoidCallback? onOpenAttach;
 
+  /// Plan/125 — seed the controller with the durable draft for this
+  /// (epk, room). Empty (default) keeps the old "start blank" behavior.
+  final String initialDraft;
+
+  /// Plan/125 — persist the composer text as the user types. The host
+  /// (ChatPage → ChatViewModel.saveDraft) writes Hive; an empty string
+  /// deletes the key. Send-success clear also lands here, wiping the draft.
+  final void Function(String text)? onDraftChange;
+
   const InputBar({
     super.key,
     required this.onSend,
@@ -84,6 +93,8 @@ class InputBar extends StatefulWidget {
     this.onVoiceHint,
     this.attachment,
     this.onOpenAttach,
+    this.initialDraft = '',
+    this.onDraftChange,
     this.disabled = false,
     this.streaming = false,
     this.sendUndoSeconds = 3,
@@ -118,6 +129,15 @@ class _InputBarState extends State<InputBar> {
   @override
   void initState() {
     super.initState();
+    // Plan/125 — seed BEFORE the change listener so restoring a draft does
+    // not immediately write the same string back through onDraftChange.
+    final seed = widget.initialDraft;
+    if (seed.isNotEmpty) {
+      _controller.text = seed;
+      _controller.selection = TextSelection.collapsed(offset: seed.length);
+      _empty = false;
+      _lastText = seed;
+    }
     _controller.addListener(_onTextChange);
     _subscribeTranscripts();
   }
@@ -148,6 +168,9 @@ class _InputBarState extends State<InputBar> {
     if (text != _lastText) {
       _lastText = text;
       _textRevision++;
+      // Plan/125 — every real edit (and the send-success clear) lands in the
+      // durable store. Cheap string put; empty deletes the key.
+      widget.onDraftChange?.call(text);
     }
     final next = text.isEmpty;
     if (next == _empty) return;

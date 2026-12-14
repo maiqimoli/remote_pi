@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:app/data/actions/actions_repository.dart' show ActionFailure, IActionsRepository;
+import 'package:app/data/local/draft_store.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/runtime_record.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/repositories/chat_window_cache.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_events.dart';
 import 'package:app/data/sync/sync_service.dart';
@@ -83,8 +86,48 @@ class ChatViewModel extends ViewModel<ChatState> {
   StreamSubscription<String?>? _historyAppliedSub;
   Timer? _historyReadyFallback;
 
-  ChatViewModel(this._read, this._sync, this._conn, this._prefs, this._storage)
-    : super(const ChatReady(messages: [])) {
+  /// Plan/125 — optional collaborators. Null in older tests / plain
+  /// constructions: the chat still works, it just loses first-frame window
+  /// cache, durable drafts and the model-list warm-up.
+  final ChatWindowCache? _windowCache;
+  final DraftStore? _drafts;
+  final IActionsRepository? _actions;
+  bool _modelsPrefetched = false;
+
+  /// Plan/125 — true when the constructor painted a cached window. Those
+  /// rows WERE the applied history of that room (the cache is only fed from
+  /// `_onMessages`), so bootstrap must not re-gate them behind a spinner
+  /// while it waits for a snapshot this process has not seen yet.
+  bool _warmSeeded = false;
+
+  ChatViewModel(
+    this._read,
+    this._sync,
+    this._conn,
+    this._prefs,
+    this._storage, {
+    ChatWindowCache? windowCache,
+    DraftStore? drafts,
+    IActionsRepository? actions,
+  }) : _windowCache = windowCache,
+       _drafts = drafts,
+       _actions = actions,
+       super(const ChatReady(messages: [])) {
+    // Plan/125 — paint the last window of the room the user is coming back
+    // to on THIS frame, before Hive / the first snapshot. Only meaningful
+    // when a peer/room is already selected (a cold Home → Chat with no
+    // selection keeps the empty ChatReady). _bootstrap overwrites `_messages`
+    // once the SSOT publishes; until then the warm rows are the SSOT we have.
+    final seedEpk = _prefs.selectedPeerEpk;
+    if (seedEpk != null) {
+      final warm = _windowCache?.peek('$seedEpk:${_prefs.selectedRoomId ?? 'main'}');
+      if (warm != null) {
+        _messages = warm;
+        _historyReady = true;
+        _warmSeeded = true;
+        emit(ChatReady(messages: warm, historyReady: true));
+      }
+    }
     // Plan/32f — do NOT seed _streaming/_working from the shared SyncService
     // here: it may still be bound to the PREVIOUS chat (this VM is recreated
     // on session switch, before _bootstrap rebinds via activate). Seeding now
@@ -166,6 +209,43 @@ class ChatViewModel extends ViewModel<ChatState> {
     unawaited(_sync.clearQueuedMessages());
   }
 
+  /// Plan/125 — durable composer text for the ACTIVE (epk, room). Empty
+  /// until bootstrap has scoped the peer; InputBar then seeds its controller
+  /// on the first build (the page keys the bar by (epk, room) so a room
+  /// switch rebuilds with the other room's draft).
+  String get composerDraft {
+    final epk = _activePeer?.remoteEpk;
+    if (epk == null) return '';
+    return _drafts?.peek(epk, _activeRoomId) ?? '';
+  }
+
+  /// Called by InputBar on every text change. Empty text deletes the key.
+  void saveDraft(String text) {
+    final epk = _activePeer?.remoteEpk;
+    if (epk == null) return;
+    _drafts?.save(epk, _activeRoomId, text);
+  }
+
+  /// Plan/125 — warm the actions model cache so the first open of the quick
+  /// actions sheet (or attachment picker) does not wait a full list_models
+  /// round-trip. Failure is swallowed: the sheet's own fetch path is the
+  /// source of truth and already handles offline.
+  Future<void> _prefetchModels() async {
+    if (_modelsPrefetched) return;
+    _modelsPrefetched = true;
+    final actions = _actions;
+    if (actions == null) return;
+    try {
+      await actions.listModels();
+    } on ActionFailure {
+      // Offline / no live Pi — allow a retry on the next online edge; the
+      // sheet's own fetch path remains the source of truth.
+      _modelsPrefetched = false;
+    } catch (_) {
+      _modelsPrefetched = false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   Future<void> _bootstrap() async {
@@ -238,7 +318,8 @@ class ChatViewModel extends ViewModel<ChatState> {
     // snapshot lands (or the fallback fires).
     _historyAppliedSub?.cancel();
     _historyReadyFallback?.cancel();
-    _historyReady = _sync.hasAppliedHistory(epk, roomId);
+    // A warm-seeded window is last-painted applied history: do not re-gate.
+    _historyReady = _sync.hasAppliedHistory(epk, roomId) || _warmSeeded;
     _historyAppliedSub = _sync.historyAppliedChanges.listen((key) {
       if (key != null && key != '$epk:$roomId') return;
       if (_historyReady) return;
@@ -256,11 +337,16 @@ class ChatViewModel extends ViewModel<ChatState> {
 
     _bootstrapping = false;
     _sync.requestSync();
+    unawaited(_prefetchModels());
     _recompute();
   }
 
   void _onMessages(List<MessageRecord> rows) {
     _messages = [for (final r in rows) r.toChatMessage()];
+    final epk = _activePeer?.remoteEpk;
+    if (epk != null) {
+      _windowCache?.put('$epk:$_activeRoomId', _messages);
+    }
     _recompute();
   }
 
@@ -304,6 +390,7 @@ class ChatViewModel extends ViewModel<ChatState> {
         _conn.switchRoom(_activeRoomId);
       }
       _sync.requestSync();
+      unawaited(_prefetchModels());
     }
     _recompute();
   }
@@ -350,6 +437,8 @@ class ChatViewModel extends ViewModel<ChatState> {
 
   void _recompute() {
     if (_disposed) return;
+    // Plan/125 — keep the Pi-liveness probe matched to this chat's turn.
+    _conn.setFastProbe(fast: isWorking);
     emit(_compose());
   }
 
@@ -484,6 +573,11 @@ class ChatViewModel extends ViewModel<ChatState> {
   }
 
   Future<void> clearActiveSession() async {
+    // Plan/125 — a wiped room must not flash the old window on re-entry.
+    final epk = _activePeer?.remoteEpk;
+    if (epk != null) {
+      _windowCache?.invalidate('$epk:$_activeRoomId');
+    }
     _messages = const [];
     _streaming = null;
     _working = false;
@@ -505,6 +599,9 @@ class ChatViewModel extends ViewModel<ChatState> {
   @override
   void dispose() {
     _disposed = true;
+    // Plan/125 — the chat is gone; drop back to the idle 25s probe so a
+    // background turn cannot keep the 8s radio awake forever.
+    _conn.setFastProbe(fast: false);
     _attachHeartbeat?.cancel();
     _msgsSub?.cancel();
     _runtimeSub?.cancel();

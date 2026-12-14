@@ -602,6 +602,11 @@ class ChatPage extends StatelessWidget {
     final peer = vm.activePeer;
     return InputBar(
       key: ValueKey((peer?.remoteEpk, peer?.roomId)),
+      // Plan/125 — durable draft for this (epk, room). The ValueKey above
+      // rebuilds the bar's State on a room switch so the other room's draft
+      // is picked up on initState.
+      initialDraft: vm.composerDraft,
+      onDraftChange: vm.saveDraft,
       onRetryLastFailure: retry == null
           ? null
           : () => vm.retryLastFailure(retry),

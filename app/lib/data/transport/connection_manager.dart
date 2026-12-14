@@ -11,9 +11,12 @@
 //                              ↓
 //                          connect() → [connecting] → …
 //
-// Ping: every 25 s. `_missedPings` increments per tick BEFORE sending the
-// next ping; inbound traffic (handled by the channel listener) resets the
-// counter back to 0. Two consecutive misses (~50s of silence) → retrying.
+// Ping: idle every 25 s; while a chat turn is working/streaming the caller
+// switches the probe to 8 s via [setFastProbe] (Plan/125) so a dead peer is
+// marked offline in ~24s instead of ~75s. `_missedPings` increments per tick
+// BEFORE sending the next ping; inbound traffic (handled by the channel
+// listener) resets the counter back to 0. Three consecutive misses →
+// `_markActiveRoomOffline` (the WS itself stays up; see Plan-18).
 //
 // Post plan offline-loop (4 patches):
 //
@@ -26,8 +29,8 @@
 //     the backoff stayed pinned at 1s.
 //  C) `_startPing` increments `_missedPings` per tick before sending the
 //     ping. Inbound (`_watchChannel` listener) is the only path that
-//     zeroes it; with the Pi offline two ticks elapse and we transition
-//     to retrying without a leaky-bucket race.
+//     zeroes it; with the Pi offline three ticks mark the room offline
+//     (Plan-18: the WS stays up) without a leaky-bucket race.
 
 import 'dart:async';
 
@@ -150,6 +153,14 @@ class ConnectionManager extends Service {
 
   Timer? _retryTimer;
   Timer? _pingTimer;
+
+  /// Plan/125 — Pi-liveness probe period. Idle 25s keeps battery/traffic
+  /// flat; the open chat boosts it while a turn is in flight.
+  static const Duration _pingIntervalIdle = Duration(seconds: 25);
+  static const Duration _pingIntervalActive = Duration(seconds: 8);
+  Duration _pingInterval = _pingIntervalIdle;
+  PeerRecord? _pingPeer;
+  IChannel? _pingChannel;
   // Plan-18 follow-up — watchdog timer that periodically checks for
   // "stuck offline" state (active peer set but status not online and
   // no retry / connect in flight). When detected, forces a fresh
@@ -330,6 +341,28 @@ class ConnectionManager extends Service {
       unawaited(s.channel.send(Ping(id: _newId(), room: room)));
     }
   }
+
+  /// Plan/125 — boost the Pi-liveness probe while the open chat has an
+  /// in-flight turn. 3 misses at 8s marks the room offline in ~24s instead
+  /// of ~75s, so a dead peer during streaming is visible this side of
+  /// "the spinner has been spinning for a minute". Idle callers (Home,
+  /// disposed chat) go back to 25s.
+  void setFastProbe({required bool fast}) {
+    final next = fast ? _pingIntervalActive : _pingIntervalIdle;
+    if (next == _pingInterval) return;
+    _pingInterval = next;
+    final peer = _pingPeer;
+    final ch = _pingChannel;
+    if (peer == null || ch == null) return;
+    if (_status is! StatusOnline) return;
+    // Timer.periodic cannot change its period in place — restart. Keep
+    // _missedPings so a boost mid-silence does not forgive a miss.
+    _pingTimer?.cancel();
+    _startPing(peer, ch);
+  }
+
+  /// Test/telemetry hook: true while the 8s active probe is selected.
+  bool get fastProbeActive => _pingInterval == _pingIntervalActive;
 
   /// Switch the destination room WITHOUT closing the current WS. The
   /// outer envelope's `room` field on subsequent sends will carry this
@@ -1405,7 +1438,9 @@ class ConnectionManager extends Service {
   }
 
   void _startPing(PeerRecord peer, IChannel ch) {
-    _pingTimer = Timer.periodic(const Duration(seconds: 25), (_) async {
+    _pingPeer = peer;
+    _pingChannel = ch;
+    _pingTimer = Timer.periodic(_pingInterval, (_) async {
       if (_status is! StatusOnline) return;
       // Plan-18 follow-up — DECOUPLED Pi-liveness from WS-liveness.
       //
@@ -1470,6 +1505,8 @@ class ConnectionManager extends Service {
     _pingTimer?.cancel();
     _pingTimer = null;
     _missedPings = 0;
+    _pingPeer = null;
+    _pingChannel = null;
   }
 
   void _emit(ConnectionStatus s) {

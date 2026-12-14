@@ -7,8 +7,10 @@ import 'package:app/data/mesh/mesh_client.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/local/boxes.dart';
+import 'package:app/data/local/draft_store.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/preferences/task_dismissal_store.dart';
+import 'package:app/data/repositories/chat_window_cache.dart';
 import 'package:app/data/repositories/home_read_repository.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
 import 'package:app/data/sync/sync_service.dart';
@@ -115,6 +117,13 @@ Future<void> setupDependencies() async {
     () => UnreadStore(_injector.get<LocalBoxes>()),
   );
 
+  // Plan/125 — switch-back first-frame window cache (memory only) and the
+  // durable composer draft store (Hive 'drafts' box).
+  _injector.addService<ChatWindowCache>(() => ChatWindowCache());
+  _injector.addService<DraftStore>(
+    () => DraftStore(_injector.get<LocalBoxes>()),
+  );
+
   // Plan 31 — SSOT writer + read-only repos. SyncService is the SINGLE
   // mutator of the message/index/runtime boxes; the read repos only watch.
   _injector.addService<SyncService>(
@@ -152,6 +161,9 @@ Future<void> setupDependencies() async {
       _injector.get<ConnectionManager>(),
       _injector.get<Preferences>(),
       _injector.get<PairingStorage>(),
+      windowCache: _injector.get<ChatWindowCache>(),
+      drafts: _injector.get<DraftStore>(),
+      actions: _injector.get<IActionsRepository>(),
     ),
   );
   _injector.addViewModel<HomeViewModel>(

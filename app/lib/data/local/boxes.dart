@@ -22,6 +22,9 @@ const String _kRuntime = 'runtime';
 /// → UnreadRecord JSON. NOT wiped on boot (unlike runtime).
 const String _kUnread = 'unread';
 
+/// Plan/125 — durable composer drafts, key `<epk>:<roomId>` → String.
+const String _kDrafts = 'drafts';
+
 /// Facade over the v2 Hive boxes. A single instance is shared by the
 /// [SyncService] (writer) and the read repositories (readers) so they observe
 /// the same open box objects (`Hive.openBox` is idempotent).
@@ -52,6 +55,7 @@ class LocalBoxes {
     final runtime = await Hive.openBox<dynamic>(_kRuntime);
     await runtime.clear(); // VOLATILE — zero on boot (#3)
     await Hive.openBox<dynamic>(_kUnread); // LOCAL(20261113-4) — durable
+    await Hive.openBox<dynamic>(_kDrafts); // Plan/125 — composer drafts
   }
 
   Box<dynamic> sessionsIndexBox() => Hive.box<dynamic>(_kSessionsIndex);
@@ -60,6 +64,9 @@ class LocalBoxes {
 
   /// LOCAL(20261113-4): unread/activity feed box (durable).
   Box<dynamic> unreadBox() => Hive.box<dynamic>(_kUnread);
+
+  /// Plan/125: composer drafts box (durable), key `<epk>:<roomId>`.
+  Box<dynamic> draftBox() => Hive.box<dynamic>(_kDrafts);
 
   /// Per-session message box. Lazily opened; idempotent (returns the already
   /// open box on subsequent calls).
