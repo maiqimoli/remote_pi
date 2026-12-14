@@ -101,10 +101,17 @@ class HomeViewModel extends ViewModel<HomeState> {
     // subscribe also covers rooms (plan 17 — replay block in
     // ConnectionManager sends both presence and rooms subscribes).
     _conn.subscribeToPeers(peers.map((p) => p.remoteEpk).toList());
+    // Plan/126 — carry the view filters over: a storage-triggered reload
+    // (pairing, rename, revoke) or a slow first _load() landing after the
+    // user already typed would otherwise wipe the search query / tab
+    // while the text field keeps its text.
+    final cur = state;
     final next = HomeList(
       peers: peers,
       statusByEpk: _conn.presenceSnapshot,
       roomsByPeer: _conn.roomsSnapshot,
+      filter: cur is HomeList ? cur.filter : HomeFilter.online,
+      query: cur is HomeList ? cur.query : '',
       pinned: _prefs.pinnedSessions,
     );
     emit(next);
