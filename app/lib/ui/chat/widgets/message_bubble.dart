@@ -47,6 +47,7 @@ class UserBubble extends StatelessWidget {
     final typo = context.typo;
     return GestureDetector(
       onLongPress: onLongPress,
+      behavior: HitTestBehavior.translucent,
       child: Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
@@ -507,6 +508,7 @@ class AssistantBubble extends StatelessWidget {
     if (!showMeta) {
       return GestureDetector(
         onLongPress: onLongPress,
+        behavior: HitTestBehavior.translucent,
         child: SizedBox(width: double.infinity, child: content),
       );
     }
@@ -515,6 +517,7 @@ class AssistantBubble extends StatelessWidget {
     final ts = message.ts;
     return GestureDetector(
       onLongPress: onLongPress,
+      behavior: HitTestBehavior.translucent,
       child: SizedBox(
       width: double.infinity,
       child: Column(
