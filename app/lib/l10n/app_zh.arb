@@ -256,5 +256,15 @@
   "taskProgressUnknown": "状态未知",
   "taskProgressDisconnected": "已断开连接",
   "taskProgressLastKnown": "最后已知状态：{status}",
-  "taskProgressStage": "阶段 {number}：{status}"
+  "taskProgressStage": "阶段 {number}：{status}",
+
+  "searchSessionsHint": "搜索会话",
+  "pinSession": "置顶",
+  "unpinSession": "取消置顶",
+  "msgQuote": "引用",
+  "msgRetry": "重试",
+  "notifNewReplyTitle": "新回复",
+  "notifNewReplyBody": "{room} 有新回复",
+  "@notifNewReplyBody": {"placeholders": {"room": {"type": "String"}}}
+
 }

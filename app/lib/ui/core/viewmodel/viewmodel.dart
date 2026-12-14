@@ -22,4 +22,10 @@ abstract class ViewModel<T extends Object> extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Forces listeners to rebuild without touching [state]. Use when what the
+  /// UI renders derives from something outside the state object (unread tree,
+  /// internal flags) and no state field actually changed — [emit] would drop
+  /// an equal-value instance.
+  void notify() => notifyListeners();
 }

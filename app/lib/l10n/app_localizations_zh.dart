@@ -826,4 +826,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String taskProgressStage(int number, String status) {
     return '阶段 $number：$status';
   }
+
+  @override
+  String get searchSessionsHint => '搜索会话';
+
+  @override
+  String get pinSession => '置顶';
+
+  @override
+  String get unpinSession => '取消置顶';
+
+  @override
+  String get msgQuote => '引用';
+
+  @override
+  String get msgRetry => '重试';
+
+  @override
+  String get notifNewReplyTitle => '新回复';
+
+  @override
+  String notifNewReplyBody(String room) {
+    return '$room 有新回复';
+  }
 }

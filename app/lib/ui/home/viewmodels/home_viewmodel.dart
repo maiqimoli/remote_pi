@@ -105,6 +105,7 @@ class HomeViewModel extends ViewModel<HomeState> {
       peers: peers,
       statusByEpk: _conn.presenceSnapshot,
       roomsByPeer: _conn.roomsSnapshot,
+      pinned: _prefs.pinnedSessions,
     );
     emit(next);
   }
@@ -134,16 +135,9 @@ class HomeViewModel extends ViewModel<HomeState> {
     if (_disposed) return;
     final s = state;
     if (s is HomeList) {
-      // emit() short-circuits identical instances — build a fresh one so
-      // tiles re-read unreadFor() and badges refresh.
-      emit(
-        HomeList(
-          peers: s.peers,
-          statusByEpk: s.statusByEpk,
-          roomsByPeer: s.roomsByPeer,
-          filter: s.filter,
-        ),
-      );
+      // The badge count lives in UnreadStore, not in HomeState, so the state
+      // value is unchanged — emit() would drop it. Rebuild directly.
+      notify();
     }
   }
 
@@ -153,22 +147,10 @@ class HomeViewModel extends ViewModel<HomeState> {
     _relayConnected = next;
     // Trigger a re-render of any HomeList so tiles re-evaluate dot
     // colour (room-live vs reconnecting).
-    final s = state;
-    if (s is HomeList) {
-      // emit a duplicate-looking HomeList so context.watch() triggers
-      // even though peers / roomsByPeer / presence didn't change.
-      // Preserve `filter` — otherwise a status flip would silently reset
-      // the user's tab back to the Online default (and, because the new
-      // object would then differ, actually fire that reset).
-      emit(
-        HomeList(
-          peers: s.peers,
-          statusByEpk: s.statusByEpk,
-          roomsByPeer: s.roomsByPeer,
-          filter: s.filter,
-        ),
-      );
-    }
+    // The relay flip doesn't change HomeState's value (presence snapshot is
+    // owned by ConnectionManager) — an equal-value emit would be dropped, so
+    // rebuild directly and let tiles re-evaluate the dot colour.
+    if (state is HomeList) notify();
   }
 
   /// Plan-38 Fase 3 — switch the presence tab. No reload: it only swaps the
@@ -180,6 +162,29 @@ class HomeViewModel extends ViewModel<HomeState> {
     if (s.filter == filter) return;
     emit(s.copyWith(filter: filter));
   }
+
+  /// Plan/126 — live search over the visible session list. Pure view
+  /// filter, same contract as [setFilter].
+  void setSearch(String q) {
+    final s = state;
+    if (s is! HomeList) return;
+    if (s.query == q) return;
+    emit(s.copyWith(query: q));
+  }
+
+  /// Plan/126 — pin/unpin a (peer, room) tile. Persists in Preferences
+  /// and re-sorts [visibleItems] (pinned first, stable within groups).
+  Future<void> togglePin(HomeItem it) async {
+    await _prefs.togglePinnedSession(it.peer.remoteEpk, it.room.roomId);
+    final s = state;
+    if (s is! HomeList) return;
+    // Mirror the persisted set into the state: HomeList's == includes it, so
+    // this emit actually lands and the list re-partitions pinned-first.
+    emit(s.copyWith(pinned: _prefs.pinnedSessions));
+  }
+
+  bool isPinned(HomeItem it) =>
+      _prefs.isSessionPinned(it.peer.remoteEpk, it.room.roomId);
 
   /// `true` when `(epk, roomId)` is live on the relay AND the relay itself
   /// is reachable. The single source of truth for the Online/Offline split.
@@ -195,11 +200,35 @@ class HomeViewModel extends ViewModel<HomeState> {
     final s = state;
     if (s is! HomeList) return const [];
     final all = s.items(normalizeEpk: normalizeEpkForLookup);
-    return switch (s.filter) {
+    Iterable<HomeItem> rows = switch (s.filter) {
       HomeFilter.all => all,
-      HomeFilter.online => all.where(_online).toList(),
-      HomeFilter.offline => all.where((i) => !_online(i)).toList(),
+      HomeFilter.online => all.where(_online),
+      HomeFilter.offline => all.where((i) => !_online(i)),
     };
+    final q = s.query.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      bool hit(HomeItem it) {
+        final peer = it.peer;
+        final room = it.room;
+        return [
+          it.displayName,
+          peer.nickname ?? '',
+          peer.sessionName,
+          room.cwd ?? '',
+          room.model ?? '',
+          room.roomId,
+        ].any((f) => f.toLowerCase().contains(q));
+      }
+      rows = rows.where(hit);
+    }
+    // Plan/126 — pinned tiles first; partition is stable.
+    final list = rows.toList();
+    final pinned = <HomeItem>[];
+    final rest = <HomeItem>[];
+    for (final it in list) {
+      (isPinned(it) ? pinned : rest).add(it);
+    }
+    return [...pinned, ...rest];
   }
 
   /// Plan-38 Fase 3 — per-tab counts for the filter badges. Independent of

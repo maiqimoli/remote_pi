@@ -508,4 +508,70 @@ void main() {
     expect(vm.effectiveRelayUrl, defaultRelay);
     expect(await store.read(key: 'prefs.relay_url'), defaultRelay);
   });
+
+  testWidgets('Plan/126 — duplicate TUNNEL labels paint a single chip', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(375, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const store = FlutterSecureStorage();
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = Preferences(store);
+    final pairings = PairingStorage(store);
+    final conn = ConnectionManager(
+      factory: (_, _) async => throw StateError('Should not connect'),
+      storage: pairings,
+    );
+    final vm = SettingsViewModel(pairings, prefs, conn);
+    addTearDown(() {
+      vm.dispose();
+      conn.dispose();
+      prefs.dispose();
+    });
+
+    const staleTunnel = 'https://tunnel-old.example.test';
+    const legacyTunnel = 'https://tunnel-legacy.example.test';
+    await prefs.load();
+    await vm.addRelayHistory(staleTunnel, label: 'TUNNEL');
+    await vm.addRelayHistory(kTunnelRelayUrl, label: 'TUNNEL');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider.value(value: vm),
+        ],
+        child: MaterialApp(
+          theme: buildLightTheme(),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder relayAction(String label) => find.descendant(
+      of: find.byType(Wrap),
+      matching: find.text(label),
+    );
+
+    expect(relayAction('TUNNEL'), findsOneWidget);
+
+    // A duplicate that lands while the page is live must not paint again.
+    await vm.addRelayHistory(legacyTunnel, label: 'TUNNEL');
+    await tester.pumpAndSettle();
+    expect(relayAction('TUNNEL'), findsOneWidget);
+
+    // The chip stands for the canonical preset URL: long pressing it drops
+    // that URL, and the stale duplicates stay in history as fallback.
+    await tester.longPress(relayAction('TUNNEL'));
+    await tester.pumpAndSettle();
+    final urls = prefs.relayHistory.map((entry) => entry.url).toList();
+    expect(urls, isNot(contains(kTunnelRelayUrl)));
+    expect(urls, contains(staleTunnel));
+    expect(urls, contains(legacyTunnel));
+    expect(relayAction('TUNNEL'), findsOneWidget);
+  });
 }

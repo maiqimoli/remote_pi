@@ -232,15 +232,34 @@ class _RelaySectionState extends State<_RelaySection> {
       return pick;
     }
 
+    // Plan/126 — the trailing group is one chip per label as well: two
+    // entries both labelled TUNNEL used to paint twice. The canonical
+    // preset URL wins, the duplicate stays in history for fallback.
+    final tail = <RelayEntry>[];
+    final tailIndex = <String, int>{};
+    for (final entry in history) {
+      if (entry.label == 'LAN') continue;
+      final label = displayLabel(entry);
+      if (followingLabels.contains(label)) continue;
+      final seen = tailIndex[label];
+      if (seen == null) {
+        tailIndex[label] = tail.length;
+        tail.add(entry);
+        continue;
+      }
+      final canonical = kRelayPresets.entries
+          .where((e) => e.value == label)
+          .map((e) => e.key)
+          .firstOrNull;
+      if (canonical != null && relayPresetUrl(entry.url) == canonical) {
+        tail[seen] = entry;
+      }
+    }
     final entries = <RelayEntry>[
       ?lan,
       for (final label in followingLabels)
         if (pickFollowing(label) case final RelayEntry picked) picked,
-      ...history.where(
-        (entry) =>
-            entry.label != 'LAN' &&
-            !followingLabels.contains(displayLabel(entry)),
-      ),
+      ...tail,
     ];
     return [
       for (final e in entries)

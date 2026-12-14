@@ -1,0 +1,65 @@
+# Plan 126 — 会话/模型/稳定 下一批产品化（搜索 · 置顶 · 模型直达 · 长按菜单 · TUNNEL 去重 · 后台通知）
+
+## Contexto
+用户 m01923/m01924：先做 1–4，再 5–6。上一批 plan/125 已提交 628eca6c（warm cache / drafts / prefetch / fast-ping）。
+分支 clawedu；flutter 3.50.2；analyze 0 issue；全量 852 绿。
+
+## 1. AppBar 模型一键切（先做）
+- chat_page.dart ~172/311 已展示 `room?.model` 文本；改成可点（chip/TextButton）。
+- 点开 `showModelPickerSheet(context)`（app/lib/ui/chat/quick_actions/widgets/model_picker_sheet.dart）。
+- 不传 vm 时内部 `context.read<SessionSelection>()` 自建；也可 `QuickActionsViewModel(injector.get<IActionsRepository>())`。
+- 选择成功后 AppBar 立即反映新 model（room.model 来自 rooms stream / RoomInfo，setModel 走 model_set）。
+- AppBar 现有 onOpenQuickActions 保留不动。
+
+## 2. 首页会话搜索
+- home_page.dart:322 HomeFilterTabs 上方加搜索框（AppBar 下 pinned 区域）。
+- HomeList（home_state.dart:65）加 `final String query;` 默认 ''，copyWith 带上。
+- HomeViewModel 加 `setSearch(String q)`；visibleItems 在 filter 之后再按 query 过滤。
+- 匹配字段（不区分大小写）：displayName、peer.nickname、peer.sessionName、room.cwd、room.model、room.roomId。
+- 空 query = 不过滤。清空按钮。不新增依赖。
+
+## 3. 会话置顶
+- key = `'${peer.remoteEpk}:${room.roomId}'`。
+- Preferences 存 `Set<String>` / JSON string list（看 preferences.dart 现有 setter 风格，保持一致）。
+- home_page.dart:406 _showSessionMenu 加「置顶/取消置顶」。
+- visibleItems 排序：pinned 在前，组内保持原顺序（live 优先逻辑若已有则不破坏）。
+- tile 左上或名字旁一个小 pin 图标（lucide Pin）。
+
+## 4. 消息长按菜单
+- message_bubble.dart 外层加 onLongPress（现在只有 copy/delete 小按钮，:257/:297）。
+- ChatPage 传入回调；长按底部弹层：复制全文 / 引用到输入框 / 重试（仅失败或 unconfirmed 用户消息）/ 删除（沿用现有 delete 门控）。
+- 引用 = 把该条文本塞进 InputBar（可走 vm.composerDraft 或新 quoteToComposer；前缀 `> ` 换行）。
+- 重试用现有 retryCandidate / retryLastFailure（chat_page.dart:595-612）。
+- 删除沿用 chat_page.dart:794 confirm 流程，不新开权限。
+
+## 5. TUNNEL chip 去重
+- settings_page.dart ~243 `followingLabels = ['NET', 'NETV6']` → 加 'TUNNEL'。
+- kRelayPresets 已有 TUNNEL: 'TUNNEL'（relay_config.dart）。历史里多条 TUNNEL 只留 canonical（tunnel.clawedu.xin）。
+
+## 6. 后台来消息本地通知
+- pubspec 目前没有 flutter_local_notifications；Android 侧已有 ConfirmNotifier.kt / KeepAliveService.kt / BackgroundConfirmBridge（plan/72-C）。
+- 优先复用现有 platform channel + NotificationManager，不引新插件。
+- 触发：app 在后台（BackgroundConfirmBridge._foreground == false）且收到非活跃房间的新 agent 消息 / turn 完成。
+- 行为：系统通知「<房间名> 有新回复」，点击进对应 chat；前台不响。活跃房间正在看时不通知。
+- 未读已有 UnreadStore；通知只是后台提示，不改未读逻辑。
+- 需要通知权限（Android 13+ POST_NOTIFICATIONS）；MainActivity 已有确认通知通道可参考。
+
+## 顺序与验收
+1→2→3→4 提交一次；5→6 提交一次（或各自独立 commit）。
+每步 `flutter analyze` 0 issue；新增测试尽量跟上（搜索/置顶排序/去重纯逻辑可测；通知/长按 UI 用 widget test）。
+不动 relay/桥。不 bump 版本。
+
+## 工具坑
+- fabric_exec TS 模板里 Dart `${x}` 会被插值：写文件用数组 join 或 python。
+- pi.edit 不支持 all:true；同锚点多处用 python replace。
+- 路由器 busybox 无 timeout；与本任务无关。
+
+## Open
+- 实机手感（设备不在家）。
+- 1.2.14+4061 发版仍挂起。
+
+## 状态
+- 步 1-5 已实现并提交（clawedu 分支）。`flutter analyze` 0 issue；`flutter test` 855 全绿。
+- 顺带修的反应性缺陷（必须留在历史里）：HomeList 的 `==` 只比旧字段，`setSearch` / `togglePin` 改出的新状态与旧状态相等被吞，搜索与置顶不重建；`_onUnreadChanged` / `_onStatus` 用「构造全同实例」同样被 `==` 吞，未读角标与在线点不刷新。统一改法：HomeList 补 `query`、`pinned` 进 `==`/`hashCode`（`setEquals`），热更新路径改走新增的 `HomeViewModel.notify()`。
+- TUNNEL chip 去重有 widget test 兜底：`app/test/ui/settings/settings_page_test.dart`「duplicate TUNNEL labels paint a single chip」——同 label 只画一个、canonical preset URL 胜出、长按删的是 canonical 且旧 URL 留在 history 作 fallback。
+- 步 6（后台来消息本地通知）待做。

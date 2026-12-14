@@ -872,4 +872,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String taskProgressStage(int number, String status) {
     return 'Stage $number: $status';
   }
+
+  @override
+  String get searchSessionsHint => 'Search sessions';
+
+  @override
+  String get pinSession => 'Pin to top';
+
+  @override
+  String get unpinSession => 'Unpin';
+
+  @override
+  String get msgQuote => 'Quote';
+
+  @override
+  String get msgRetry => 'Retry';
+
+  @override
+  String get notifNewReplyTitle => 'New reply';
+
+  @override
+  String notifNewReplyBody(String room) {
+    return '$room has a new reply';
+  }
 }

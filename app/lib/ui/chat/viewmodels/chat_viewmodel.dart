@@ -226,6 +226,30 @@ class ChatViewModel extends ViewModel<ChatState> {
     _drafts?.save(epk, _activeRoomId, text);
   }
 
+  /// Plan/126 — live quote injection into the open composer. InputBar
+  /// listens and appends a markdown blockquote; we also persist the
+  /// merged draft so a room switch / process death keeps it.
+  final ValueNotifier<String?> composerInsert = ValueNotifier<String?>(null);
+  void quoteToComposer(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final epk = _activePeer?.remoteEpk;
+    if (epk != null) {
+      final cur = _drafts?.peek(epk, _activeRoomId) ?? '';
+      final quoted = trimmed
+          .split('\n')
+          .map((line) => '> $line')
+          .join('\n');
+      _drafts?.save(epk, _activeRoomId, cur.isEmpty ? '$quoted\n' : '$cur\n$quoted\n');
+    }
+    composerInsert.value = trimmed;
+    // Let InputBar consume, then reset so quoting the same text twice
+    // still notifies (ValueNotifier skips identical values).
+    scheduleMicrotask(() {
+      if (composerInsert.value == trimmed) composerInsert.value = null;
+    });
+  }
+
   /// Plan/125 — warm the actions model cache so the first open of the quick
   /// actions sheet (or attachment picker) does not wait a full list_models
   /// round-trip. Failure is swallowed: the sheet's own fetch path is the
@@ -599,6 +623,7 @@ class ChatViewModel extends ViewModel<ChatState> {
   @override
   void dispose() {
     _disposed = true;
+    composerInsert.dispose();
     // Plan/125 — the chat is gone; drop back to the idle 25s probe so a
     // background turn cannot keep the 8s radio awake forever.
     _conn.setFastProbe(fast: false);

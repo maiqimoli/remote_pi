@@ -1636,6 +1636,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stage {number}: {status}'**
   String taskProgressStage(int number, String status);
+
+  /// No description provided for @searchSessionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search sessions'**
+  String get searchSessionsHint;
+
+  /// No description provided for @pinSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin to top'**
+  String get pinSession;
+
+  /// No description provided for @unpinSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin'**
+  String get unpinSession;
+
+  /// No description provided for @msgQuote.
+  ///
+  /// In en, this message translates to:
+  /// **'Quote'**
+  String get msgQuote;
+
+  /// No description provided for @msgRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get msgRetry;
+
+  /// No description provided for @notifNewReplyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New reply'**
+  String get notifNewReplyTitle;
+
+  /// No description provided for @notifNewReplyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{room} has a new reply'**
+  String notifNewReplyBody(String room);
 }
 
 class _AppLocalizationsDelegate

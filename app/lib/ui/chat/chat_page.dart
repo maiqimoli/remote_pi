@@ -9,6 +9,7 @@ import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
+import 'package:app/ui/chat/quick_actions/widgets/model_picker_sheet.dart';
 import 'package:app/ui/chat/quick_actions/widgets/quick_actions_sheet.dart';
 import 'package:app/ui/chat/attachment/states/attachment_state.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
@@ -23,6 +24,7 @@ import 'package:app/ui/chat/widgets/tool_request_card.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
 import 'package:app/ui/settings/settings_sheet.dart' show showRelaySwitchSheet;
 import 'package:app_settings/app_settings.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -315,12 +317,19 @@ class ChatPage extends StatelessWidget {
                         child: Tooltip(
                           message: model,
                           excludeFromSemantics: true,
-                          child: Text(
-                            model,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.typo.monoSmall.copyWith(
-                              color: colors.accent,
+                          // Plan/126 — tap the model to switch it. A plain
+                          // GestureDetector keeps the exact AppBar layout the
+                          // truncation tests pin (a TextButton shrinks it to 0).
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => unawaited(showModelPickerSheet(context)),
+                            child: Text(
+                              model,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.typo.monoSmall.copyWith(
+                                color: colors.accent,
+                              ),
                             ),
                           ),
                         ),
@@ -563,6 +572,8 @@ class ChatPage extends StatelessWidget {
             isWorking: isWorking,
             onDecide: vm.approveTool,
             onDeleteUserMsg: vm.deleteUserMessage,
+            onQuote: (text) => vm.quoteToComposer(text),
+            onRetry: (msg) => vm.retryLastFailure(msg),
           );
         }(),
     };
@@ -607,6 +618,7 @@ class ChatPage extends StatelessWidget {
       // is picked up on initState.
       initialDraft: vm.composerDraft,
       onDraftChange: vm.saveDraft,
+      insertions: vm.composerInsert,
       onRetryLastFailure: retry == null
           ? null
           : () => vm.retryLastFailure(retry),
@@ -779,6 +791,11 @@ class _MessageList extends StatefulWidget {
   final void Function(String, ApproveDecision) onDecide;
   final Future<void> Function(UserMsg message)? onDeleteUserMsg;
 
+  /// Plan/126 — quote a message into the composer.
+  final void Function(String text)? onQuote;
+  /// Plan/126 — retry a failed user send.
+  final Future<void> Function(UserMsg message)? onRetry;
+
   const _MessageList({
     super.key,
     required this.messages,
@@ -789,6 +806,8 @@ class _MessageList extends StatefulWidget {
     required this.isWorking,
     required this.onDecide,
     this.onDeleteUserMsg,
+    this.onQuote,
+    this.onRetry,
   });
 
   /// Plan/123 — confirm before dropping a settled unconfirmed/notSent bubble.
@@ -819,6 +838,69 @@ class _MessageList extends StatefulWidget {
       ),
     );
     if (ok == true) await onDeleteUserMsg?.call(msg);
+  }
+
+  /// Plan/126 — long-press sheet: copy / quote / retry / delete.
+  void _showMsgMenu(BuildContext context, ChatMessage message) {
+    final text = switch (message) {
+      UserMsg(:final text) => text,
+      AssistantMsg(:final text) => text,
+      _ => '',
+    };
+    final userMsg = message is UserMsg ? message : null;
+    final canRetry = userMsg != null && onRetry != null;
+    final canDelete = userMsg != null && onDeleteUserMsg != null;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.colors.bg,
+      builder: (sheetCtx) {
+        final c = sheetCtx.colors;
+        final l2 = AppLocalizations.of(sheetCtx)!;
+        Future<void> copy() async {
+          Navigator.of(sheetCtx).pop();
+          await Clipboard.setData(ClipboardData(text: text));
+        }
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(LucideIcons.copy, color: c.accent),
+                title: Text(l2.msgCopyText, style: TextStyle(color: c.text)),
+                onTap: () => unawaited(copy()),
+              ),
+              if (onQuote != null)
+                ListTile(
+                  leading: Icon(LucideIcons.quote, color: c.accent),
+                  title: Text(l2.msgQuote, style: TextStyle(color: c.text)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    onQuote!(text);
+                  },
+                ),
+              if (canRetry)
+                ListTile(
+                  leading: Icon(LucideIcons.rotateCcw, color: c.accent),
+                  title: Text(l2.msgRetry, style: TextStyle(color: c.text)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(onRetry!(userMsg));
+                  },
+                ),
+              if (canDelete)
+                ListTile(
+                  leading: Icon(LucideIcons.trash2, color: c.error),
+                  title: Text(l2.msgDelete, style: TextStyle(color: c.text)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(_confirmDelete(context, userMsg));
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   List<_MessageRow> _visibleRows() {
@@ -953,6 +1035,7 @@ class _MessageList extends StatefulWidget {
               onDelete: onDeleteUserMsg == null
                   ? null
                   : () => unawaited(_confirmDelete(ctx, msg)),
+              onLongPress: () => _showMsgMenu(ctx, msg),
             ),
             AssistantMsg() => AssistantBubble(
               msg,
@@ -961,6 +1044,7 @@ class _MessageList extends StatefulWidget {
               showMeta: index == 0 || rows[index - 1].message is! AssistantMsg,
               failureCount: count,
               historicalFailure: historical,
+              onLongPress: () => _showMsgMenu(ctx, msg),
             ),
             ToolEvent() => ToolRequestCard(tool: msg, onDecide: onDecide),
             CompactionMsg() => CompactionBubble(msg),

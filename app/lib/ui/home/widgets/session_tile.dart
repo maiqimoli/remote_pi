@@ -45,6 +45,9 @@ class SessionTile extends StatelessWidget {
   /// only responds to tap.
   final VoidCallback? onLongPress;
 
+  /// Plan/126 — paints a small pin next to the title.
+  final bool isPinned;
+
   const SessionTile({
     super.key,
     required this.peer,
@@ -56,6 +59,7 @@ class SessionTile extends StatelessWidget {
     this.isWorking = false,
     this.isSelected = false,
     this.onLongPress,
+    this.isPinned = false,
   });
 
   @override
@@ -95,7 +99,11 @@ class SessionTile extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _SessionLine(peer: peer, room: room),
+                    child: _SessionLine(
+                      peer: peer,
+                      room: room,
+                      isPinned: isPinned,
+                    ),
                   ),
                   const SizedBox(width: 8),
                   _PresenceIndicator(
@@ -247,7 +255,12 @@ class _PresenceIndicator extends StatelessWidget {
 class _SessionLine extends StatelessWidget {
   final PeerRecord peer;
   final RoomInfo? room;
-  const _SessionLine({required this.peer, required this.room});
+  final bool isPinned;
+  const _SessionLine({
+    required this.peer,
+    required this.room,
+    this.isPinned = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -288,6 +301,10 @@ class _SessionLine extends StatelessWidget {
 
     return Row(
       children: [
+        if (isPinned) ...[
+          Icon(LucideIcons.pin, size: 12, color: colors.accent),
+          const SizedBox(width: 4),
+        ],
         Flexible(
           flex: 3,
           child: Tooltip(

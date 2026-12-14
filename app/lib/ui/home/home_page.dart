@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:app/data/platform/cockpit_launcher.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/l10n/app_localizations.dart';
@@ -318,11 +320,17 @@ class HomePage extends StatelessWidget {
 
     // Plan-38 Fase 3 — presence filter at the top of the list. Pure view:
     // tapping a tab only swaps `state.filter` → `vm.visibleItems` re-derives.
+    // Plan/126 — search box sits above the tabs; both are pure view filters.
     final tabs = SliverToBoxAdapter(
-      child: HomeFilterTabs(
-        filter: state.filter,
-        counts: counts,
-        onSelected: vm.setFilter,
+      child: Column(
+        children: [
+          _HomeSearchBar(initial: state.query, onChanged: vm.setSearch),
+          HomeFilterTabs(
+            filter: state.filter,
+            counts: counts,
+            onSelected: vm.setFilter,
+          ),
+        ],
       ),
     );
 
@@ -402,6 +410,7 @@ class HomePage extends StatelessWidget {
           unread: unread,
           isSelected: isSelected,
           room: it.room,
+          isPinned: vm.isPinned(it),
           onOpen: () => _open(context, vm, it.peer, it.room),
           onLongPress: () => _showSessionMenu(context, vm, it, isLive: isLive),
         ),
@@ -465,6 +474,19 @@ class HomePage extends StatelessWidget {
                   ),
                 ),
               if (spark != null) Divider(color: colors.border, height: 1),
+              ListTile(
+                leading: Icon(LucideIcons.pin, color: colors.accent),
+                title: Text(
+                  vm.isPinned(it)
+                      ? AppLocalizations.of(sheetCtx)!.unpinSession
+                      : AppLocalizations.of(sheetCtx)!.pinSession,
+                  style: TextStyle(color: colors.text),
+                ),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(vm.togglePin(it));
+                },
+              ),
               ListTile(
                 leading: Icon(LucideIcons.pencil, color: colors.accent),
                 title: Text(
@@ -778,6 +800,69 @@ class _EmptyState extends StatelessWidget {
                 label: const Text('Scan QR'),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Plan/126 — lightweight session search. Pure view filter: typing only
+/// swaps [HomeList.query]; it never reloads peers or presence.
+class _HomeSearchBar extends StatefulWidget {
+  final String initial;
+  final ValueChanged<String> onChanged;
+  const _HomeSearchBar({required this.initial, required this.onChanged});
+
+  @override
+  State<_HomeSearchBar> createState() => _HomeSearchBarState();
+}
+
+class _HomeSearchBarState extends State<_HomeSearchBar> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l = AppLocalizations.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: TextField(
+        controller: _ctrl,
+        onChanged: widget.onChanged,
+        style: TextStyle(color: colors.text, fontSize: 13),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: l.searchSessionsHint,
+          hintStyle: TextStyle(color: colors.muted, fontSize: 13),
+          prefixIcon: Icon(LucideIcons.search, size: 16, color: colors.muted),
+          suffixIcon: _ctrl.text.isEmpty
+              ? null
+              : IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(LucideIcons.x, size: 14, color: colors.muted),
+                  onPressed: () {
+                    _ctrl.clear();
+                    widget.onChanged('');
+                  },
+                ),
+          filled: true,
+          fillColor: colors.surface,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: colors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: colors.border),
           ),
         ),
       ),

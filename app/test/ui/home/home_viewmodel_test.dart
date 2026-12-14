@@ -442,4 +442,139 @@ void main() {
       vm.dispose();
     });
   });
+
+  group('HomeViewModel — search & pin (plan-126)', () {
+    test(
+      'setSearch filters by room id and peer name, case-insensitively, and '
+      'emits once per real change',
+      () async {
+        final ch = _ControllableChannel();
+        final storage = _FakeStorage([_peerA]);
+        final conn = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final prefs = Preferences(_FakeSecureStorage());
+        final vm = HomeViewModel(
+          storage,
+          prefs,
+          conn,
+          UnreadStore(LocalBoxes()),
+        );
+        await conn.connectTo(_peerA);
+        await waitForHomeList(vm);
+
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r1', startedAt: 1),
+        );
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r2', startedAt: 2),
+        );
+        await waitForCond(() => vm.counts.all == 2);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        var notifies = 0;
+        vm.addListener(() => notifies++);
+
+        // Matches the room id, uppercase query.
+        vm.setSearch('R2');
+        expect((vm.state as HomeList).query, 'R2');
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r2']);
+        expect(notifies, 1);
+
+        // Same query again → no extra emit (and no rebuild).
+        vm.setSearch('R2');
+        expect(notifies, 1);
+
+        // Matches this peer's session name, case-insensitively → both rooms.
+        vm.setSearch('pi a');
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        // No match → empty.
+        vm.setSearch('zzz');
+        expect(vm.visibleItems, isEmpty);
+
+        // Clearing restores everything.
+        vm.setSearch('');
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        vm.dispose();
+        await conn.disconnect();
+        conn.dispose();
+      },
+    );
+
+    test(
+      'togglePin moves a session to the front, persists it, and emits',
+      () async {
+        final ch = _ControllableChannel();
+        final storage = _FakeStorage([_peerA]);
+        final conn = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final prefs = Preferences(_FakeSecureStorage());
+        final vm = HomeViewModel(
+          storage,
+          prefs,
+          conn,
+          UnreadStore(LocalBoxes()),
+        );
+        await conn.connectTo(_peerA);
+        await waitForHomeList(vm);
+
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r1', startedAt: 1),
+        );
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r2', startedAt: 2),
+        );
+        await waitForCond(() => vm.counts.all == 2);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        var notifies = 0;
+        vm.addListener(() => notifies++);
+
+        final r2 = vm.visibleItems.firstWhere((i) => i.room.roomId == 'r2');
+        await vm.togglePin(r2);
+
+        expect(notifies, 1);
+        expect(prefs.isSessionPinned('epk_A', 'r2'), isTrue);
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r2',
+          'r1',
+        ]);
+
+        // Toggling again unpins and restores the default order.
+        await vm.togglePin(r2);
+        expect(prefs.isSessionPinned('epk_A', 'r2'), isFalse);
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        vm.dispose();
+        await conn.disconnect();
+        conn.dispose();
+      },
+    );
+  });
 }

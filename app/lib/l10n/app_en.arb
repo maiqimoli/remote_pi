@@ -350,5 +350,15 @@
   "taskProgressLastKnown": "Last known status: {status}",
   "@taskProgressLastKnown": {"placeholders": {"status": {"type": "String"}}},
   "taskProgressStage": "Stage {number}: {status}",
-  "@taskProgressStage": {"placeholders": {"number": {"type": "int"}, "status": {"type": "String"}}}
+  "@taskProgressStage": {"placeholders": {"number": {"type": "int"}, "status": {"type": "String"}}},
+
+  "searchSessionsHint": "Search sessions",
+  "pinSession": "Pin to top",
+  "unpinSession": "Unpin",
+  "msgQuote": "Quote",
+  "msgRetry": "Retry",
+  "notifNewReplyTitle": "New reply",
+  "notifNewReplyBody": "{room} has a new reply",
+  "@notifNewReplyBody": {"placeholders": {"room": {"type": "String"}}}
+
 }

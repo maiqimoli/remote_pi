@@ -21,7 +21,10 @@ import 'package:provider/provider.dart';
 class UserBubble extends StatelessWidget {
   final UserMsg message;
   final VoidCallback? onDelete;
-  const UserBubble(this.message, {super.key, this.onDelete});
+
+  /// Plan/126 — long-press context menu (copy / quote / retry / delete).
+  final VoidCallback? onLongPress;
+  const UserBubble(this.message, {super.key, this.onDelete, this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +45,9 @@ class UserBubble extends StatelessWidget {
     final image = message.image;
     final colors = context.colors;
     final typo = context.typo;
-    return Align(
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 300),
@@ -160,6 +165,7 @@ class UserBubble extends StatelessWidget {
               ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -447,12 +453,16 @@ class AssistantBubble extends StatelessWidget {
   /// Number of consecutive identical failure notices represented by this row.
   final int failureCount;
   final bool historicalFailure;
+
+  /// Plan/126 — long-press context menu (copy / quote).
+  final VoidCallback? onLongPress;
   const AssistantBubble(
     this.message, {
     super.key,
     this.showMeta = false,
     this.failureCount = 1,
     this.historicalFailure = false,
+    this.onLongPress,
   });
 
   @override
@@ -486,12 +496,17 @@ class AssistantBubble extends StatelessWidget {
       content = AgentMarkdown(text, selectable: true);
     }
     if (!showMeta) {
-      return SizedBox(width: double.infinity, child: content);
+      return GestureDetector(
+        onLongPress: onLongPress,
+        child: SizedBox(width: double.infinity, child: content),
+      );
     }
     // Source identity row — labels who produced this turn so foreign
     // content (e.g. cross-session bleed) is easier to tell apart.
     final ts = message.ts;
-    return SizedBox(
+    return GestureDetector(
+      onLongPress: onLongPress,
+      child: SizedBox(
       width: double.infinity,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -528,6 +543,7 @@ class AssistantBubble extends StatelessWidget {
           const SizedBox(height: 6),
           content,
         ],
+      ),
       ),
     );
   }

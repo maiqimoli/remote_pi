@@ -10,6 +10,7 @@ import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/voice/widgets/recording_strip.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -79,6 +80,11 @@ class InputBar extends StatefulWidget {
   /// deletes the key. Send-success clear also lands here, wiping the draft.
   final void Function(String text)? onDraftChange;
 
+  /// Plan/126 — long-press quote lands here. Non-null text is appended
+  /// as a markdown blockquote; the host clears the notifier after we
+  /// consume it so a rebuild doesn't re-insert.
+  final ValueListenable<String?>? insertions;
+
   const InputBar({
     super.key,
     required this.onSend,
@@ -95,6 +101,7 @@ class InputBar extends StatefulWidget {
     this.onOpenAttach,
     this.initialDraft = '',
     this.onDraftChange,
+    this.insertions,
     this.disabled = false,
     this.streaming = false,
     this.sendUndoSeconds = 3,
@@ -139,7 +146,20 @@ class _InputBarState extends State<InputBar> {
       _lastText = seed;
     }
     _controller.addListener(_onTextChange);
+    widget.insertions?.addListener(_onInsert);
     _subscribeTranscripts();
+  }
+
+  /// Plan/126 — consume a long-press quote. Always append (never replace)
+  /// so the user doesn't lose a half-typed prompt.
+  void _onInsert() {
+    final text = widget.insertions?.value;
+    if (!mounted || text == null || text.isEmpty) return;
+    final quoted = text.split('\n').map((l) => '> $l').join('\n');
+    final cur = _controller.text;
+    final next = cur.isEmpty ? '$quoted\n' : '$cur\n$quoted\n';
+    _controller.text = next;
+    _controller.selection = TextSelection.collapsed(offset: next.length);
   }
 
   @override
@@ -184,6 +204,7 @@ class _InputBarState extends State<InputBar> {
     _pendingSend?.cancel();
     _transcriptSub?.cancel();
     _controller.removeListener(_onTextChange);
+    widget.insertions?.removeListener(_onInsert);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();

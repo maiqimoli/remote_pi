@@ -1,6 +1,7 @@
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart'
+    show listEquals, mapEquals, setEquals;
 
 sealed class HomeState {
   const HomeState();
@@ -72,11 +73,22 @@ class HomeList extends HomeState {
   /// survives presence/rooms/status re-emits. Default [HomeFilter.online].
   final HomeFilter filter;
 
+  /// Plan/126 — case-insensitive substring filter over display names.
+  /// Empty string disables the filter.
+  final String query;
+
+  /// Plan/126 — pinned session keys (`'$epk:$roomId'`), mirrored from
+  /// Preferences into the state so pin/unpin re-derives (and thus re-emits)
+  /// the list. [visibleItems] still reads Preferences for the actual order.
+  final Set<String> pinned;
+
   const HomeList({
     required this.peers,
     this.statusByEpk = const {},
     this.roomsByPeer = const {},
     this.filter = HomeFilter.online,
+    this.query = '',
+    this.pinned = const {},
   });
 
   HomeList copyWith({
@@ -84,11 +96,15 @@ class HomeList extends HomeState {
     Map<String, PresenceState>? statusByEpk,
     Map<String, List<RoomInfo>>? roomsByPeer,
     HomeFilter? filter,
+    String? query,
+    Set<String>? pinned,
   }) => HomeList(
     peers: peers ?? this.peers,
     statusByEpk: statusByEpk ?? this.statusByEpk,
     roomsByPeer: roomsByPeer ?? this.roomsByPeer,
     filter: filter ?? this.filter,
+    query: query ?? this.query,
+    pinned: pinned ?? this.pinned,
   );
 
   /// Flatten to a single ordered list of items: one row per (peer, room).
@@ -151,6 +167,8 @@ class HomeList extends HomeState {
   bool operator ==(Object other) =>
       other is HomeList &&
       other.filter == filter &&
+      other.query == query &&
+      setEquals(other.pinned, pinned) &&
       listEquals(other.peers, peers) &&
       mapEquals(other.statusByEpk, statusByEpk) &&
       mapEquals(other.roomsByPeer, roomsByPeer);
@@ -158,6 +176,8 @@ class HomeList extends HomeState {
   @override
   int get hashCode => Object.hash(
     filter,
+    query,
+    Object.hashAllUnordered(pinned),
     Object.hashAll(peers),
     Object.hashAllUnordered(
       statusByEpk.entries.map((e) => '${e.key}:${e.value.runtimeType}'),

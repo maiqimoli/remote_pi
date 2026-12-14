@@ -34,6 +34,7 @@ class Preferences extends ChangeNotifier {
   int _sendUndoSeconds = _defaultSendUndoSeconds;
   int _taskClearUndoSeconds = defaultTaskClearUndoSeconds;
   Set<String> _collapsedSections = {};
+  Set<String> _pinnedSessions = {};
 
   Preferences([FlutterSecureStorage? store])
       : _store = store ?? const FlutterSecureStorage();
@@ -52,6 +53,7 @@ class Preferences extends ChangeNotifier {
   static const _kSendUndoSecondsKey = 'prefs.send_undo_seconds';
   static const _kTaskClearUndoSecondsKey = 'prefs.task_clear_undo_seconds';
   static const _kCollapsedSectionsKey = 'prefs.collapsed_sections';
+  static const _kPinnedSessionsKey = 'prefs.pinned_sessions';
 
   /// Plan/117 — send-undo window (seconds). `0` = no undo.
   static const int _defaultSendUndoSeconds = 3;
@@ -283,8 +285,44 @@ class Preferences extends ChangeNotifier {
       changed = true;
     }
 
+    final pinnedRaw = await _store.read(key: _kPinnedSessionsKey);
+    if (pinnedRaw != null && pinnedRaw.isNotEmpty) {
+      try {
+        final arr = jsonDecode(pinnedRaw);
+        if (arr is List<dynamic>) {
+          final next = arr.whereType<String>().toSet();
+          if (!next.containsAll(_pinnedSessions) ||
+              !_pinnedSessions.containsAll(next)) {
+            _pinnedSessions = next;
+            changed = true;
+          }
+        }
+      } catch (_) {
+        // ignore malformed pin payload
+      }
+    }
+
     if (changed) notifyListeners();
   }
+
+  bool isSessionPinned(String epk, String roomId) =>
+      _pinnedSessions.contains(_pinnedKey(epk, roomId));
+
+  Set<String> get pinnedSessions => Set.unmodifiable(_pinnedSessions);
+
+  Future<void> togglePinnedSession(String epk, String roomId) async {
+    final key = _pinnedKey(epk, roomId);
+    if (!_pinnedSessions.remove(key)) {
+      _pinnedSessions.add(key);
+    }
+    await _store.write(
+      key: _kPinnedSessionsKey,
+      value: jsonEncode(_pinnedSessions.toList()),
+    );
+    notifyListeners();
+  }
+
+  static String _pinnedKey(String epk, String roomId) => '$epk:$roomId';
 
   Future<void> setHideToolCalls(bool value) async {
     if (_hideToolCalls == value) return;
