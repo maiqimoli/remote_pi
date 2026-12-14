@@ -59,10 +59,11 @@
 - 1.2.14+4061 发版仍挂起。
 
 ## 状态
-- 步 1-5 已实现并提交（clawedu 分支）。`flutter analyze` 0 issue；`flutter test` 855 全绿。
+- 步 1-5 已实现并提交（clawedu 分支）。`flutter analyze` 0 issue；当时 `flutter test` 855 全绿（现基线见下）。
 - 顺带修的反应性缺陷（必须留在历史里）：HomeList 的 `==` 只比旧字段，`setSearch` / `togglePin` 改出的新状态与旧状态相等被吞，搜索与置顶不重建；`_onUnreadChanged` / `_onStatus` 用「构造全同实例」同样被 `==` 吞，未读角标与在线点不刷新。统一改法：HomeList 补 `query`、`pinned` 进 `==`/`hashCode`（`setEquals`），热更新路径改走新增的 `HomeViewModel.notify()`。
 - TUNNEL chip 去重有 widget test 兜底：`app/test/ui/settings/settings_page_test.dart`「duplicate TUNNEL labels paint a single chip」——同 label 只画一个、canonical preset URL 胜出、长按删的是 canonical 且旧 URL 留在 history 作 fallback。
 - 步 6（后台来消息本地通知）已实现（单独 commit）：SyncService 在 `_onBackgroundMessage` 的 `_unread.record` 之后广播 `backgroundMessages`（`BackgroundAgentMessage{epk, room, preview}`），不碰未读语义；Dart 侧 `BackgroundMessageBridge` 只看前台标志（`setForeground` 由 `main.dart` 生命周期驱动，与 confirm 桥同一条路径），后台才发；Android 侧新增 `MessageNotifier.kt`（`remotepi/message` channel，`tag = msg_<epk>:<room>`，同一房间重复消息替换旧通知而不是叠加，点击经 `target_cwd` 直达该房间 chat）+ `MainActivity` 注册第四条 channel。没有引 flutter_local_notifications，也没新增「当前房间」tracker——`_onBackgroundMessage` 本来就只收非活跃房间/非活跃 peer 的帧。
-- 步 6 测试：`app/test/data/platform/android_bridge_message_test.dart`（3 例：前台静默 / 后台按房间出通知且同房间替换 / 回前台停发）+ `sync_service_test.dart` 新增「background agent messages reach the notification stream」。`flutter test` 859 全绿；`:app:compileDebugKotlin` 通过。
+- 步 6 测试：`app/test/data/platform/android_bridge_message_test.dart`（3 例：前台静默 / 后台按房间出通知且同房间替换 / 回前台停发）+ `sync_service_test.dart` 新增「background agent messages reach the notification stream」。`flutter test` 当时 859 全绿；`:app:compileDebugKotlin` 通过。
 - 深链（点击直达 chat）已在同一分支补完：`BackgroundMessageBridge` 增可选注入 `resolveCwd`（`PairingStorage.loadRooms` 按 roomId 取房间 cwd），通知 args 带 `cwd`；`MessageNotifier.notify` 不再用裸 `getLaunchIntentForPackage`，改 `Intent(context, MainActivity::class.java)` + `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_SINGLE_TOP` + `putExtra("target_cwd", cwd)`；`MainActivity` 现有 `target_cwd → pending → takeTarget/onNewTarget` 通路与 `main.dart` `_runDeeplink()` + `deeplink.dart` `matchRoomByCwd` 原样复用，Dart 侧零新增 handler。测试 5 例（含「cwd 已知时随通知带出」「cwd 查不到仍发通知，点击只开 App」）。
+- 现基线（深链提交后）：`flutter test` 共 861 例，`flutter analyze` 0 issue。全量并发下有两个稳定 flaky：`chat_page_history_gate_test.dart`「the VM fallback releases the gate when no snapshot ever arrives」和 `actions_repository_test.dart`「external room_meta_updated with new model invalidates listModels cache」——单独并跑 24 例全绿，两轮全量各失败其一，与本次改动无关（时序抖动，非回归）。
 - 已知边界：通知标题只给到房间 id（`main` 之类）与预览，未带设备名；多房间角标仍由 UnreadStore 表达；深链只在房间 cwd 与通知里的 cwd 能匹配时落点准确（`matchRoomByCwd` 的 basename fallback 兜底）。
