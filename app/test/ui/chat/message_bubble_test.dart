@@ -412,7 +412,8 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('Copy text'), findsOneWidget);
-          expect(find.byType(SelectableText), findsOneWidget);
+          // Plan/126: plain Text — the long-press menu owns copying.
+          expect(find.byType(SelectableText), findsNothing);
           expect(tester.takeException(), isNull);
         }
       }
@@ -629,7 +630,11 @@ void main() {
     expect(find.byType(SelectionArea), findsOneWidget);
   });
 
-  testWidgets('UserBubble text is selectable (copyable)', (tester) async {
+  testWidgets('UserBubble uses plain Text so long-press opens the menu', (
+    tester,
+  ) async {
+    // Plan/126 device finding: SelectableText won the long-press arena and
+    // the platform text toolbar replaced the context menu.
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -638,8 +643,27 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
     expect(find.text('my message'), findsOneWidget);
+  });
+
+  testWidgets('UserBubble long-press fires onLongPress (menu entry)', (
+    tester,
+  ) async {
+    var longPresses = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UserBubble(
+            UserMsg(id: 'u1', text: 'my message'),
+            onLongPress: () => longPresses++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.longPress(find.text('my message'));
+    expect(longPresses, 1);
   });
 
   testWidgets('pending steer bubble shows steering label', (tester) async {

@@ -74,9 +74,13 @@ class UserBubble extends StatelessWidget {
                         horizontal: 13,
                         vertical: 10,
                       ),
-                      // Selectable so the user can copy their own message (the
-                      // agent reply is already selectable via AgentMarkdown).
-                      child: SelectableText(
+                      // Plan/126 device finding: SelectableText won the
+                      // long-press arena, so the platform text toolbar replaced
+                      // the Plan/126 context menu entirely. Plain Text lets the
+                      // outer GestureDetector own the long-press; copying goes
+                      // through the menu's 复制全文. The agent reply stays
+                      // selectable via AgentMarkdown.
+                      child: Text(
                         message.text,
                         style: typo.sansBody.copyWith(color: colors.text),
                       ),

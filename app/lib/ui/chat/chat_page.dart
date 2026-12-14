@@ -848,7 +848,14 @@ class _MessageList extends StatefulWidget {
       _ => '',
     };
     final userMsg = message is UserMsg ? message : null;
-    final canRetry = userMsg != null && onRetry != null;
+    // Plan/126 — retry only what the send-outcome row already flags
+    // (failed / notSent / unconfirmed); retryLastFailure revalidates on tap,
+    // but a confirmed/pending message must not offer a dead action.
+    final canRetry =
+        userMsg != null &&
+        onRetry != null &&
+        userMsg.status != UserMsgStatus.pending &&
+        userMsg.status != UserMsgStatus.confirmed;
     final canDelete = userMsg != null && onDeleteUserMsg != null;
     showModalBottomSheet<void>(
       context: context,

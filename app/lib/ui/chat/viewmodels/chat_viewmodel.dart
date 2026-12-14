@@ -141,7 +141,13 @@ class ChatViewModel extends ViewModel<ChatState> {
       (_) => _recompute(),
     );
     _uiReqSub = _sync.extensionUiRequestStream.listen(_onExtensionUiRequest);
-    _roomsSub = _conn.roomsStream.listen((_) => _recompute());
+    _roomsSub = _conn.roomsStream.listen((_) {
+      _recompute();
+      // Plan/126 #1 — room.model lives outside ChatReady ==, so a
+      // model_set echo (or external room_meta_updated) produces an equal
+      // state that emit() drops; the AppBar model chip must still refresh.
+      notify();
+    });
     _statusSub = _conn.statusStream.listen(_onStatus);
     // ignore: discarded_futures
     _bootstrap();
