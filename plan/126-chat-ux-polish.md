@@ -55,8 +55,8 @@
 - 路由器 busybox 无 timeout；与本任务无关。
 
 ## Open
-- 实机手感（设备不在家）。
-- 1.2.14+4061 发版仍挂起。
+- 1.2.14+4061 发版仍挂起（TEST chip 还挂着）。
+- 实机手感：2026-12-14 已在 OnePlus 6T `718b4b09`（Android 15）上逐项验过，无遗留手感问题。
 
 ## 状态
 - 步 1-5 已实现并提交（clawedu 分支）。`flutter analyze` 0 issue；当时 `flutter test` 855 全绿（现基线见下）。
@@ -67,3 +67,24 @@
 - 深链（点击直达 chat）已在同一分支补完：`BackgroundMessageBridge` 增可选注入 `resolveCwd`（`PairingStorage.loadRooms` 按 roomId 取房间 cwd），通知 args 带 `cwd`；`MessageNotifier.notify` 不再用裸 `getLaunchIntentForPackage`，改 `Intent(context, MainActivity::class.java)` + `FLAG_ACTIVITY_NEW_TASK or FLAG_ACTIVITY_SINGLE_TOP` + `putExtra("target_cwd", cwd)`；`MainActivity` 现有 `target_cwd → pending → takeTarget/onNewTarget` 通路与 `main.dart` `_runDeeplink()` + `deeplink.dart` `matchRoomByCwd` 原样复用，Dart 侧零新增 handler。测试 5 例（含「cwd 已知时随通知带出」「cwd 查不到仍发通知，点击只开 App」）。
 - 现基线（深链提交后）：`flutter test` 共 861 例，`flutter analyze` 0 issue。全量并发下有两个稳定 flaky：`chat_page_history_gate_test.dart`「the VM fallback releases the gate when no snapshot ever arrives」和 `actions_repository_test.dart`「external room_meta_updated with new model invalidates listModels cache」——单独并跑 24 例全绿，两轮全量各失败其一，与本次改动无关（时序抖动，非回归）。
 - 已知边界：通知标题只给到房间 id（`main` 之类）与预览，未带设备名；多房间角标仍由 UnreadStore 表达；深链只在房间 cwd 与通知里的 cwd 能匹配时落点准确（`matchRoomByCwd` 的 basename fallback 兜底）。
+
+
+### 真机验证（2026-12-14 / OnePlus 6T `718b4b09` / Android 15 / APK 1.2.13+4060）
+真机验出两个只有上设备才暴露的缺陷，均已修：
+- #4 用户气泡长按不出菜单：`app/lib/ui/chat/widgets/message_bubble.dart` 用 `SelectableText`，平台选区工具条在 gesture arena 里抢走长按；改普通 `Text`，复制交给自研菜单（`535b992a`）。
+- #6 当前房间的回复不进通知：`app/lib/data/transport/ws_transport.dart` 只按 room 分拣、`_activeRoom` 回后台时不清，导致 `SyncService._onBackgroundMessage` 的门 `bg.room == _activeRoomId` 恒真，消息被当「正在看」吞掉。修法：Dart 侧显式 `setUiForeground(bool)`（`main.dart` resumed→true、paused/hidden/detached→false，inactive 不动），守卫改 `if (_uiForeground && (sender == null || sender == _activeEpk) && bg.room == _activeRoomId) return;`（`11193912`，回归测试 `app/test/data/sync/sync_service_test.dart` 的后台通道用例）。
+- 另外两个同批修：`_load()` 重建 HomeList 时丢掉 filter/query → 首页搜索词每次刷新后被清空（`6e93cdb6`）；AppBar 模型 chip 选完不刷新，根因是 `room.model` 不在 `ChatReady` 相等性内、emit 被 `==` 吞（`535b992a`，listener 改 `_recompute(); notify();`）。
+
+逐项 CONFIRMED（设备上手动验，非测试推断）：
+- #1 在模型 sheet 里选完，AppBar chip 立刻变，不用退出房间。
+- #2 `qing` → 只剩 QingTeng；`zcode` → ZCode + ZCode#2；切走再回来搜索词不丢。
+- #3 长按 tile 有『置顶』，置顶后重排到前且顺序稳定。
+- #4 用户气泡菜单 = 复制文字 / 引用 / 删除；assistant 气泡 = 复制文字 / 引用（无删除）。
+- #5 设置页只有一个 `TUNNEL …` chip。
+- #6 `dumpsys notification --noredact` 里 `tag=msg_<epk>:<room>`、`channel=messages`、`flags=AUTO_CANCEL`、`importance=4`；点通知从桌面直接落进该房间（`MainActivity` 前台，不再找会话），点后该通知消失。
+
+### 设备操作坑（下次上真机必看）
+- uiautomator dump 里 Flutter 语义落在 `content-desc`，`text` 是空的；节点全空先怀疑 dump 失败读到了旧 XML，别当成 UI bug。
+- 合成长按用 `input swipe x y x y 1200`；900 ms 会被列表当滚动吞掉。
+- 发消息的发送键是输入框右侧那个无描述的 `View`（没有 send 语义节点，`keyevent 66` 只插换行）。
+- 通知 shade 要先 `cmd statusbar expand-notifications`，sleep 4 再 dump，且最多重试 3 次（否则 `could not get idle state`）。
