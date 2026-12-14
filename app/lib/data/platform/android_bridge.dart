@@ -144,11 +144,15 @@ class ConfirmNotifications {
 ///
 /// Deliberately thin: no request/response round trip and no unread mutation.
 class BackgroundMessageBridge extends Service {
-  BackgroundMessageBridge(Stream<BackgroundAgentMessage> messages) {
+  BackgroundMessageBridge(
+    Stream<BackgroundAgentMessage> messages, {
+    Future<String?> Function(String epk, String roomId)? resolveCwd,
+  }) : _resolveCwd = resolveCwd {
     _sub = messages.listen(_onMessage);
   }
 
   StreamSubscription<BackgroundAgentMessage>? _sub;
+  final Future<String?> Function(String epk, String roomId)? _resolveCwd;
   bool _foreground = true;
 
   /// True while the UI is in front. Wired from the app lifecycle.
@@ -156,11 +160,21 @@ class BackgroundMessageBridge extends Service {
     _foreground = value;
   }
 
-  void _onMessage(BackgroundAgentMessage m) {
+  Future<void> _onMessage(BackgroundAgentMessage m) async {
     if (_foreground) return; // the list badge is enough while looking
+    // The frame carries no cwd, but the deeplink that opens the room on tap
+    // matches rooms by cwd, so look it up from the cached room list.
+    String? cwd;
+    try {
+      cwd = await _resolveCwd?.call(m.epk, m.room);
+    } catch (e) {
+      debugPrint('[msg-notif] cwd lookup failed: $e');
+    }
+    if (_foreground) return; // came back to the front while resolving
     MessageNotifications.show(
       id: MessageNotifications.idFor(m.epk, m.room),
       message: m.preview,
+      cwd: cwd,
     );
   }
 
@@ -181,10 +195,15 @@ class MessageNotifications {
   /// stacking a wall of notifications.
   static String idFor(String epk, String room) => '$epk:$room';
 
+  /// [cwd] is the room's working directory. Android puts it in the tap
+  /// intent as `target_cwd`, which the activity hands to the existing
+  /// deeplink path — that is what lands the user in the chat, not just in the
+  /// app.
   static Future<void> show({
     required String id,
     String? title,
     String? message,
+    String? cwd,
   }) async {
     if (!supported) return;
     try {
@@ -192,6 +211,7 @@ class MessageNotifications {
         'id': id,
         'title': title,
         'message': message,
+        'cwd': cwd,
       });
     } catch (e) {
       debugPrint('[msg-notif] show failed: $e');

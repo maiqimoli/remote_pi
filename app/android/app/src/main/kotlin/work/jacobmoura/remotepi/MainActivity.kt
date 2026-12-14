@@ -140,11 +140,13 @@ class MainActivity : FlutterActivity() {
         message.setMethodCallHandler { call, result ->
             when (call.method) {
                 "show" -> {
+                    // cwd lets the tap land in the room, not just in the app.
                     MessageBridge.notify(
                         this,
                         call.argument<String>("id") ?: "",
                         call.argument<String>("title"),
                         call.argument<String>("message"),
+                        call.argument<String>("cwd"),
                     )
                     result.success(true)
                 }

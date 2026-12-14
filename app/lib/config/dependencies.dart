@@ -148,6 +148,15 @@ Future<void> setupDependencies() async {
   _injector.addService<BackgroundMessageBridge>(
     () => BackgroundMessageBridge(
       _injector.get<SyncService>().backgroundMessages,
+      // The frame has no cwd; the tap deeplink matches rooms by cwd, so read
+      // it off the cached room list. A miss just means the tap opens the app.
+      resolveCwd: (epk, room) async {
+        final rooms = await _injector.get<PairingStorage>().loadRooms(epk);
+        for (final r in rooms) {
+          if (r.roomId == room) return r.cwd;
+        }
+        return null;
+      },
     ),
   );
   _injector.addRepository<SessionReadRepository>(

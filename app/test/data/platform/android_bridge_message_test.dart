@@ -58,6 +58,7 @@ void main() {
       'id': 'epk1:main',
       'title': null,
       'message': 'hello',
+      'cwd': null,
     });
 
     // A second message replaces the same room sheet instead of stacking.
@@ -71,6 +72,37 @@ void main() {
     messages.add(msg('side', 'other room'));
     await pumpEventQueue();
     expect((calls.last.arguments as Map)['id'], 'epk1:side');
+  });
+
+  test('the tap carries the room cwd when one is known', () async {
+    bridge.dispose();
+    bridge = BackgroundMessageBridge(
+      messages.stream,
+      resolveCwd: (epk, room) async => '/work/$room',
+    );
+    bridge.setForeground(false);
+    messages.add(msg('main', 'hello'));
+    await pumpEventQueue();
+
+    expect(calls, hasLength(1));
+    expect((calls.single.arguments as Map)['cwd'], '/work/main');
+  });
+
+  test('an unreadable cwd still posts, the tap just opens the app', () async {
+    bridge.dispose();
+    bridge = BackgroundMessageBridge(
+      messages.stream,
+      resolveCwd: (epk, room) async {
+        throw StateError('boom');
+      },
+    );
+    bridge.setForeground(false);
+    messages.add(msg('main', 'hello'));
+    await pumpEventQueue();
+
+    expect(calls, hasLength(1));
+    expect(calls.single.method, 'show');
+    expect((calls.single.arguments as Map)['cwd'], isNull);
   });
 
   test('foregrounding the app stops the shade', () async {
