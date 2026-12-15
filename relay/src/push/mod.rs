@@ -27,6 +27,9 @@ use ring::signature::{RsaKeyPair, RSA_PKCS1_SHA256};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+pub mod tokens;
+use tokens::DeviceTokenStore;
+
 /// One allowlist entry from `PUSH_ALLOWLIST` (JSON array).
 #[derive(Clone, Deserialize)]
 pub struct AllowEntry {
@@ -54,6 +57,8 @@ pub struct PushState {
     sa: Option<ServiceAccount>,
     project_id: Option<String>,
     token_cache: Mutex<Option<(String, Instant)>>,
+    /// Device token store (relay migration 002).
+    tokens: Option<Arc<DeviceTokenStore>>,
 }
 
 impl PushState {
@@ -66,7 +71,29 @@ impl PushState {
             sa: None,
             project_id: None,
             token_cache: Mutex::new(None),
+            tokens: None,
         }
+    }
+
+    /// Attach the device token store (opened by main on the mesh DB).
+    pub fn with_tokens(mut self, store: Arc<DeviceTokenStore>) -> Self {
+        self.tokens = Some(store);
+        self
+    }
+
+    /// UPSERT a device push token (control frame `register_push_token`).
+    pub fn upsert_token(
+        &self,
+        pair_id: &str,
+        device_id: &str,
+        fcm_token: &str,
+        platform: &str,
+        updated_at: i64,
+    ) -> Result<(), String> {
+        let store = self.tokens.as_ref().ok_or("device token store not configured")?;
+        store
+            .upsert(pair_id, device_id, fcm_token, platform, updated_at)
+            .map_err(|e| e.to_string())
     }
 
     /// Build from environment (`PUSH_ALLOWLIST`, `GOOGLE_APPLICATION_CREDENTIALS`,
@@ -102,6 +129,7 @@ impl PushState {
             sa,
             project_id,
             token_cache: Mutex::new(None),
+            tokens: None,
         }
     }
 }

@@ -439,6 +439,57 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     }
                                 }
 
+                                // ── push token registration (plano 36, passo 2) ──
+                                "register_push_token" => {
+                                    let device_id = frame
+                                        .get("device_id")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .trim()
+                                        .to_string();
+                                    let fcm_token = frame
+                                        .get("fcm_token")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .trim()
+                                        .to_string();
+                                    let platform = frame
+                                        .get("platform")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("unknown")
+                                        .to_string();
+                                    if device_id.is_empty() || fcm_token.is_empty() {
+                                        warn!(
+                                            peer = %peer_short,
+                                            "register_push_token missing device_id/fcm_token, dropping"
+                                        );
+                                    } else {
+                                        let now_ms = std::time::SystemTime::now()
+                                            .duration_since(std::time::UNIX_EPOCH)
+                                            .map(|d| d.as_millis() as i64)
+                                            .unwrap_or(0);
+                                        match state.push.upsert_token(
+                                            &peer_id,
+                                            &device_id,
+                                            &fcm_token,
+                                            &platform,
+                                            now_ms,
+                                        ) {
+                                            Ok(()) => info!(
+                                                peer = %peer_short,
+                                                device = %device_id,
+                                                platform = %platform,
+                                                "push token registered"
+                                            ),
+                                            Err(e) => warn!(
+                                                peer = %peer_short,
+                                                error = %e,
+                                                "register_push_token failed"
+                                            ),
+                                        }
+                                    }
+                                }
+
                                 _ => {
                                     warn!(
                                         peer = %peer_short,

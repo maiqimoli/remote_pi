@@ -62,9 +62,13 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
+    let token_store = std::sync::Arc::new(
+        relay::push::tokens::DeviceTokenStore::open(&db_path)
+            .with_context(|| format!("failed to open device token store at {db_path}"))?,
+    );
     let state = relay::AppState {
         started_at: std::time::Instant::now(),
-        push: std::sync::Arc::new(relay::push::PushState::from_env()),
+        push: std::sync::Arc::new(relay::push::PushState::from_env().with_tokens(token_store)),
         registry,
         presence,
         rooms,

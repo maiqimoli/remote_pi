@@ -39,6 +39,7 @@ pub async fn start_relay() -> u16 {
         mesh,
         mesh_auth,
         metrics,
+        push: std::sync::Arc::new(relay::push::PushState::with_allowlist(vec![])),
         started_at: std::time::Instant::now(),
     };
     let app = build_router(state);
