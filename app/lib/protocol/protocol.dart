@@ -190,6 +190,19 @@ Map<String, dynamic> roomsCheckFrame(List<String> peers) => {
   'peers': peers,
 };
 
+/// Plan/36 — register this device's push token with the relay.
+/// The relay UPSERTs on `(pair_id, device_id)` (migration 002).
+Map<String, dynamic> registerPushTokenFrame({
+  required String deviceId,
+  required String fcmToken,
+  String platform = 'android',
+}) => {
+  'type': 'register_push_token',
+  'device_id': deviceId,
+  'fcm_token': fcmToken,
+  'platform': platform,
+};
+
 // ---------------------------------------------------------------------------
 // Rooms (plan 17 — multi-cwd per Mac)
 //

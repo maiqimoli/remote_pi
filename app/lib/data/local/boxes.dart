@@ -25,6 +25,9 @@ const String _kUnread = 'unread';
 /// Plan/125 — durable composer drafts, key `<epk>:<roomId>` → String.
 const String _kDrafts = 'drafts';
 
+/// Plan/36 — durable per-install push device id, key `device_id` → String.
+const String _kDevice = 'device';
+
 /// Facade over the v2 Hive boxes. A single instance is shared by the
 /// [SyncService] (writer) and the read repositories (readers) so they observe
 /// the same open box objects (`Hive.openBox` is idempotent).
@@ -56,6 +59,7 @@ class LocalBoxes {
     await runtime.clear(); // VOLATILE — zero on boot (#3)
     await Hive.openBox<dynamic>(_kUnread); // LOCAL(20261113-4) — durable
     await Hive.openBox<dynamic>(_kDrafts); // Plan/125 — composer drafts
+    await Hive.openBox<dynamic>(_kDevice); // Plan/36 — durable device id
   }
 
   Box<dynamic> sessionsIndexBox() => Hive.box<dynamic>(_kSessionsIndex);
@@ -67,6 +71,9 @@ class LocalBoxes {
 
   /// Plan/125: composer drafts box (durable), key `<epk>:<roomId>`.
   Box<dynamic> draftBox() => Hive.box<dynamic>(_kDrafts);
+
+  /// Plan/36 — durable push device identity.
+  Box<dynamic> deviceBox() => Hive.box<dynamic>(_kDevice);
 
   /// Per-session message box. Lazily opened; idempotent (returns the already
   /// open box on subsequent calls).
