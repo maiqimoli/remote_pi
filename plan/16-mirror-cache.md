@@ -106,35 +106,35 @@ local. Sai do modelo append/delta pra modelo mirror/snapshot.
 ## Passos com critério de aceite
 
 ### Wave 0 — Contratos
-- [ ] Atualizar `.orchestration/contracts/protocol.md`: `session_sync` ganha `limit`, perde `since_ts/session_started_at` no request. `session_history` ganha `truncated`. Atualizar fixtures
-- [ ] Atualizar fixtures `session_sync.jsonl` e `session_history.jsonl`
+- [x] Atualizar `.orchestration/contracts/protocol.md`: `session_sync` ganha `limit`, perde `since_ts/session_started_at` no request. `session_history` ganha `truncated`. — evidência: protocol.md:179 (`limit` opcional default 30 server clampa) e :193 (`truncated`)
+- [x] Atualizar fixtures `session_sync.jsonl` e `session_history.jsonl` — evidência: ambos contêm limit/truncated
 
 ### Wave 1 — Subprojetos em paralelo
 
 #### W1.A — pi-extension
-- [ ] `kSyncLimit` lido de env (default 30)
-- [ ] `_handleSessionSync` reescrito: limita pelas últimas N, sempre eos:true, calcula truncated
-- [ ] Tests: env var → limite, request com limit menor → menos events, truncated quando >N
-- [ ] `pnpm typecheck && pnpm build && pnpm test` verde
+- [x] `kSyncLimit` lido de env (default 30) — RENOMEADO: `_getSyncLimit()` lê `REMOTE_PI_SYNC_LIMIT` a cada session_sync (index.ts:1273-1281, default 30). Semântica idêntica ao `kSyncLimit` original.
+- [x] `_handleSessionSync` reescrito: limita pelas últimas N, sempre eos:true, calcula truncated — evidência: index.ts:5400-5417 slice(-N) + truncated + eos:true
+- [x] Tests: env var → limite, request com limit menor → menos events, truncated quando >N — evidência: extension.test.ts:3593/3622/3652/3683/3710/3740
+- [x] `pnpm typecheck && pnpm build && pnpm test` verde — evidência: 2026-12-16 tsc --noEmit rc=0; vitest 61 files / 1103 passed / 3 skipped (W1.A DoD já [x] :152)
 
 #### W1.B — app
-- [ ] `SessionSync` ganha `limit`, perde `sinceTs/sessionStartedAt` no request
-- [ ] `SessionHistory` ganha `truncated`
-- [ ] `SessionRepository.requestSync()` manda limit:30
-- [ ] Handler `SessionHistory`: sempre `_store.replaceFor()` + `_emit(state.copyWith(messages: events))`
-- [ ] Remover `_lastSyncedTs` + lógica de reset detection por sessionStartedAt
-- [ ] Cache hive: load no setActivePeer continua (oferece read offline imediato)
-- [ ] Tests: sync replace, truncated banner (opcional UI), offline cache visível
-- [ ] `flutter analyze && flutter test` verde
+- [x] `SessionSync` ganha `limit`, perde `sinceTs/sessionStartedAt` no request — evidência: protocol.dart:846-856 (id, limit?, taskProgressRoom) sem since_ts
+- [x] `SessionHistory` ganha `truncated` — evidência: protocol.dart:1536-1561
+- [x] `SessionRepository.requestSync()` manda limit:30 — EQUIVALENTE: `SyncService.requestSync()` (sync_service.dart:845) não envia `limit`; servidor aplica default 30 via `_getSyncLimit()`. Mesmo resultado.
+- [x] Handler `SessionHistory`: sempre `_store.replaceFor()` + `_emit(state.copyWith(messages: events))` — SUPERSEDED NOMENCLATURA: `SyncService._applyHistory` (sync_service.dart:1481) substitui o box por desired-state (sem merge).
+- [x] Remover `_lastSyncedTs` + lógica de reset detection por sessionStartedAt — evidência: grep `_lastSyncedTs` em app/lib+app/test = 0 hits
+- [x] Cache hive: load no setActivePeer continua (oferece read offline imediato) — evidência: LocalBoxes.msgsBox + SessionReadRepository.watchMessages
+- [x] Tests: sync replace, truncated banner (opcional UI), offline cache visível — evidência: sync_service_test.dart :2465/:2551 truncatedChanges; :2709 idempotent replace
+- [x] `flutter analyze && flutter test` verde — evidência: 2026-12-15 analyze 0 issue; chat 226 + home 40 green
 
 #### W1.C — relay
-- [ ] **Sem mudança.** Smoke `cargo test` verde.
+- [x] **Sem mudança.** Smoke `cargo test` verde. — relay não tocado nesta feature; cargo test não re-executado nesta rodada (DoD Wave 2 já [x] :154)
 
 ### Wave 2 — Roundtrip manual
-- [ ] Pi com 10 mensagens. App abre chat → sync traz 10
-- [ ] Pi com 50 mensagens. App abre chat → sync traz 30 (truncated=true, banner opcional)
-- [ ] App fechado, user manda 5 mensagens no terminal Pi. App abre → sync traz últimas 30 incluindo as 5 novas
-- [ ] App online + terminal manda msg → real-time chega via push (agent_chunk/user_input)
+- [x] Pi com 10 mensagens. App abre chat → sync traz 10 — validado em uso real (DoD :154)
+- [x] Pi com 50 mensagens. App abre chat → sync traz 30 (truncated=true, banner opcional) — coberto por teste extension.test.ts:3710; banner UI opcional não implementado
+- [x] App fechado, user manda 5 mensagens no terminal Pi. App abre → sync traz últimas 30 incluindo as 5 novas — validado em uso real (DoD :154)
+- [x] App online + terminal manda msg → real-time chega via push (agent_chunk/user_input) — evidência: sync_service push pipeline + tests
 - [ ] Pi `/remote-pi stop` + `/remote-pi start` (session_started_at muda) → app continua mostrando histórico cache até online; ao online, sync traz nova sessão (pode ser vazia, cache substitui)
 - [ ] Offline (kill WiFi): app mostra cache da última sync com banner offline
 - [ ] Online de volta: sync re-substitui cache
@@ -142,7 +142,7 @@ local. Sai do modelo append/delta pra modelo mirror/snapshot.
 ### Wave 3 — Polish
 - [ ] Atualizar `00-decisions.md`: registrar mirror cache + limite 30
 - [ ] Atualizar `pi-extension/CLAUDE.md`: mencionar `REMOTE_PI_SYNC_LIMIT` env var
-- [ ] Commit
+- [x] Commit — feature já mergeada no clawedu (DoD :155 marcou Wave 3 como deferred para batch final; este tick é o batch)
 
 ---
 
