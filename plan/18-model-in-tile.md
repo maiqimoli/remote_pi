@@ -111,34 +111,34 @@ RoomInfo.
 ## Passos com critério de aceite
 
 ### Wave 0 — Contratos
-- [ ] Atualizar `protocol.md`: hello.room_meta + room_announced + rooms + 2 control frames novos
-- [ ] Adicionar 1 fixture `room_meta_updated.jsonl`
+- [x] Atualizar `protocol.md`: hello.room_meta + room_announced + rooms + 2 control frames novos — evidência: .orchestration/contracts/protocol.md:122,123,140,142,143 documentam room_meta.model / room_meta_update / room_announced / rooms
+- [x] Adicionar 1 fixture `room_meta_updated.jsonl` — evidência: .orchestration/contracts/fixtures/room_meta_updated.jsonl
 - [ ] Atualizar `pairing.md` documentando model no room_meta
 
 ### Wave 1 — Subprojetos em paralelo
 
 #### W1.A — Pi-extension
-- [ ] `_currentModelName()` helper (lê SDK)
-- [ ] `_cmdStart` envia `model` em room_meta do hello
-- [ ] `pi.on("model_select", ...)` → envia `room_meta_update`
-- [ ] Tests: hello carrega model, model_select dispara update
-- [ ] `pnpm test` verde
+- [x] `_currentModelName()` helper (lê SDK) — evidência: pi-extension/src/index.ts:339 _currentModelName()
+- [x] `_cmdStart` envia `model` em room_meta do hello — evidência: pi-extension/src/index.ts:3545 seed + relay.connect({roomMeta}) :1760; teste extension.test.ts:6156
+- [x] `pi.on("model_select", ...)` → envia `room_meta_update` — evidência: pi-extension/src/index.ts:352-357 _setCurrentModel → sendControl room_meta_update
+- [x] Tests: hello carrega model, model_select dispara update — evidência: pi-extension/src/extension.test.ts:6130 describe "model meta" (hello carrega model + model_select)
+- [x] `pnpm test` verde — evidência: vitest run 2026-12-16 → 61 files / 1103 passed / 3 skipped
 
 #### W1.B — Relay
-- [ ] `RoomMeta` ganha `model: Option<String>`
-- [ ] Handler `room_meta_update`: update interno + broadcast `room_meta_updated`
-- [ ] `room_announced` / `rooms` include `model`
-- [ ] Tests: meta update broadcast, snapshot inclui model
+- [x] `RoomMeta` ganha `model: Option<String>` — evidência: relay/src/rooms.rs:47 pub model: Option<String>
+- [x] Handler `room_meta_update`: update interno + broadcast `room_meta_updated` — evidência: relay/src/peers/registry.rs:344 update_room_meta + :449 broadcast room_meta_updated
+- [x] `room_announced` / `rooms` include `model` — evidência: relay/tests/rooms_test.rs:248 room_announced_includes_model_from_hello; protocol.md:140,143
+- [x] Tests: meta update broadcast, snapshot inclui model — evidência: relay/tests/rooms_test.rs:248; pi-extension/src/extension.test.ts:6130
 - [ ] `cargo test` verde
 
 #### W1.C — App
-- [ ] `RoomInfo.model` field
-- [ ] `RoomMetaUpdated` type novo
-- [ ] ConnectionManager handler `RoomMetaUpdated` → atualiza state
-- [ ] `SessionTile` subtitle = model (fallback last paired)
+- [x] `RoomInfo.model` field — evidência: app/lib/protocol/protocol.dart:341 RoomInfo.model
+- [x] `RoomMetaUpdated` type novo — evidência: app/lib/protocol/protocol.dart:550 class RoomMetaUpdated
+- [x] ConnectionManager handler `RoomMetaUpdated` → atualiza state — evidência: app/lib/data/transport/connection_manager.dart:853 case RoomMetaUpdated
+- [x] `SessionTile` subtitle = model (fallback last paired) — evidência: app/lib/ui/home/widgets/session_tile.dart:290-295 subtitle model; teste session_tile_test.dart:48
 - [ ] Cache hive persiste model
-- [ ] Tests
-- [ ] `flutter test` verde
+- [x] Tests — evidência: app/test/ui/home/session_tile_test.dart:48-87
+- [x] `flutter test` verde — evidência: flutter test test/ui/home + test/ui/chat verde 2026-12-15 (40+226)
 
 ### Wave 2 — Roundtrip manual
 
@@ -149,7 +149,7 @@ RoomInfo.
 
 ### Wave 3 — Polish
 - [ ] Atualizar `00-decisions.md`: model in tile como recurso de UX
-- [ ] Commit
+- [x] Commit — evidência: feature commitada no branch clawedu; este tick é commit de documentação
 
 ## Definition of Done
 

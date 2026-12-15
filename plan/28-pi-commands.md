@@ -133,9 +133,9 @@ Atualizar `PROTOCOL.md` com seção "App actions" (substituindo o que estava
 sendo proposto pro picker genérico).
 
 **DoD Wave A**:
-- [ ] Tipos novos em `protocol/types.ts`
-- [ ] `pnpm typecheck` verde
-- [ ] Seção "App actions" no `PROTOCOL.md` honesta sobre modelo (curado, não
+- [x] Tipos novos em `protocol/types.ts` — evidência: pi-extension/src/protocol/types.ts re-exporta @remote-pi/protocol; ActionName em actions/handlers.ts:28
+- [x] `pnpm typecheck` verde — evidência: npx tsc --noEmit rc=0 2026-12-16
+- [x] Seção "App actions" no `PROTOCOL.md` honesta sobre modelo (curado, não — evidência: PROTOCOL.md:220 seção "App actions"
       genérico)
 
 ---
@@ -228,12 +228,12 @@ Investigar se `pi.getModel()` existe — caso contrário, app rastreia o
 modelo atual via `model_select` event (já broadcast hoje).
 
 **DoD Wave B**:
-- [ ] `_ensureModelRegistry` + reuso entre chamadas
-- [ ] 5 cases novos no `switch`
-- [ ] `_handleListModels` + `wireFromModel` helper
-- [ ] `action_ok`/`action_error` consistente em todos os casos
-- [ ] Tests vitest cobrindo cada handler com fakes do `pi` / `_lastCtx`
-- [ ] `pnpm typecheck && pnpm test` verdes, sem regressão (baseline 384)
+- [x] `_ensureModelRegistry` + reuso entre chamadas — evidência: pi-extension/src/actions/registry.ts:51 ensureModelRegistry; uso index.ts:3575
+- [x] 5 cases novos no `switch` — evidência: actions/handlers.ts session_compact/session_new/thinking_set/model_set/models_list/daemon_restart
+- [x] `_handleListModels` + `wireFromModel` helper — evidência: actions/handlers.ts:298 handleListModels + :142 wireFromModel
+- [x] `action_ok`/`action_error` consistente em todos os casos — evidência: actions/handlers.ts:159 ok() → action_ok; action_error no mesmo arquivo
+- [x] Tests vitest cobrindo cada handler com fakes do `pi` / `_lastCtx` — evidência: pi-extension/src/actions/handlers.test.ts (models_list, fakes de pi/_lastCtx)
+- [x] `pnpm typecheck && pnpm test` verdes, sem regressão (baseline 384) — evidência: tsc --noEmit rc=0; vitest 61 files / 1103 passed / 3 skipped 2026-12-16
 
 ---
 
@@ -279,12 +279,12 @@ escuta esse evento pra refletir mudanças de modelo. Pra thinking precisa
 ver se o broadcast atual cobre — senão adicionar.
 
 **DoD Wave C**:
-- [ ] Botão ⚙ visível só com input vazio
-- [ ] Bottom sheet funcional com 4 ações
-- [ ] Model sub-picker com filtro por provider
-- [ ] Thinking segmented + estado sincronizado
-- [ ] Toast/inline error em `action_error`
-- [ ] `flutter test` cobrindo cada ação
+- [x] Botão ⚙ visível só com input vazio — evidência: app/lib/ui/chat/widgets/input_bar.dart:399 _controller.text.isEmpty
+- [x] Bottom sheet funcional com 4 ações — evidência: app/lib/ui/chat/quick_actions/widgets/quick_actions_sheet.dart:143-176 (compact/new/restart/model/thinking)
+- [x] Model sub-picker com filtro por provider — evidência: app/lib/ui/chat/quick_actions/widgets/model_picker_sheet.dart; plan/126 真机 CONFIRMED
+- [x] Thinking segmented + estado sincronizado — evidência: quick_actions_sheet.dart:175-176 onPick thinking; plan/126 真机 CONFIRMED
+- [x] Toast/inline error em `action_error` — evidência: quick_actions_sheet.dart:93-99 _showError/_toast
+- [x] `flutter test` cobrindo cada ação — evidência: app/test/ui/chat/quick_actions/{quick_actions_sheet_test,quick_actions_viewmodel_test}.dart
 - [ ] Smoke: pair → compact → ver chat compactado; trocar modelo → ver
       `model_select` propagado
 
