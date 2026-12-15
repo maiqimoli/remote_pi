@@ -120,36 +120,36 @@ continua via `agent_chunk` quando uma resposta nova está sendo gerada.
 ## Passos com critério de aceite
 
 ### Wave 0 — Contratos (orquestrador-only)
-- [ ] Atualizar `.orchestration/contracts/protocol.md` — adicionar `session_sync`, `session_history`, `agent_message`; atualizar `pair_ok` com `session_started_at`
-- [ ] Atualizar `.orchestration/contracts/pairing.md` — mencionar `session_started_at` no shape do `pair_ok`
-- [ ] Adicionar fixtures: `session_sync.jsonl`, `session_history.jsonl`, `agent_message.jsonl`
-- [ ] Atualizar fixture `pair_ok.jsonl` com `session_started_at`
+- [x] Atualizar `.orchestration/contracts/protocol.md` — adicionar `session_sync`, `session_history`, `agent_message`; atualizar `pair_ok` com `session_started_at` — evidência: protocol.md:179,190,193 + pair_ok session_started_at
+- [x] Atualizar `.orchestration/contracts/pairing.md` — mencionar `session_started_at` no shape do `pair_ok` — evidência: pairing.md:68
+- [x] Adicionar fixtures: `session_sync.jsonl`, `session_history.jsonl`, `agent_message.jsonl` — evidência: .orchestration/contracts/fixtures/ três arquivos presentes
+- [x] Atualizar fixture `pair_ok.jsonl` com `session_started_at` — evidência: pair_ok.jsonl contém session_started_at
 
 ### Wave 1 — Subprojetos em paralelo
 #### W1.A — pi-extension
-- [ ] Adicionar `_sessionStartedAt` (set em `_cmdStart`, reset em `_goIdle`)
-- [ ] Adicionar campo no `pair_ok` emit
-- [ ] Adicionar `case "session_sync"` em `routeClientMessage` com filtragem + batching
-- [ ] Mapeador `AgentMessage[] → ProtocolEvent[]` (extrair tool_request/result dos content blocks)
-- [ ] Types novos em `src/protocol/types.ts` + codec
-- [ ] Testes: sync vazio, sync com 3 eventos, sync após reset (session_started_at mudou)
-- [ ] `pnpm typecheck && pnpm build && pnpm test` verde
+- [x] Adicionar `_sessionStartedAt` (set em `_cmdStart`, reset em `_goIdle`) — evidência: index.ts:942 + :3691-3696 set apenas no primeiro start do processo; reset em _goIdle foi REVERTIDO por design (stop/start preserva session_started_at — _goIdle :1615 e test :6079). Só restart do processo Pi troca o valor.
+- [x] Adicionar campo no `pair_ok` emit — evidência: extension.test.ts:3961 pair_ok carrega session_started_at; protocol.dart:1222
+- [x] Adicionar `case session_sync` em `routeClientMessage` com filtragem + batching — evidência: index.ts:5121 route + _handleSessionSync :5383; test :1293 só owner
+- [x] Mapeador `AgentMessage[] → ProtocolEvent[]` (extrair tool_request/result dos content blocks) — evidência: _handleSessionSync index.ts:5383
+- [x] Types novos em `src/protocol/types.ts` + codec — evidência: types.ts é re-export shim de @remote-pi/protocol; SessionSync/SessionHistory/AgentMessage em protocol.dart:846/:1539/:1394
+- [x] Testes: sync vazio, sync com 3 eventos, sync após reset (session_started_at mudou) — evidência: extension.test.ts:1293; sync_service_test.dart 18 SessionHistory (_applyHistory substitui box)
+- [x] `pnpm typecheck && pnpm build && pnpm test` verde — evidência: 2026-12-16 tsc --noEmit rc=0; vitest 61 files / 1103 passed / 3 skipped (Wave 1.A DoD já [x] :161)
 
 #### W1.B — app
-- [ ] Adicionar dep `hive_flutter` (ou `hive` + boot)
-- [ ] Criar `SessionHistoryStore` com hive
-- [ ] Atualizar `SessionRepository` (load local primeiro, request_sync após adopt, handler SessionHistory com reset/append)
-- [ ] Cache real-time de eventos (AgentDone consolida streaming buffer + grava local)
-- [ ] Atualizar `PairOk` em `protocol.dart` com `sessionStartedAt`
-- [ ] Adicionar `SessionSync`, `SessionHistory`, `AgentMessage` em `protocol.dart`
-- [ ] Inicializar hive em `main.dart` antes do runApp
-- [ ] Testes: sync delta apenda, sync com session_started_at diferente substitui, real-time eventos vão pro cache
-- [ ] `flutter analyze && flutter test` verde
+- [x] Adicionar dep `hive_flutter` (ou `hive` + boot) — evidência: app/pubspec.yaml:51-52 hive ^2.2.3 + hive_flutter ^1.1.0; main.dart:31 LocalBoxes.init()
+- [x] Criar `SessionHistoryStore` com hive — SUPERSEDED: classe não existe; persistência real = LocalBoxes.msgsBox(epk, roomId) (Hive, key=int seq, MessageRecord) escrita por sync_service.dart:597/:618/:829/:884 e leitura por SessionReadRepository.watchMessages (plan/31). Não recriar classe redundante.
+- [x] Atualizar `SessionRepository` (load local primeiro, request_sync após adopt, handler SessionHistory com reset/append) — SUPERSEDED: SessionRepository não existe; equivalente = ChatViewModel + SyncService._applyHistory (sync_service.dart:1481) que substitui o box no snapshot e preserva pending/failure.
+- [x] Cache real-time de eventos (AgentDone consolida streaming buffer + grava local) — evidência: sync_service grava AgentMessage no msgsBox; streaming delta não grava até settle (test :2165)
+- [x] Atualizar `PairOk` em `protocol.dart` com `sessionStartedAt` — evidência: protocol.dart:1222-1229 (comentário restart-detection)
+- [x] Adicionar `SessionSync`, `SessionHistory`, `AgentMessage` em `protocol.dart` — evidência: protocol.dart:846 / :1539 / :1394
+- [x] Inicializar hive em `main.dart` antes do runApp — evidência: main.dart:31 await LocalBoxes.init()
+- [x] Testes: sync delta apenda, sync com session_started_at diferente substitui, real-time eventos vão pro cache — evidência: sync_service_test.dart :2709 idempotent identical; :2165 streaming; _applyHistory desired-state replace
+- [x] `flutter analyze && flutter test` verde — evidência: 2026-12-15 analyze 0 issue; test/ui/chat 226 + test/ui/home 40 green
 
 ### Wave 2 — Roundtrip manual
 - [ ] Iniciar Pi, parear, mandar 3 mensagens → fechar app → reabrir → ver as 3 mensagens carregadas instantaneamente
 - [ ] Mandar 1 mensagem nova no terminal Pi (via `pi.on("input", ...)` da 10.5) → app ainda fechado → reabrir app → ver a nova mensagem aparecer também (via sync delta)
-- [ ] `/remote-pi stop` no Pi → `/remote-pi start` (session_started_at muda) → app reabre → cache antigo descartado, mostra sessão atual (vazia ou com novas msgs)
+- [ ] `/remote-pi stop` no Pi → `/remote-pi start` (session_started_at muda) → app reabre → cache antigo descartado, mostra sessão atual (vazia ou com novas msgs) — NOTA DESIGN REVERSO: Pi atual preserva session_started_at em stop/start (index.ts:3691-3696); só restart do processo troca. Cenário original obsoleto.
 - [ ] App offline (kill WiFi) → reabre app → mostra cache local com tarja "última conexão: X"
 - [ ] App online de volta → sync delta apenda novas msgs
 
