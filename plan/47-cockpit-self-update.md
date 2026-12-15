@@ -178,6 +178,7 @@ quase inalterado.
 - [x] CI Windows: `.exe` assinado + `EdDSAPub` no Runner.rc + `appcast-windows.xml` + Inno silencioso — Runner.rc:128 EdDSAPub; assinatura = PyNaCl com SPARKLE_PRIVATE_KEY (mesma chave ed25519, não WINSPARKLE_PRIVATE_KEY separada); inno_template.iss; sparkle:installerArguments silencioso; 2.1.27 Windows falhou, 2.1.28 shipped.
 - [x] CI publish: gate de artefatos ajustado; appcasts publicados no rp-s3; validação de build number — latest.json real em rp-s3.jacobmoura.work/downloads/cockpit/latest.json (2.1.28); packaging/README.md §Assinatura + appcasts (job publish, ubuntu, uma chave).
 - [ ] Update real end-to-end testado nas duas plataformas; runbook + CHANGELOG atualizados
+      **FORA DE ESCOPO (usuário 2026-12-16): sem Cockpit no Windows; E2E só macOS se um dia rolar.**
 
 ## Riscos / pontos de atenção
 

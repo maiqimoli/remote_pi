@@ -279,6 +279,7 @@ analyze` zero issues.
 - [x] Identidade aplicada: bundle ID `work.jacobmoura.cockpit`, nome "Remote Pi Cockpit", CompanyName corrigido, versão Windows dinâmica
 - [x] DMG universal assinado + notarizado abre sem aviso do Gatekeeper após download real (validado 2026-06-12: download da URL do manifest, sha256 OK, spctl accepted/Notarized Developer ID, staple válido)
 - [ ] `Setup.exe` instala/desinstala em Windows 10/11 x64 (aviso SmartScreen documentado no site)
+      **FORA DE ESCOPO (usuário 2026-12-16): não vai instalar Cockpit no Windows.**
 - [x] `.deb` x86_64 e arm64 instalam em Ubuntu 24.04; `.rpm` x86_64 e arm64 instalam em Fedora (smoke no CI com `.desktop` presente; menu/ícone visual a confirmar em máquina real)
 - [x] `cockpit-release.yml` gera os 6 artefatos + `SHA256SUMS` + `latest.json` a partir de tag `cockpit-v*`
 - [x] Release `cockpit-v*` no GitHub com 6 artefatos + `SHA256SUMS` + `latest.json`; checksums conferindo após download; `latest.json` no rp-s3 servindo na URL estável (validado 2026-06-12: headers CORS/cache OK, 7 URLs de artefato respondendo, sha256 do DMG conferido)
