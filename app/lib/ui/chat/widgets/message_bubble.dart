@@ -75,14 +75,13 @@ class UserBubble extends StatelessWidget {
                         horizontal: 13,
                         vertical: 10,
                       ),
-                      // Plan/126 device finding: SelectableText won the
-                      // long-press arena, so the platform text toolbar replaced
-                      // the Plan/126 context menu entirely. Plain Text lets the
-                      // outer GestureDetector own the long-press; copying goes
-                      // through the menu's 复制全文. The agent reply stays
-                      // selectable via AgentMarkdown.
-                      child: Text(
+                      // LOCAL(20261215): restore native text selection —
+                      // the platform toolbar (copy/cut/select-all/paste) is
+                      // the copy affordance; the custom 复制/引用 menu was
+                      // removed per device feedback.
+                      child: SelectableText(
                         message.text,
+                        showCursor: false,
                         style: typo.sansBody.copyWith(color: colors.text),
                       ),
                     ),
@@ -503,7 +502,7 @@ class AssistantBubble extends StatelessWidget {
       // text toolbar won the gesture arena and replaced the context menu — the
       // same conflict that hit UserBubble. The menu's 复制全文 replaces partial
       // selection, matching WeChat/Telegram: one long-press, one menu.
-      content = AgentMarkdown(text);
+      content = AgentMarkdown(text, selectable: true);
     }
     if (!showMeta) {
       return GestureDetector(

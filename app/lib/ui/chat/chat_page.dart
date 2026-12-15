@@ -24,7 +24,6 @@ import 'package:app/ui/chat/widgets/tool_request_card.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
 import 'package:app/ui/settings/settings_sheet.dart' show showRelaySwitchSheet;
 import 'package:app_settings/app_settings.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -842,11 +841,9 @@ class _MessageList extends StatefulWidget {
 
   /// Plan/126 — long-press sheet: copy / quote / retry / delete.
   void _showMsgMenu(BuildContext context, ChatMessage message) {
-    final text = switch (message) {
-      UserMsg(:final text) => text,
-      AssistantMsg(:final text) => text,
-      _ => '',
-    };
+    // LOCAL(20261215): copy/quote moved to the native text-selection
+    // toolbar (SelectableText / SelectionArea). This menu keeps only the
+    // message-specific actions: retry and delete.
     final userMsg = message is UserMsg ? message : null;
     // Plan/126 — retry only what the send-outcome row already flags
     // (failed / notSent / unconfirmed); retryLastFailure revalidates on tap,
@@ -863,28 +860,10 @@ class _MessageList extends StatefulWidget {
       builder: (sheetCtx) {
         final c = sheetCtx.colors;
         final l2 = AppLocalizations.of(sheetCtx)!;
-        Future<void> copy() async {
-          Navigator.of(sheetCtx).pop();
-          await Clipboard.setData(ClipboardData(text: text));
-        }
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                leading: Icon(LucideIcons.copy, color: c.accent),
-                title: Text(l2.msgCopyText, style: TextStyle(color: c.text)),
-                onTap: () => unawaited(copy()),
-              ),
-              if (onQuote != null)
-                ListTile(
-                  leading: Icon(LucideIcons.quote, color: c.accent),
-                  title: Text(l2.msgQuote, style: TextStyle(color: c.text)),
-                  onTap: () {
-                    Navigator.of(sheetCtx).pop();
-                    onQuote!(text);
-                  },
-                ),
               if (canRetry)
                 ListTile(
                   leading: Icon(LucideIcons.rotateCcw, color: c.accent),

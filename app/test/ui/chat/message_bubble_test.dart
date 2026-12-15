@@ -412,8 +412,9 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('Copy text'), findsOneWidget);
-          // Plan/126: plain Text — the long-press menu owns copying.
-          expect(find.byType(SelectableText), findsNothing);
+          // LOCAL(20261215): the bubble text is selectable again — copying
+          // is the native toolbar; the copy row stays for send outcomes.
+          expect(find.byType(SelectableText), findsWidgets);
           expect(tester.takeException(), isNull);
         }
       }
@@ -617,12 +618,10 @@ void main() {
     );
   });
 
-  testWidgets('AssistantBubble long-press opens the menu, not the platform '
-      'selection toolbar', (tester) async {
-    // Plan/126 #4 device finding: SelectionArea registered its long-press
-    // recognizer deeper in the hit-test path, won the gesture arena and the
-    // platform text toolbar replaced the context menu — same conflict as
-    // UserBubble. Replies now copy through the menu's 复制全文 instead.
+  testWidgets('AssistantBubble long-press opens the platform selection '
+      'toolbar, not the menu', (tester) async {
+    // LOCAL(20261215): copy/cut/select-all/paste come from the native
+    // text-selection toolbar; the custom 复制/引用 menu is gone.
     var longPresses = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -635,16 +634,16 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(SelectionArea), findsNothing);
+    expect(find.byType(SelectionArea), findsOneWidget);
     await tester.longPress(find.text('reply'));
-    expect(longPresses, 1);
+    expect(longPresses, 0);
   });
 
-  testWidgets('UserBubble uses plain Text so long-press opens the menu', (
+  testWidgets('UserBubble uses SelectableText for native text selection', (
     tester,
   ) async {
-    // Plan/126 device finding: SelectableText won the long-press arena and
-    // the platform text toolbar replaced the context menu.
+    // LOCAL(20261215): long-press shows the platform copy/cut/select-all/
+    // paste toolbar again.
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -653,13 +652,14 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(SelectableText), findsNothing);
+    expect(find.byType(SelectableText), findsOneWidget);
     expect(find.text('my message'), findsOneWidget);
   });
 
-  testWidgets('UserBubble long-press fires onLongPress (menu entry)', (
-    tester,
-  ) async {
+  testWidgets('UserBubble long-press on selectable text does not fire the '
+      'menu (platform toolbar wins the arena)', (tester) async {
+    // LOCAL(20261215): the platform selection toolbar takes the long-press;
+    // the retry/delete menu is reached from non-text areas.
     var longPresses = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -673,7 +673,7 @@ void main() {
     );
     await tester.pump();
     await tester.longPress(find.text('my message'));
-    expect(longPresses, 1);
+    expect(longPresses, 0);
   });
 
   testWidgets('pending steer bubble shows steering label', (tester) async {
