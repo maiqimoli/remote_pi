@@ -571,7 +571,6 @@ class ChatPage extends StatelessWidget {
             isWorking: isWorking,
             onDecide: vm.approveTool,
             onDeleteUserMsg: vm.deleteUserMessage,
-            onQuote: (text) => vm.quoteToComposer(text),
             onRetry: (msg) => vm.retryLastFailure(msg),
           );
         }(),
@@ -791,7 +790,6 @@ class _MessageList extends StatefulWidget {
   final Future<void> Function(UserMsg message)? onDeleteUserMsg;
 
   /// Plan/126 — quote a message into the composer.
-  final void Function(String text)? onQuote;
   /// Plan/126 — retry a failed user send.
   final Future<void> Function(UserMsg message)? onRetry;
 
@@ -805,7 +803,6 @@ class _MessageList extends StatefulWidget {
     required this.isWorking,
     required this.onDecide,
     this.onDeleteUserMsg,
-    this.onQuote,
     this.onRetry,
   });
 

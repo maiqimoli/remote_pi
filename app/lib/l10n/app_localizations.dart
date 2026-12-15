@@ -1655,11 +1655,6 @@ abstract class AppLocalizations {
   /// **'Unpin'**
   String get unpinSession;
 
-  /// No description provided for @msgQuote.
-  ///
-  /// In en, this message translates to:
-  /// **'Quote'**
-  String get msgQuote;
 
   /// No description provided for @msgRetry.
   ///

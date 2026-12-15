@@ -837,9 +837,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unpinSession => '取消置顶';
 
   @override
-  String get msgQuote => '引用';
-
-  @override
   String get msgRetry => '重试';
 
   @override

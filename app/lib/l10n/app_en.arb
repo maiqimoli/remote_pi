@@ -355,7 +355,6 @@
   "searchSessionsHint": "Search sessions",
   "pinSession": "Pin to top",
   "unpinSession": "Unpin",
-  "msgQuote": "Quote",
   "msgRetry": "Retry",
   "notifNewReplyTitle": "New reply",
   "notifNewReplyBody": "{room} has a new reply",

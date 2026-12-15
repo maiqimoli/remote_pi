@@ -50,7 +50,14 @@ class _ThinkingCardState extends State<ThinkingCard> {
       // separates reasoning from the body.
       fontStyle: FontStyle.normal,
     );
-    final content = Text(widget.text, style: body);
+    // LOCAL(20261215): native text selection for the reasoning body
+    // (copy/cut/select-all/paste); the 💭 prefix is a separate widget
+    // outside the selection area.
+    final content = SelectableText(
+      widget.text,
+      showCursor: false,
+      style: body,
+    );
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 10),

@@ -261,7 +261,6 @@
   "searchSessionsHint": "搜索会话",
   "pinSession": "置顶",
   "unpinSession": "取消置顶",
-  "msgQuote": "引用",
   "msgRetry": "重试",
   "notifNewReplyTitle": "新回复",
   "notifNewReplyBody": "{room} 有新回复",

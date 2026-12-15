@@ -883,9 +883,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unpinSession => 'Unpin';
 
   @override
-  String get msgQuote => 'Quote';
-
-  @override
   String get msgRetry => 'Retry';
 
   @override
