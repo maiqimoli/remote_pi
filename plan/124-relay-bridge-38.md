@@ -168,33 +168,46 @@ PID 递增，没看服务端。
       迁移后实机复核（12-14 04:53）：6T 上现装的 4060 冷启动后首屏「Relay 已连接 NET」。该机的流量先经它自己的
       TUN 代理（fake-ip，socket 对端是 198.18.0.4:8443），设备上看不到最终出口；但 49 的 8443 已拒连，所以只能是
       经 AAAA 到家。平板当时 App 在后台，未复核。
-- [ ] 38 上每 10 分钟一次的 `adminops` 登录 —— **发起方 UNKNOWN（12-15 04:20 只读取证已穷尽）**。
-      事实（CONFIRMED）：12-14 起每 `:00/:10/:20` 整点一次，会话寿命 < 0.3s（`ssh host true` 型）。
-      所用钥匙指纹与 PC 的 `~/.ssh/id_ed25519_rainyun_38_244_44_29.pub` 完全一致
-      （`SHA256:cfcH64FVs3rYbs5sDW7Oa14L5B3IZry2YaVdyUwy9g8`）；38 上 `authorized_keys` 只有两把：
-      该 PC 钥匙与桥钥匙 `SHA256:N2kquamJiHNe0ZkpnKfPteHlqNR9y289/OjPUxKghOk router-relay-bridge`
-      （带 `restrict` + `permitlisten` 8443/18443 + `command="cat >/dev/null"`）。桥是长连、钥匙不同，
-      所以**不是桥**，也不是本机定时任务。
-      来源 IP 在出口间轮换（6h 内 `Accepted publickey for adminops` 计数：`123.128.47.67` 21、
-      `162.35.179.68` 5、`147.45.50.220` 4、`80.174.118.99` 3、`164.37.224.239` 3、
-      `80.174.118.45` 2、`80.174.118.36/63`、`79.182.55.37`、`172.245.106.236` 各 1）。
-      已排除（只读手段）：PC 的 `crontab`（`*/10` 只有 ZSKU baidupan 的 `dl_monitor.py`/`api_queue.sh`，
-      不 ssh）、`systemctl --user list-timers`、`pgrep -af '38\.244'`、`lsof` 该钥匙、
-      `grep -rl` 于 `/etc/cron*`/`/etc/systemd/system`/`~/.local/bin`、`~/.bash_history`；
-      38 上 `crontab -l`（空）、`systemctl list-timers --all`（无 10 分钟项）、`/home/adminops` 与 `/tmp`
-      无 10 分钟级产物；路由器 `grep -rl '38.244.44.29' /usr/bin /usr/sbin /etc/crontabs /root`
-      只命中 `relay-bridge38.sh` 及备份与 `known_hosts`，crontab 无 38 项。
-      蹲守失败（记录教训）：38 上 `/tmp/watch38.sh` 每 0.3s 采 `ps -u adminops` 跑 470s
-      （04:03:54–04:11:43，1465 快照 / 599,724 B）**没抓到任何非我自己的会话** → 会话短于 0.3s。
-      结论：发起方是**第三台持有该私钥副本的机器或程序**（PC、38、路由器三者均已排除）。
-      再往下只能上手段（属「改」，本 plan 约束只查不改，未做）：`sshd -T` 改 `LogLevel VERBOSE` 记完整
-      会话动作、或高频采 `/proc/net/tcp` / tcpdump 抓握手。**待用户确认是否授权，或由用户自己识别该设备。**
-- [ ] 桥稳定性观察（长期；v4 上线后头 36 分钟的样本：04:28:40–05:04:48 自发重拨 0 次、探活失败 0 次，
-      38 上桥钥匙的拨号只有 04:28:42 起拨与 04:37:10 演练后重拨两次，探活稳定在 `200 total≈1.1–1.2s`；过夜表现未验证）。
-      路由器 `logread` 保留很短（见下一条），权威记录在 38 上：
+- [x] 38 上每 10 分钟一次的 `adminops` 登录 —— **发起方已定位（12-15 09:41 现场抓源）**：PC 上的
+      `grok-monitor.timer` 巡检脚本。
+      现场证据（CONFIRMED）：`/tmp/w171.sh` 在节拍时刻连续 21 次采到同两条进程（09:40:53–09:41:13）：
+      · pid 1546516 = `ssh -i /home/moli/.ssh/id_ed25519_rainyun_38_244_44_29 -o BatchMode=yes
+        -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new -o ControlMaster=auto
+        -o ControlPath=/tmp/grokmon-cm-%C -o ControlPersist=1800 -o ProxyJump=youjia
+        adminops@38.244.44.29 "<cmd>"`，其中 `<cmd>` = `systemctl is-active grok2api nginx | tr '\n' ' ';
+        df --output=pcent / | tail -1 | tr -d ' %'; free -m | awk '/Mem:/{print $7}'`；
+      · pid 1546517 = `ssh -W [38.244.44.29]:22 youjia`（ProxyJump 的跳板子进程）。
+      调用者 `check_grok.py:178` `def c_vps()`（路径 `/home/moli/Project/TimeWork/Delivery/ONE2API/Grok/grok-monitor/`）：
+      `:180-184` 拼 ssh 参数、`:185-187` 非空 `ssh_proxy_jump` 则加 `-o ProxyJump=<jump>`、
+      `:188-191` 目标 + 探活命令、`:192` `subprocess.run(..., timeout=40)`、
+      `:193-197` 输出不足 3 段则 `time.sleep(3)` 重试一次；`:179` 注释说明复用 ControlMaster 是为
+      避开 VPS 侧 SSH 握手限流。配置 `config.json:8` `"ssh_target": "adminops@38.244.44.29"`、
+      `:9` `"ssh_key"`（即 PC 的 `id_ed25519_rainyun_38_244_44_29`）、`:10` `"ssh_proxy_jump": "youjia"`。
+      调度 `/home/moli/.config/systemd/user/grok-monitor.timer`：`OnCalendar=*:0/10`、`AccuracySec=30s`、
+      `RandomizedDelaySec=20`、`Persistent=false`；`systemctl --user list-timers --all` 实测
+      `LAST 09:40:12 / NEXT 09:50:10`。这同时解释了 `:00/:10/:20` 节拍、秒数抖动与偶缺轮。
+      出口 IP 轮换的解释：`ProxyJump=youjia` 走 OpenClash 免费池节点，故 `Accepted publickey` 的
+      `from` 在 `123.128.47.67` 与 `80.174.118.x`/`147.45.50.220`/`162.35.179.68`/`164.37.224.239`/
+      `172.245.106.236`/`79.182.55.37` 之间跳（12-15 06:00 前 6h 计数：`123.128.47.67` 21、
+      `162.35.179.68` 5、`147.45.50.220` 4、`80.174.118.99` 3、`164.37.224.239` 3、`80.174.118.45` 2、
+      `80.174.118.36/63`、`79.182.55.37`、`172.245.106.236` 各 1）。
+      **更正此前两条结论**：①「会话寿命 < 0.3s」不成立 —— 实测该轮 09:40:53–09:41:14 共约 21s
+      （ProxyJump 跳板 + 3 条远端命令 + ControlMaster 复用）；旧蹲守失败是因为在 38 上用
+      `ps -u adminops` 采样，本地 `ps` 看不到远端短会话，且往返本就跨跳板。②「发起方是第三台
+      持有该私钥副本的机器或程序」错误，实为本机 PC 的用户级 systemd timer。
+      也**不是桥**：桥钥匙是 `SHA256:N2kquamJiHNe0ZkpnKfPteHlqNR9y289/OjPUxKghOk router-relay-bridge`
+      （`restrict` + `permitlisten` 8443/18443 + `command="cat >/dev/null"`），长连，与本条无关。
+- [x] 桥稳定性观察 —— **12-15 09:41 复核：健康**（此前只有 v4 上线后头 36 分钟样本，
+      现已跨夜连续运行）。本轮路由器侧读数：`pgrep -f relay-bridge38.sh` → pid **18706**
+      （旧记录的 25207/25232 已不存在，桥进程中途重启过，pid 请以实时 `pgrep` 为准）；
+      `/tmp/relay-bridge38.code` = `200 tcp=0.167933 tls=0.469788 total=0.956391`，
+      `/tmp/relay-bridge38.ssherr` 为 **0 字节**（无错误输出）；路由器 conntrack 里到 38:22 的
+      连接只有 `192.168.31.11` 一条长连 ESTABLISHED（packets 30976 / 双向 5.3MB+6.4MB），
+      无反复重拨。查询口径照旧：
       `sudo journalctl -u ssh | grep "Accepted publickey for adminops from 123.128.47.67"`，每次 = 一次拨号；
       再对照路由器 `logread | grep relay-bridge38` 的 `ssh gone … why=[…]` 与 `probe failed … path=` 判定原因。
-      来源若不是 `123.128.47.67`，说明又被 OpenClash 接管了。
+      注意：现在 `123.128.47.67` 那条 grep 也会命中上面 grok-monitor 的 `adminops` 登录，读日志时按
+      「寿命 <30s 且带 3 条探活命令」与「长连、桥钥匙指纹」区分。
 - [x] 路由器 `logread` 只留几分钟 —— **已查明，刷屏源已变**（12-15 04:05 复核）。
       缓冲容量 `uci get system.@system[0].log_size` = **128**（KB），980 行 / 约 7 分钟（首 03:59:17 末 04:06:30），
       这是环形缓冲的容量上限，不是新的故障。旧 note 说的 mihomo-kele（pid 8660）狂刷**已不存在**：
@@ -203,5 +216,17 @@ PID 递增，没看服务端。
       192.168.31.30 板子走失效免费节点那条 `[TCP] dial … connect error` 本次未再出现在窗口内；
       若再出现，按「那台板的出站规则被 OpenClash 分到失效节点」处理。要延长窗口只能调 `log_size`（未做，非必要）。
 
-- [ ] 路由器自身解析 `tunnel.clawedu.xin` 为 NXDOMAIN（OpenClash `clash_meta` DNS `127.0.0.1#7874` 的假象；
-      `@223.5.5.5` / `@192.168.31.1` 都正确）。桥探活用 IP 字面量不受影响，LAN 客户端用主路由做 DNS 也不受影响；未处理。
+- [x] 路由器自身解析 `tunnel.clawedu.xin` 为 NXDOMAIN —— **根因已查明（12-15 04:40 只读排查）**：
+      dnsmasq 侧 `noresolv='1'` 且 `server='127.0.0.1#7874'`（OpenClash 的仅上游），而 OpenClash
+      配置里又有 `nameserver-policy "+.clawedu.xin" → 127.0.0.1:53`（打回路由器自身 dnsmasq），
+      两者构成**解析自环**：`*.clawedu.xin` 的查询在 dnsmasq 与 mihomo 之间来回打转后被判 NXDOMAIN。
+      旁证：`dig @223.5.5.5 tunnel.clawedu.xin` 与 `dig @192.168.31.1` 都正确返回 `38.244.44.29`
+      （只有 A 记录、无 AAAA）；LAN 内用主路由做 DNS 的客户端不受影响，桥探活走 IP 字面量也不受影响
+      —— 只影响「在路由器本机上按域名解析」的场景。
+      **修法（三种，本 plan 约束只查不改，均未实施）**：
+      ① 首选：在 `/etc/openclash/custom/openclash_custom_hosts.list` 加
+         `38.244.44.29 tunnel.clawedu.xin`（OpenClash 升级/重启不丢，影响面最小）；
+      ② 把 OpenClash 的 `nameserver-policy` 里 `+.clawedu.xin` 改成直连 `223.5.5.5`，断掉自环；
+      ③ 给 dnsmasq 加 `address=/tunnel.clawedu.xin/38.244.44.29`（生效需 `/etc/init.d/dnsmasq restart`，
+         OpenClash 重载时可能被覆盖，稳定性最差）。
+      若 A 记录将来变更，需同步改这三处硬编码，否则桥按域名连会连到旧 IP。
