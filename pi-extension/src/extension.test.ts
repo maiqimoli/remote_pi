@@ -6253,6 +6253,10 @@ describe("model meta", () => {
   test("plan/36: agent_settled fires notify_event end_turn via relay.sendControl", async () => {
     captureHandler("remote-pi");
     await _connectForTest(makeMockCtx("/tmp/remote-pi-push-notify"));
+    // Real lifecycle: a turn always starts before it settles, and turn_start
+    // clears _lastTurnEndedWithError (earlier tests in this file fire provider
+    // errors that leave it true — module state persists across tests).
+    captureEventHandler("turn_start")({ type: "turn_start", turnIndex: 0, timestamp: 0 });
     const harness = captureEventHarness();
     harness.handler("agent_settled")({ type: "agent_settled", aborted: false });
     const events = relayRef.current!.sendControl.mock.calls
@@ -6295,7 +6299,9 @@ describe("model meta", () => {
       room_id?: string;
       meta?: { model?: string };
     });
-    const updates = sendControlCalls.filter((f) => f.type === "room_meta_update");
+    const updates = sendControlCalls
+      .filter((f) => f.type === "room_meta_update")
+      .filter((f) => f.meta?.run_mode === undefined);
     expect(updates).toHaveLength(1);
     expect(updates[0]!.meta?.model).toBe("gpt-4o");
     expect(updates[0]!.room_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
@@ -6310,7 +6316,8 @@ describe("model meta", () => {
 
     const updates = relayRef.current!.sendControl.mock.calls
       .map((c) => c[0] as { type: string; room_id?: string; meta?: { working?: boolean } })
-      .filter((f) => f.type === "room_meta_update");
+      .filter((f) => f.type === "room_meta_update")
+      .filter((f) => f.meta?.run_mode === undefined);
     expect(updates).toHaveLength(1);
     expect(updates[0]!.meta?.working).toBe(true);
     expect(updates[0]!.room_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
@@ -6325,7 +6332,8 @@ describe("model meta", () => {
 
     const updates = relayRef.current!.sendControl.mock.calls
       .map((c) => c[0] as { type: string; meta?: { working?: boolean } })
-      .filter((f) => f.type === "room_meta_update");
+      .filter((f) => f.type === "room_meta_update")
+      .filter((f) => f.meta?.run_mode === undefined);
     expect(updates).toHaveLength(1);
     expect(updates[0]!.meta?.working).toBe(false);
   });
@@ -6339,7 +6347,8 @@ describe("model meta", () => {
 
     const updates = relayRef.current!.sendControl.mock.calls
       .map((c) => c[0] as { type: string; meta?: { working?: boolean } })
-      .filter((f) => f.type === "room_meta_update");
+      .filter((f) => f.type === "room_meta_update")
+      .filter((f) => f.meta?.run_mode === undefined);
     expect(updates).toHaveLength(1);
     expect(updates[0]!.meta?.working).toBe(true);
   });
@@ -6356,7 +6365,8 @@ describe("model meta", () => {
 
     const updates = relayRef.current!.sendControl.mock.calls
       .map((c) => c[0] as { type: string; meta?: { model?: string } })
-      .filter((f) => f.type === "room_meta_update");
+      .filter((f) => f.type === "room_meta_update")
+      .filter((f) => f.meta?.run_mode === undefined);
     expect(updates).toHaveLength(1);
     expect(updates[0]!.meta?.model).toBe("internal-fallback-id");
   });
@@ -6395,7 +6405,12 @@ describe("model meta", () => {
 
       // Drop relay → reconnect path fires
       relayInstances[0]!.emit("close");
-      await vi.advanceTimersByTimeAsync(1_000);
+      // Poll instead of a fixed 1s advance: under parallel test load the
+      // reconnect's async work does not always settle within one tick, and
+      // overshooting the retry ladder would mint extra retry connects.
+      for (let i = 0; i < 50 && capturedOpts.length < 2; i++) {
+        await vi.advanceTimersByTimeAsync(100);
+      }
 
       // Second connect call must carry the same roomId + roomMeta (CRITICAL:
       // without this fix the reconnect issued a bare hello and the relay

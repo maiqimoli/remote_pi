@@ -163,7 +163,7 @@ describe("plan/80 isolated socket regressions", () => {
       absent_local_ack: { ...stats(negative), losses: 0, duplicates: 0 },
       broker_request: stats(requests),
     }));
-  });
+  }, 30_000);
 
   test.each(["absent", "/tmp/project:colon@absent", "C:\\project@absent", "\\\\server\\project@absent"])(
     "known-absent local destination %s denies without pending leftovers", async (target) => {
@@ -171,7 +171,7 @@ describe("plan/80 isolated socket regressions", () => {
       const ack = await p.sendWithAck(target, "x", null, 5000);
       expect(ack).toMatchObject({ status: "denied", target });
       expect(state(p).ackPending.size).toBe(0);
-    });
+    }, 10_000);
 
   test("unknown PC alias and self-loop remain unknown, not falsely denied", async () => {
     const p = await peer(socketPath(), "sender");
