@@ -224,6 +224,18 @@ function isWindowsDriveAbsolutePath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value);
 }
 
+/** True when `destination` is local to this broker (never `<pc>:<peer>`). */
+function isLocalAddress(destination: string): boolean {
+  // Local absolute paths may contain colons; only non-path aliases are remote.
+  return (
+    destination === "" ||
+    !destination.includes(":") ||
+    destination.startsWith("/") ||
+    isWindowsDriveAbsolutePath(destination) ||
+    destination.startsWith("\\\\")
+  );
+}
+
 /** Accept legacy empty cwd plus bounded syntactically absolute paths only. */
 function isValidRegisteredCwd(value: string): boolean {
   if (value === "") return true;
@@ -625,7 +637,16 @@ export class Broker {
     let ackStatus: AckStatus | "none" = "none";
     for (const targetName of targets) {
       const peer = this.peers.get(targetName);
-      if (!peer) continue;  // unknown peer: silent drop (sender times out)
+      if (!peer) {
+        // plan/80 W1: unicast to a known-local absent address immediately ACKs
+        // `denied` without waiting for the sender's ACK timer. Multicast stays
+        // fire-and-forget and unknown cross-PC aliases keep silent drop/timeout.
+        if (isUnicast && isLocalAddress(targetName)) {
+          ackStatus = "denied";
+          this._sendAckToSender(env, "denied", targetName);
+        }
+        continue;
+      }
 
       try {
         await writeWithBackpressure(peer.socket, line);
