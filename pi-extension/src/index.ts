@@ -272,6 +272,9 @@ let _myRoomId: string | null = null;   // this Pi's room id (derived from cwd)
 // the same way model is — apps subscribe to one channel for both.
 let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; working?: boolean; run_mode?: "tui" | "headless"; supervised?: boolean } | null = null;
 let _currentModel: string | undefined = undefined;  // last-known model name
+// plan/36 step 4: push notify trigger state — set when a turn ends with a
+// terminal assistant error, cleared on turn_start.
+let _lastTurnEndedWithError = false;
 let _currentThinking: ThinkingLevel | undefined = undefined;  // last-known thinking level
 
 // ── Agent-network session (plano 19) ──────────────────────────────────────────
@@ -2760,6 +2763,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     // assistant message with stopReason "error" + an `errorMessage` (pi-ai).
     // `error` is an existing ServerMessage the app already renders — no
     // protocol/app change. `in_reply_to` ties it to the turn the app awaits.
+    if (m.role === "assistant" && m.stopReason === "error") {
+      _lastTurnEndedWithError = true;
+    }
     if (m.role === "assistant" && m.stopReason === "error" && _anyPeerActive()) {
       const message = typeof m.errorMessage === "string" && m.errorMessage
         ? m.errorMessage
@@ -2798,11 +2804,22 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     }, 0);
   });
 
+  // plan/36 step 4: push notification trigger. `agent_settled` fires after the
+  // run fully settled with no automatic retry/compaction/queued continuation
+  // (the SDK's equivalent of willRetry===false). Suppress aborted (cancelled)
+  // and terminal-error runs — the user already knows; only a clean completion
+  // notifies.
+  pi.on("agent_settled", (event) => {
+    if (event.aborted || _lastTurnEndedWithError) return;
+    _relay?.sendControl({ type: "notify_event", room_id: _myRoomId, kind: "end_turn" });
+  });
+
   // plan/34: the broker no longer gates delivery on busy state, so we no
   // longer notify it of turn lifecycle. Working state is still published as
   // room_meta over the relay (plan/32) below — that's independent of the
   // broker and drives the app's working indicator.
   pi.on("turn_start", (_event, ctx) => {
+    _lastTurnEndedWithError = false;
     // Late model hydration: if the model was still unknown at connect (resolved
     // lazily by the SDK), grab it on the first turn and fan it out — so a daemon
     // whose model only materialises at turn 1 still reports it to the app.

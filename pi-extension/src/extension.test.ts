@@ -6249,6 +6249,36 @@ describe("model meta", () => {
     }
   });
 
+  test("plan/36: agent_settled fires notify_event end_turn via relay.sendControl", async () => {
+    captureHandler("remote-pi");
+    await _connectForTest(makeMockCtx("/tmp/remote-pi-push-notify"));
+    const harness = captureEventHarness();
+    harness.handler("agent_settled")({ type: "agent_settled", aborted: false });
+    const events = relayRef.current!.sendControl.mock.calls
+      .map((c) => c[0] as { type: string; room_id?: string; kind?: string })
+      .filter((f) => f.type === "notify_event");
+    expect(events).toHaveLength(1);
+    expect(events[0]!.kind).toBe("end_turn");
+    expect(events[0]!.room_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+  });
+
+  test("plan/36: aborted/error terminal runs suppress notify_event", async () => {
+    captureHandler("remote-pi");
+    await _connectForTest(makeMockCtx("/tmp/remote-pi-push-suppress"));
+    const harness = captureEventHarness();
+    const onSettled = harness.handler("agent_settled");
+    onSettled({ type: "agent_settled", aborted: true });
+    harness.handler("message_end")({
+      type: "message_end",
+      message: { role: "assistant", stopReason: "error", errorMessage: "boom" },
+    });
+    onSettled({ type: "agent_settled", aborted: false });
+    const events = relayRef.current!.sendControl.mock.calls
+      .map((c) => c[0] as { type: string })
+      .filter((f) => f.type === "notify_event");
+    expect(events).toHaveLength(0);
+  });
+
   test("pi.on('model_select') fires room_meta_update via relay.sendControl", async () => {
     captureHandler("remote-pi");
     await _connectForTest(makeMockCtx("/tmp/remote-pi-model-switch"));

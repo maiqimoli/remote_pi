@@ -197,7 +197,8 @@ o relay manda **1 token por request**.
   - 2026-12-15: `relay/migrations/002_device_tokens.sql` + `relay/src/push/tokens.rs` (UPSERT por `(pair_id, device_id)`, GC por token) + arm `register_push_token` em `handlers/peer.rs`; 3 testes de store; `cargo test` verde (81+…, RC=0).
 - [x] 3 — Relay: `notify_event` → push async + GC + rate-limit por owner + no-op sem config
   - 2026-12-15: `PushState::dispatch_notify` (tokio::spawn por token, POST central, `stale:true` → `gc_token`), arm `notify_event` em `handlers/peer.rs`, env `REMOTEPI_PUSH_URL`/`REMOTEPI_PUSH_API_KEY`/`REMOTEPI_PUSH_OWNER_RATE`/`REMOTEPI_PUSH_OWNER_BLOCK`; 5 testes novos (owner rate isolado, blocklist, no-op sem config, dispatch+GC com servidor axum local, throttled/blocked não dispara); `cargo test` verde (86 lib + integrações, RC=0).
-- [ ] 4 — Extension: `notify_event` em `agent_end(willRetry:false)`; edge cases (retry/cancel/erro) gated
+- [x] 4 — Extension: `notify_event` em `agent_end(willRetry:false)`; edge cases (retry/cancel/erro) gated
+  - 2026-12-15: gatilho em `pi.on("agent_settled")` (SDK 1.7: dispara só depois de settle completo, sem retry/compaction/continuação — equivalente a `willRetry===false`; `agent_end` não carrega `willRetry`); suprime `event.aborted` (cancelado) e erro terminal (flag `_lastTurnEndedWithError` setada em `message_end` com `stopReason==="error"`, limpa em `turn_start`); `_relay?.sendControl({type:"notify_event", room_id:_myRoomId, kind:"end_turn"})`. 2 testes novos verdes; `tsc --noEmit` RC=0. Nota: suíte completa tem 5 falhas pré-existentes em `model meta` (confirmado via stash: baseline também falha) + timeouts em `mesh_stability`.
 - [ ] 5 — App: FCM + `device_id` + registro + foreground silence + tap→sessão
 - [ ] 6 — App: badges de não-lido por tile (derivados app-side)
 - [ ] 7 — Docs de relay customizado (site + README relay)
