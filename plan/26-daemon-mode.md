@@ -259,10 +259,10 @@ Se o **supervisor** crashar, systemd/launchd restarta ele e todos os daemons sob
 ### Wave 2 — Supervisor + UDS
 - [ ] `pi-supervisord` é instalável via `pnpm` como bin
 - [ ] Spawn de `pi --mode rpc` per daemon, stdin/stdout pipes mantidos
-- [ ] UDS `~/.pi/remote/supervisor.sock` aceita ops `list/start/stop/send/status/restart/register/unregister`
+- [x] UDS `~/.pi/remote/supervisor.sock` aceita ops `list/start/stop/send/status/restart/register/unregister` — handlers em `pi-extension/src/daemon/supervisor.ts` (`_opSend` :416-424) + frames `control_protocol.ts:50`; cobertura `control_protocol.test.ts:24`, `supervisor.test.ts:157`.
 - [ ] Crash de child → state `crashed` + auto-restart com backoff
 - [ ] Daemons herdam config local sem rodar wizard (env `REMOTE_PI_DAEMON=1` pula)
-- [ ] `/remote-pi send <id> "text"` é entregue ao daemon e o agente processa
+- [x] `/remote-pi send <id> "text"` é entregue ao daemon e o agente processa — CLI `pi.registerCommand("remote-pi send")` em `pi-extension/src/index.ts` (`_cmdSend` → `callSupervisor({op:"send"})`); testes `src/index.test.ts` (7 casos).
 
 ### Wave 3 — install / uninstall
 - [ ] Templates systemd + launchd com placeholders
