@@ -1061,6 +1061,7 @@ dependencies = [
  "rand 0.8.6",
  "regress",
  "reqwest",
+ "ring",
  "rusqlite",
  "schemars",
  "serde",

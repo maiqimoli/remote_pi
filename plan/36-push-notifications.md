@@ -192,6 +192,7 @@ o relay manda **1 token por request**.
 ## DoD
 
 - [ ] 1 — Central: `POST /push` com allowlist + rate-limit + envio FCM real
+  - 2026-12-15: código em `relay/src/push/mod.rs` (POST /push, allowlist Bearer+IP/CIDR, rate-limit caller+token, OAuth2 service-account JWT + FCM v1 via reqwest, stale UNREGISTERED/NOT_FOUND), 7 testes verdes; **entrega real num device não verificada** (sem service account Firebase).
 - [ ] 2 — Relay: migration `002` + `register_push_token` (UPSERT por `device_id`)
 - [ ] 3 — Relay: `notify_event` → push async + GC + rate-limit por owner + no-op sem config
 - [ ] 4 — Extension: `notify_event` em `agent_end(willRetry:false)`; edge cases (retry/cancel/erro) gated
