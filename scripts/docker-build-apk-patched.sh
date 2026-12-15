@@ -15,6 +15,9 @@ FLUTTER_BIN="${FLUTTER_BIN:-/home/moli/flutter/bin/flutter}"
 ANDROID_USER_HOME="${ANDROID_USER_HOME:-/home/moli/.config/.android}"
 PUB_HOSTED_URL="${PUB_HOSTED_URL:-https://pub.flutter-io.cn}"
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+# Optional extra args for harness builds: target entrypoint + one --dart-define.
+BUILD_TARGET="${BUILD_TARGET:-}"
+BUILD_DART_DEFINE="${BUILD_DART_DEFINE:-}"
 
 case "$MODE" in
   debug|release|profile) ;;
@@ -79,4 +82,5 @@ cd "$ROOT/app"
 "$FLUTTER_BIN" pub get
 # 10G host: Gradle daemon memory is capped in ~/.gradle/gradle.properties
 # (project android/gradle.properties still asks -Xmx8G and gets OOM-killed).
-"$FLUTTER_BIN" build apk --"$MODE" ${BUILD_TARGET:+--target="$BUILD_TARGET"}
+"$FLUTTER_BIN" build apk --"$MODE" ${BUILD_TARGET:+--target="$BUILD_TARGET"} \
+  ${BUILD_DART_DEFINE:+--dart-define="$BUILD_DART_DEFINE"}
