@@ -59,6 +59,14 @@ pub struct PushState {
     token_cache: Mutex<Option<(String, Instant)>>,
     /// Device token store (relay migration 002).
     tokens: Option<Arc<DeviceTokenStore>>,
+    /// Relay→central push path config (plan/36 step 3).
+    central_url: Option<String>,
+    central_key: Option<String>,
+    /// Max notify pushes per owner key per minute (0 = unlimited).
+    owner_rate: usize,
+    /// Owner keys that must never receive push.
+    owner_block: Vec<String>,
+    owner_hits: Mutex<HashMap<String, Vec<Instant>>>,
 }
 
 impl PushState {
@@ -72,6 +80,114 @@ impl PushState {
             project_id: None,
             token_cache: Mutex::new(None),
             tokens: None,
+            central_url: None,
+            central_key: None,
+            owner_rate: 0,
+            owner_block: Vec::new(),
+            owner_hits: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Configure the relay→central push path (plan/36 step 3).
+    pub fn with_central(
+        mut self,
+        url: Option<String>,
+        key: Option<String>,
+        owner_rate: usize,
+        owner_block: Vec<String>,
+    ) -> Self {
+        self.central_url = url.filter(|s| !s.trim().is_empty());
+        self.central_key = key.filter(|s| !s.trim().is_empty());
+        self.owner_rate = owner_rate;
+        self.owner_block = owner_block;
+        self
+    }
+
+    /// Push dispatch is active only when both URL and API key are set.
+    pub fn notify_enabled(&self) -> bool {
+        self.central_url.is_some() && self.central_key.is_some()
+    }
+
+    pub fn is_blocked(&self, owner: &str) -> bool {
+        self.owner_block.iter().any(|b| b == owner)
+    }
+
+    /// Per-owner rate gate (owner_rate requests per minute; 0 = unlimited).
+    pub fn allow_owner(&self, owner: &str) -> bool {
+        if self.owner_rate == 0 {
+            return true;
+        }
+        rate_check(&self.owner_hits, owner, self.owner_rate, RATE_WINDOW)
+    }
+
+    pub fn tokens_for(&self, pair_id: &str) -> Result<Vec<tokens::DeviceToken>, String> {
+        let store = self.tokens.as_ref().ok_or("device token store not configured")?;
+        store.list_for_pair(pair_id).map_err(|e| e.to_string())
+    }
+
+    pub fn gc_token(&self, fcm_token: &str) {
+        if let Some(store) = self.tokens.as_ref() {
+            if let Err(e) = store.delete_token(fcm_token) {
+                tracing::warn!(error = %e, "device token GC failed");
+            }
+        }
+    }
+
+    /// Dispatch a `notify_event` push to every registered device of `owner`.
+    /// Non-blocking: each token is sent in its own spawned task. No-op when
+    /// push is not configured (no URL/key), owner is blocked, or rate-limited.
+    pub async fn dispatch_notify(self: &Arc<Self>, owner: &str, room_id: &str, kind: &str) {
+        if !self.notify_enabled() {
+            return;
+        }
+        if self.is_blocked(owner) {
+            return;
+        }
+        if !self.allow_owner(owner) {
+            tracing::debug!(owner = %owner, "notify_event throttled by owner rate limit");
+            return;
+        }
+        let tokens = match self.tokens_for(owner) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!(error = %e, "notify_event: token lookup failed");
+                return;
+            }
+        };
+        let Some(url) = self.central_url.clone() else { return };
+        let Some(key) = self.central_key.clone() else { return };
+        for tok in tokens {
+            let state = Arc::clone(self);
+            let url = url.clone();
+            let key = key.clone();
+            let owner = owner.to_string();
+            let room_id = room_id.to_string();
+            let kind = kind.to_string();
+            tokio::spawn(async move {
+                let body = json!({
+                    "fcm_token": tok.fcm_token,
+                    "owner_bucket": owner,
+                    "payload_opaco": { "room_id": room_id, "kind": kind },
+                });
+                match reqwest::Client::new()
+                    .post(&url)
+                    .bearer_auth(&key)
+                    .json(&body)
+                    .send()
+                    .await
+                {
+                    Ok(resp) => {
+                        let status = resp.status();
+                        let v: Value = resp.json().await.unwrap_or(Value::Null);
+                        if v.get("stale").and_then(|s| s.as_bool()).unwrap_or(false) {
+                            state.gc_token(&tok.fcm_token);
+                        } else if !status.is_success() {
+                            tracing::warn!(status = %status, "central push request failed");
+                        }
+                    }
+                    Err(e) => tracing::warn!(error = %e, "central push request error"),
+                }
+            });
         }
     }
 
@@ -130,6 +246,17 @@ impl PushState {
             project_id,
             token_cache: Mutex::new(None),
             tokens: None,
+            central_url: std::env::var("REMOTEPI_PUSH_URL").ok().filter(|s| !s.trim().is_empty()),
+            central_key: std::env::var("REMOTEPI_PUSH_API_KEY").ok().filter(|s| !s.trim().is_empty()),
+            owner_rate: std::env::var("REMOTEPI_PUSH_OWNER_RATE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+            owner_block: std::env::var("REMOTEPI_PUSH_OWNER_BLOCK")
+                .ok()
+                .map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                .unwrap_or_default(),
+            owner_hits: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -590,5 +717,122 @@ mod tests {
         let other = json!({"error": {"status": "INTERNAL"}});
         assert!(!is_stale_token_error(&other));
     }
-}
+    #[test]
+    fn owner_rate_isolated_per_owner() {
+        let st = Arc::new(PushState::with_allowlist(vec![]).with_central(
+            Some("http://x".into()),
+            Some("k".into()),
+            2,
+            vec![],
+        ));
+        assert!(st.allow_owner("a"));
+        assert!(st.allow_owner("a"));
+        assert!(!st.allow_owner("a"));
+        assert!(st.allow_owner("b"));
+    }
 
+    #[test]
+    fn blocklist_blocks_owner() {
+        let st = PushState::with_allowlist(vec![]).with_central(None, None, 0, vec!["bad".into()]);
+        assert!(st.is_blocked("bad"));
+        assert!(!st.is_blocked("good"));
+    }
+
+    #[tokio::test]
+    async fn notify_disabled_without_config_is_noop() {
+        let store = Arc::new(DeviceTokenStore::open_in_memory().unwrap());
+        store.upsert("owner1", "dev1", "tok", "ios", 1).unwrap();
+        let st = Arc::new(PushState::with_allowlist(vec![]).with_tokens(store.clone()));
+        assert!(!st.notify_enabled());
+        st.dispatch_notify("owner1", "room1", "end_turn").await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(store.count().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn notify_event_dispatches_and_gcs_stale_token() {
+        use axum::routing::post;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let app = Router::new().route(
+            "/push",
+            post(move |Json(_v): Json<Value>| {
+                let hits = hits2.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"ok": false, "stale": true, "error": "UNREGISTERED"}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let store = Arc::new(DeviceTokenStore::open_in_memory().unwrap());
+        store.upsert("owner1", "dev1", "dead-token", "ios", 1).unwrap();
+        let st = Arc::new(
+            PushState::with_allowlist(vec![])
+                .with_tokens(store.clone())
+                .with_central(Some(format!("http://{addr}/push")), Some("k".into()), 0, vec![]),
+        );
+        assert!(st.notify_enabled());
+        st.dispatch_notify("owner1", "room1", "end_turn").await;
+        for _ in 0..50 {
+            if hits.load(Ordering::SeqCst) > 0 && store.count().unwrap() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(store.count().unwrap(), 0, "stale token must be GCed");
+    }
+
+    #[tokio::test]
+    async fn blocked_or_throttled_owner_does_not_dispatch() {
+        use axum::routing::post;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let app = Router::new().route(
+            "/push",
+            post(move || {
+                let hits = hits2.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"ok": true, "stale": false}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let store = Arc::new(DeviceTokenStore::open_in_memory().unwrap());
+        store.upsert("bad-owner", "dev1", "t1", "ios", 1).unwrap();
+        store.upsert("good-owner", "dev1", "t2", "ios", 1).unwrap();
+        let st = Arc::new(
+            PushState::with_allowlist(vec![])
+                .with_tokens(store.clone())
+                .with_central(
+                    Some(format!("http://{addr}/push")),
+                    Some("k".into()),
+                    1,
+                    vec!["bad-owner".into()],
+                ),
+        );
+        st.dispatch_notify("bad-owner", "r", "end_turn").await;
+        st.dispatch_notify("good-owner", "r", "end_turn").await;
+        st.dispatch_notify("good-owner", "r", "end_turn").await; // throttled
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "only good-owner first notify");
+    }
+}

@@ -490,6 +490,27 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     }
                                 }
 
+                                // ── notify_event → push (plano 36, passo 3) ──
+                                "notify_event" => {
+                                    let room_id = frame
+                                        .get("room_id")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let kind = frame
+                                        .get("kind")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("end_turn")
+                                        .to_string();
+                                    if state.push.notify_enabled() {
+                                        let push = state.push.clone();
+                                        let owner = peer_id.clone();
+                                        tokio::spawn(async move {
+                                            push.dispatch_notify(&owner, &room_id, &kind).await;
+                                        });
+                                    }
+                                }
+
                                 _ => {
                                     warn!(
                                         peer = %peer_short,
