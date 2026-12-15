@@ -3150,6 +3150,10 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     description: "Stop + unregister a daemon by id (local config is preserved)",
     handler: async (args, ctx) => { _lastCtx = ctx; await _cmdRemove(args.trim(), ctx); },
   });
+  pi.registerCommand("remote-pi send", {
+    description: "Inject a prompt into a daemon via RPC (plan/26)",
+    handler: async (args, ctx) => { _lastCtx = ctx; await _cmdSend(args.trim(), ctx); },
+  });
 
   // Fleet ops via the supervisor (plan/26 W2). `/remote-pi stop` stays as
   // local stop — fleet stop is `/remote-pi daemon stop`.
@@ -4396,6 +4400,36 @@ async function _cmdDaemonStop(ctx: Pick<ExtensionContext, "ui">, id?: string): P
   } catch (err) {
     if (err instanceof SupervisorOfflineError) { _notifyOffline(ctx, err); return; }
     ctx.ui.notify(`[remote-pi] stop failed: ${String(err)}`, "error");
+  }
+}
+export async function _cmdSend(arg: string, ctx: Pick<ExtensionContext, "ui">): Promise<void> {
+  // `/remote-pi send <id> "<prompt>"` (plan/26) — inject a prompt into a
+  // specific daemon through the supervisor's RPC channel. The first token is
+  // the 8-hex daemon id; the rest of the line (spaces allowed) is the prompt.
+  const trimmed = arg.trim();
+  if (!trimmed) {
+    ctx.ui.notify("[remote-pi] Usage: /remote-pi send <id> \"<prompt>\"", "warning");
+    return;
+  }
+  const [id, ...textParts] = trimmed.split(/\s+/);
+  const text = textParts.join(" ").trim();
+  if (!/^[0-9a-f]{8}$/i.test(id) || !text) {
+    ctx.ui.notify(
+      `[remote-pi] Usage: /remote-pi send <id> \"<prompt>\" ` +
+        `(id must be 8 hex chars, prompt is required)`,
+      "warning",
+    );
+    return;
+  }
+  try {
+    const data = (await callSupervisor({ op: "send", id, text })) as { delivered: boolean };
+    ctx.ui.notify(
+      `[remote-pi] Prompt delivered to daemon ${id}: ${data.delivered ? "yes" : "no"}`,
+      "info",
+    );
+  } catch (err) {
+    if (err instanceof SupervisorOfflineError) { _notifyOffline(ctx, err); return; }
+    ctx.ui.notify(`[remote-pi] send failed: ${String(err)}`, "error");
   }
 }
 
