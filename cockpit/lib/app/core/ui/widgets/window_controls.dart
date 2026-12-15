@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cockpit/app/core/ui/themes/themes.dart';
+import 'package:cockpit/app/core/utils/platform_kind.dart';
 import 'package:cockpit/app/core/data/diagnostics/diagnostics_log.dart';
 import 'package:cockpit/app/core/data/diagnostics/performance_diagnostics.dart';
 import 'package:cockpit/i18n/strings.g.dart';
@@ -111,7 +112,9 @@ class WindowTitleBar extends StatelessWidget {
       child: Stack(
         children: [
           // Fundo arrastável — ATRÁS dos botões (ver doc da classe).
-          const Positioned.fill(child: _DragToMoveArea()),
+          // plan/59 MobileMenuBar: no iOS/Android a janela é cheia; sem arraste
+          // nem duplo-toque de zoom (window_manager não é uma janela flutuante).
+          if (!isMobilePlatform) const Positioned.fill(child: _DragToMoveArea()),
           // Camada interativa — botões disparam o onTap sem o hold da arena.
           Positioned.fill(
             child: Padding(

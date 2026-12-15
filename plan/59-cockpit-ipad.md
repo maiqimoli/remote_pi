@@ -170,8 +170,7 @@ consertar compilação — o app já roda.
 - [x] `WelcomeView` com duas ações ("Conectar a um host" sempre; "Abrir pasta
       local" só desktop); "+" do rail direto pro host no mobile.
       **Validado no simulador iPad Pro 13"** (screenshot: só o botão de host).
-- [ ] `MobileMenuBar` (titlebar sem window controls) — a titlebar Win/Linux já
-      renderiza no iOS de forma aceitável; refino pendente.
+- [x] `MobileMenuBar` (titlebar sem window controls) — equivalente já no ar: titlebar Win/Linux reusada no mobile (cockpit_topbar.dart:56 só filtra macOS); WindowControls/WindowControlsTrailing somem fora de macOS/Win/Linux (window_controls.dart:256/:300); WindowMenuBar fica com menu achatado p/ toque (app_menu_bar.dart:424). Refino 2026-12-16: _DragToMoveArea (arraste + duplo-toque zoom) só desktop — window_controls.dart if (!isMobilePlatform). Sem classe MobileMenuBar dedicada (ramo extra seria duplicação).
 - [ ] UX de input (teclado virtual + terminal) — a validar com host real.
 
 ## Definition of Done
