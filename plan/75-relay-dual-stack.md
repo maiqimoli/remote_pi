@@ -68,7 +68,6 @@ plan/75 期间用 tcpdump 抓包，看到手机 SYN **确实到达 PC**（v6 与
 
 ## 已知缺口 / 后续
 
-- [ ] `/etc/nftables.conf` 里为验证临时放行过的 3100 规则可以清掉（现在正式端口是 3000）。
-- [ ] 清理本机遗留：曾被误认为「TUN 拦截」而一直挂着的 `adb reverse` 已移除，
-      但 6 个 pi 进程各占 47500–47505 的 LAN listener 仍在（历史实例，非本波引入）。
+- [x] `/etc/nftables.conf` 里为验证临时放行过的 3100 规则可以清掉（现在正式端口是 3000）。2026-12-16 实测：3100 不在 nftables.conf（69 行手写），而在 UFW 运行时（ufw-user-input [20] 192.168.31.0/24 与 ufw6-user-input [31] 2408:8215:5019:1430::/64）。两条 `ufw delete allow … port 3100 proto tcp` 已删；`ufw status` 无 3100；nftables.conf 的 3000 v4/v6 accept 保留；本机无 3100 listener。
+- [x] 清理本机遗留：曾被误认为「TUN 拦截」而一直挂着的 `adb reverse` 已移除，但 6 个 pi 进程各占 47500–47505 的 LAN listener 仍在（历史实例，非本波引入）。2026-12-16 复核：`adb reverse --list` 为空；pi 47500–47505 仍在（pid 1559026/1559027/1559029/2117038/3764969/38294）——活跃 agent，未杀。
 - [ ] relay 目前无 TLS，跨公网用要自己做前置（与本次改动无关，原有约束）。

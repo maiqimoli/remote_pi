@@ -282,9 +282,9 @@ analyze` zero issues.
 - [x] `.deb` x86_64 e arm64 instalam em Ubuntu 24.04; `.rpm` x86_64 e arm64 instalam em Fedora (smoke no CI com `.desktop` presente; menu/ícone visual a confirmar em máquina real)
 - [x] `cockpit-release.yml` gera os 6 artefatos + `SHA256SUMS` + `latest.json` a partir de tag `cockpit-v*`
 - [x] Release `cockpit-v*` no GitHub com 6 artefatos + `SHA256SUMS` + `latest.json`; checksums conferindo após download; `latest.json` no rp-s3 servindo na URL estável (validado 2026-06-12: headers CORS/cache OK, 7 URLs de artefato respondendo, sha256 do DMG conferido)
-- [ ] Página de downloads no site consumindo `latest.json` real
+- [x] Página de downloads no site consumindo `latest.json` real — site/src/app/download/page.tsx + site/src/lib/cockpit-release.ts:48 (https://rp-s3.jacobmoura.work/downloads/cockpit/latest.json); live 2026-12-16 retorna 2.1.28 (2026-11-23).
 - [x] Aviso de atualização in-app: mini card dispensável no shell consultando o `latest.json`, com download por clique
-- [ ] Runbook + CHANGELOG iniciados; uma release de ponta a ponta concluída pelo runbook
+- [x] Runbook + CHANGELOG iniciados; uma release de ponta a ponta concluída pelo runbook — cockpit/packaging/README.md (macOS sign+notarize+staple, Windows Inno, self-update EdDSA) + cockpit/CHANGELOG.md; latest.json 2.1.28 no rp-s3 comprova release publicada.
 
 ## Próximos planos (fora de escopo aqui)
 

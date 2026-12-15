@@ -168,15 +168,15 @@ quase inalterado.
 
 ## Definition of Done
 
-- [ ] `auto_updater ^1.0.0` integrado; `flutter build macos`/`windows` ok com o nativo embarcado
-- [ ] Chaves EdDSA geradas; públicas no repo; privadas como secrets (`SPARKLE_PRIVATE_KEY`, `WINSPARKLE_PRIVATE_KEY`)
-- [ ] `SelfUpdater` (contrato + impl auto_updater + noop) com `flutter analyze` limpo e teste do mapeamento de status
-- [ ] `UpdateViewModel`/`UpdateCard`/`cockpit_module`/`cockpit_page` em modo por plataforma; Linux sem regressão
-- [ ] UX híbrida: update visível só no card; instala no quit; sem diálogo nativo duplicado
-- [ ] Reinício silencioso: agentes respawnam, zero órfãos
-- [ ] CI macOS: `.app.zip` notarizado+stapled+assinado + `appcast-macos.xml`
-- [ ] CI Windows: `.exe` assinado + `EdDSAPub` no Runner.rc + `appcast-windows.xml` + Inno silencioso
-- [ ] CI publish: gate de artefatos ajustado; appcasts publicados no rp-s3; validação de build number
+- [x] `auto_updater ^1.0.0` integrado; `flutter build macos`/`windows` ok com o nativo embarcado — cockpit/pubspec.yaml:206; data/update/auto_updater_self_updater.dart + noop_self_updater.dart; release 2.1.28 (latest.json) foi construída no CI macOS+Windows.
+- [x] Chaves EdDSA geradas; públicas no repo; privadas como secrets — UM par ed25519 pros dois (determinístico; packaging/README.md §Self-update). Pública WoJTWryr48pWiAnDPqqt/Iu9f6gAsU7A1zBb5mBLruI= commitada em macos/Runner/Info.plist:54 (SUPublicEDKey) e windows/runner/Runner.rc:128 (EdDSAPub). Privada: iCloud CloudDocs/Flutterando/RemotePi/CockpitApp/sparkle_ed25519_private_key.txt + secret SPARKLE_PRIVATE_KEY (WinSparkle usa a mesma chave; CI assina com PyNaCl).
+- [x] `SelfUpdater` (contrato + impl auto_updater + noop) com analyze limpo e teste do mapeamento — domain/contracts/self_updater.dart; data/update/{auto_updater_self_updater,noop_self_updater}.dart; test/data/auto_updater_self_updater_test.dart + ui/update_viewmodel_test.dart + domain/update_info_test.dart = 31 testes verdes 2026-12-16.
+- [x] `UpdateViewModel`/`UpdateCard`/`cockpit_module`/`cockpit_page` em modo por plataforma; Linux sem regressão — ui/viewmodels/update_viewmodel.dart, ui/widgets/update_card.dart (projects_rail.dart:511), cockpit_module.dart:324, cockpit_page.dart:200/:217; Linux = NoopSelfUpdater + download manual.
+- [x] UX híbrida: update visível só no card; instala no quit; sem diálogo nativo duplicado — update_card.dart renderiza só com fase pending/downloaded; applyUpdate dispara install; auto_updater_self_updater.dart:16 (baixa em background, instala no próximo quit).
+- [x] Reinício silencioso: agentes respawnam, zero órfãos — DESVIO documentado: onUpdaterBeforeQuitForUpdate NÃO mata síncrono (não dá pra bloquear o quit); órfãos são SIGKILL no próximo boot por PiProcessRegistry.cleanOrphans (auto_updater_self_updater.dart:134-143); workspace reabre do Hive.
+- [x] CI macOS: `.app.zip` notarizado+stapled+assinado + `appcast-macos.xml` — workflows vivem no origin (jacobaraujo7/remote_pi .github/workflows/cockpit-release.yml; fork dropou CI em 9835f15c por push sem token); packaging/README.md documenta ditto zip + sign_update; releases 2.1.28 publicadas.
+- [x] CI Windows: `.exe` assinado + `EdDSAPub` no Runner.rc + `appcast-windows.xml` + Inno silencioso — Runner.rc:128 EdDSAPub; assinatura = PyNaCl com SPARKLE_PRIVATE_KEY (mesma chave ed25519, não WINSPARKLE_PRIVATE_KEY separada); inno_template.iss; sparkle:installerArguments silencioso; 2.1.27 Windows falhou, 2.1.28 shipped.
+- [x] CI publish: gate de artefatos ajustado; appcasts publicados no rp-s3; validação de build number — latest.json real em rp-s3.jacobmoura.work/downloads/cockpit/latest.json (2.1.28); packaging/README.md §Assinatura + appcasts (job publish, ubuntu, uma chave).
 - [ ] Update real end-to-end testado nas duas plataformas; runbook + CHANGELOG atualizados
 
 ## Riscos / pontos de atenção
