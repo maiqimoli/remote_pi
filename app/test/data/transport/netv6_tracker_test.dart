@@ -59,6 +59,39 @@ void main() {
     prefs.dispose();
   });
 
+  test('fake-ip AAAA answered by the local tunnel is skipped', () async {
+    // OpenClash hands out a ULA fake-ip that answers /health through the
+    // tunnel; adopting it would pin the relay to a transient literal.
+    const fakeIp = 'fc00::4';
+    final prefs = await prefsWith([(kNetV6RelayUrl, 'NETV6')]);
+    await prefs.setRelayUrl(kNetV6RelayUrl);
+    final t = tracker(
+      resolve: [fakeIp, _live],
+      health: {_frozenHost: false, fakeIp: true, _live: true},
+    );
+    expect(await t.refresh(prefs), isTrue);
+    expect(prefs.relayUrl, 'http://[$_live]:3000');
+    expect(prefs.netv6LiveUrl, 'http://[$_live]:3000');
+    final urls = prefs.relayHistory.map((e) => e.url).toList();
+    expect(urls, contains('http://[$_live]:3000'));
+    expect(urls, isNot(contains('http://[$fakeIp]:3000')));
+    prefs.dispose();
+  });
+
+  test('stored fake-ip is re-resolved instead of kept as healthy', () async {
+    const fakeIp = 'fc00::4';
+    final prefs = await prefsWith([('http://[$fakeIp]:3000', 'NETV6')]);
+    await prefs.setRelayUrl('http://[$fakeIp]:3000');
+    final t = tracker(
+      resolve: [fakeIp, _live],
+      health: {fakeIp: true, _live: true},
+    );
+    expect(await t.refresh(prefs), isTrue);
+    expect(prefs.relayUrl, 'http://[$_live]:3000');
+    expect(prefs.relayHistory.map((e) => e.url), isNot(contains('http://[$fakeIp]:3000')));
+    prefs.dispose();
+  });
+
   test('dead literal — adopt the first healthy AAAA, drop stale answers', () async {
     final prefs = await prefsWith([
       (kNetV6RelayUrl, 'NETV6'),

@@ -17,6 +17,18 @@ import 'package:dio/dio.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/relay_config.dart';
 
+/// plan/123 verification hook: build with
+/// `--dart-define=NETV6_TRACE=true` to make the tracker narrate every branch
+/// to logcat under the `[netv6]` tag. Const-folded to `false` otherwise, so
+/// release builds pay nothing and never print.
+const bool _netV6Trace = bool.fromEnvironment('NETV6_TRACE');
+
+void _trace(String message) {
+  if (!_netV6Trace) return;
+  // ignore: avoid_print
+  print('[netv6] $message');
+}
+
 /// Resolves [host] to candidate AAAA addresses, best-first.
 typedef AaaaResolver = Future<List<String>> Function(String host);
 
@@ -57,26 +69,53 @@ class NetV6Tracker {
     if (!force) {
       final last = _lastRun;
       if (last != null && _now().difference(last) < minInterval) {
+        _trace('throttled remainingMs=${minInterval.inMilliseconds - _now().difference(last).inMilliseconds}');
         return false;
       }
     }
     _lastRun = _now();
     final entry = _netV6Entry(prefs);
-    if (entry == null) return false; // user removed the line — don't resurrect
+    if (entry == null) {
+      _trace('no-entry');
+      return false; // user removed the line — don't resurrect
+    }
     final currentHost = _v6Host(entry.url);
+    _trace('start url=${entry.url} host=$currentHost force=$force');
+    // A literal inside ULA / link-local space only answers while the local
+    // resolver or tunnel is up, so it never counts as "still working".
+    if (currentHost != null && !_isGlobalV6(currentHost)) {
+      _trace('skip non-global current=$currentHost');
+    }
     // Still answering on :3000 — keep the working literal, no churn.
-    if (currentHost != null && await _probe(currentHost)) return false;
+    if (currentHost != null &&
+        _isGlobalV6(currentHost) &&
+        await _probe(currentHost)) {
+      _trace('noop healthy=$currentHost');
+      return false;
+    }
 
     final host = Uri.parse(kDefaultRelayUrl).host;
     final candidates = await _resolve(host);
+    _trace('resolve $host candidates=${candidates.length}');
     for (final addr in candidates) {
       final normalized = addr.trim().toLowerCase();
       if (normalized.isEmpty || normalized == currentHost) continue;
       if (!normalized.contains(':')) continue; // AAAA only
-      if (await _probe(normalized)) {
-        return _adopt(prefs, normalized, oldUrl: entry.url);
+      if (!_isGlobalV6(normalized)) {
+        // fake-ip / link-local answers come from the local tunnel, not the
+        // relay host — adopting one pins the config to a transient literal.
+        _trace('reject non-global=$normalized');
+        continue;
       }
+      if (await _probe(normalized)) {
+        _trace('adopt $normalized old=${entry.url}');
+        final changed = await _adopt(prefs, normalized, oldUrl: entry.url);
+        _trace('adopted=$changed newUrl=${resolveRelayUrl(prefs)} live=${prefs.netv6LiveUrl}');
+        return changed;
+      }
+      _trace('reject dead=$normalized');
     }
+    _trace('exhausted no-change url=${entry.url}');
     return false;
   }
 
@@ -119,6 +158,20 @@ class NetV6Tracker {
     if (follow) {
       await prefs.setRelayUrl(newUrl);
     }
+    return true;
+  }
+
+  /// True for IPv6 literals that reach the relay from an arbitrary network.
+  ///
+  /// ULA (`fc00::/7`), link-local (`fe80::/10`), loopback and unspecified
+  /// addresses only answer behind the device's own resolver or tunnel — a
+  /// fake-ip such as `fc00::4` would be adopted and then die with the proxy.
+  static bool _isGlobalV6(String address) {
+    if (address == '::1' || address == '::') return false;
+    final first = int.tryParse(address.split(':').first, radix: 16);
+    if (first == null || first == 0) return false;
+    if (first & 0xfe00 == 0xfc00) return false; // unique-local fc00::/7
+    if (first & 0xffc0 == 0xfe80) return false; // link-local fe80::/10
     return true;
   }
 
