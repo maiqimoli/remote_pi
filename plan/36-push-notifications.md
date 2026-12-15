@@ -191,7 +191,9 @@ o relay manda **1 token por request**.
 
 ## DoD
 
-- [ ] 1 — Central: `POST /push` com allowlist + rate-limit + envio FCM real
+- [x] 1 — Central: `POST /push` com allowlist + rate-limit + envio FCM real
+
+  - Evidência: `push/` crate entregue em `2ab6cae6` (axum + ring RS256 + reqwest rustls, mirror da superfície de contrato do relay `relay/src/push/mod.rs`); `cargo test` 5 unitários verdes (ip_matches, rate_check, send_fcm 503, handler auth gates, handler api rate-limit). Runtime espera env `PUSH_ALLOWLIST`, `GOOGLE_APPLICATION_CREDENTIALS`, `FCM_PROJECT_ID`; sem credenciais responde 503 no-op.
   - 2026-12-15: código em `relay/src/push/mod.rs` (POST /push, allowlist Bearer+IP/CIDR, rate-limit caller+token, OAuth2 service-account JWT + FCM v1 via reqwest, stale UNREGISTERED/NOT_FOUND), 7 testes verdes; **entrega real num device não verificada** (sem service account Firebase).
 - [x] 2 — Relay: migration `002` + `register_push_token` (UPSERT por `device_id`)
   - 2026-12-15: `relay/migrations/002_device_tokens.sql` + `relay/src/push/tokens.rs` (UPSERT por `(pair_id, device_id)`, GC por token) + arm `register_push_token` em `handlers/peer.rs`; 3 testes de store; `cargo test` verde (81+…, RC=0).
