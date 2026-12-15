@@ -83,12 +83,12 @@ Numeração `00-` é proposital: este arquivo carrega antes dos planos numerados
 
 | Decisão | Razão / nota |
 |---|---|
-| **Sem push notification no MVP** | Cortado pra eliminar burocracia APNs ($99/ano cert), FCM SDK, push token mgmt. Reconexão = on-demand quando user abre app |
+| ~~**Sem push notification no MVP**~~ | ~~Cortado pra eliminar burocracia APNs ($99/ano cert), FCM SDK, push token mgmt. Reconexão = on-demand quando user abre app~~ — fechado 2026-12-15: implementado no plano 36 (FCM via central operado pelo publisher; relay self-hosted sem config de push = no-op; notificação é só aviso, não confiável) |
 | ~~**Auto-approve read-only**~~ | ~~`Read`, `Glob`, `Grep` rodam sem prompt. Fluxo do agente não trava em coisa segura~~ Revogada 2026-05-19 (plano 10.2) |
 | ~~**Approval obrigatório**~~ | ~~`Bash`, `Edit`, `Write` sempre param. App mostra diff/comando antes de aprovar~~ Revogada 2026-05-19 (plano 10.2) |
 | ~~**Timeout default 60s**~~ | ~~`on_timeout=abort`. Conservador: se user não respondeu, não execute~~ Revogada 2026-05-19 (plano 10.2) |
 | **Sistema de approval removido do pi-ext (fechado 2026-05-19, plano 10.2 revisado)** | Tool calls executam direto. Razão: SDK do Pi não tem campo nativo `requiresApproval` por tool, e nosso gate hardcoded (Bash/Edit/Write) forçava approval em TODAS as tools custom de packages, gerando ruído e não escalando. Quando o ecossistema Pi padronizar permissions, religar via plano futuro. App mantém infra dormante (`ToolRequest` type + approval card) pra forward-compat. `tool_result` continua sendo enviado pra transparência |
-| **Quando push entrar (v2)** | Aditivo. Schema atual não muda. Relay decora `tool_request` com push fire (quando permissions voltarem) |
+| **Quando push entrar (v2)** | Implementado no plano 36 (2026-12-15): gatilho é `agent_settled` (fim de loop, sem retry) → `notify_event` → relay → central `POST /push` → FCM. `tool_request` não existe mais (approval removido); schema aditivo (migration 002 `device_tokens`) |
 
 ## Crypto / E2E (resumo — detalhe nos planos 04 e 06)
 
@@ -145,7 +145,7 @@ Estas decisões foram **propositalmente adiadas**. Quando alguém quiser fechar,
 | Onde hospedar o relay | Plano 06 |
 | Versionamento de protocolo (`v` field) | Quando v2 do protocolo surgir e exigir migração |
 | Conta de usuário opcional | Quando aparecer dor multi-device |
-| Push notifications | v2, após MVP validado |
+| ~~Push notifications~~ | fechado 2026-12-15: implementado no plano 36 (FCM via central do publisher) |
 | Multi-relay / federação | Provavelmente nunca. Só se relay público virar gargalo |
 | Apps nativos (Swift/Kotlin) em vez de Flutter | Provavelmente nunca. Reconsiderar só se Flutter limitar features críticas (ex: integração profunda iOS Keychain). **Desktop: reconsiderado e mantido Flutter — decidido no plano 37, validado em produção (Cockpit 1.13.0; plano encerrado 2026-07-19)** |
 

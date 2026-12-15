@@ -200,9 +200,13 @@ o relay manda **1 token por request**.
 - [x] 4 — Extension: `notify_event` em `agent_end(willRetry:false)`; edge cases (retry/cancel/erro) gated
   - 2026-12-15: gatilho em `pi.on("agent_settled")` (SDK 1.7: dispara só depois de settle completo, sem retry/compaction/continuação — equivalente a `willRetry===false`; `agent_end` não carrega `willRetry`); suprime `event.aborted` (cancelado) e erro terminal (flag `_lastTurnEndedWithError` setada em `message_end` com `stopReason==="error"`, limpa em `turn_start`); `_relay?.sendControl({type:"notify_event", room_id:_myRoomId, kind:"end_turn"})`. 2 testes novos verdes; `tsc --noEmit` RC=0. Nota: suíte completa tem 5 falhas pré-existentes em `model meta` (confirmado via stash: baseline também falha) + timeouts em `mesh_stability`.
 - [ ] 5 — App: FCM + `device_id` + registro + foreground silence + tap→sessão
-- [ ] 6 — App: badges de não-lido por tile (derivados app-side)
-- [ ] 7 — Docs de relay customizado (site + README relay)
-- [ ] 8 — `00-decisions.md` atualizado (push fechado, apontando plano 36)
+  - 2026-12-15 BLOQUEADO em credenciais: `app/pubspec.yaml` sem `firebase_core`/`firebase_messaging`, nenhum `google-services.json`/`GoogleService-Info.plist` no repo, sem projeto Firebase. Requer credenciais do projeto (ou autorização para criar um) antes de integrar/verificar.
+- [x] 6 — App: badges de não-lido por tile (derivados app-side)
+  - 2026-12-15: já implementado antes deste plano — `app/lib/data/sync/unread_store.dart` (Hive box `unread`, key `<epk>:<roomId>`, count/preview/ts, `record`/`clear`), badge no tile `app/lib/ui/home/widgets/session_tile.dart:93-97,162+`, leitura em `app/lib/ui/home/home_page.dart:392,410` e clear ao abrir `home_page.dart:654-656`; testes `app/test/data/sync/unread_store_test.dart` (acumula, clear, durável após reabrir box) + `session_tile_test.dart`.
+- [x] 7 — Docs de relay customizado (site + README relay)
+  - 2026-12-15: `relay/README.md` seção "Push notifications (optional)" (env vars, no-op sem config, fluxo issue→allowlist, self-host); `site/src/app/remote-pi/docs/page.tsx` nova `DocsSubsection id="push-notifications"` + TOC. `pnpm install --frozen-lockfile && pnpm lint && pnpm build` → INSTALL_RC=0 LINT_RC=0 BUILD_RC=0 (24 páginas).
+- [x] 8 — `00-decisions.md` atualizado (push fechado, apontando plano 36)
+  - 2026-12-15: `plan/00-decisions.md` — "Sem push notification no MVP" riscado + nota implementado plano 36; "Quando push entrar (v2)" → gatilho `agent_settled` → `notify_event` → central POST /push → FCM, migration 002; "Push notifications v2" marcado fechado.
 
 ## Riscos & próximos
 

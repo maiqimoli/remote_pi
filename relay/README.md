@@ -202,3 +202,45 @@ REMOTEPI_RELAY_PORT=8080 RUST_LOG=info ./target/release/relay
 cargo test
 cargo clippy -- -D warnings
 ```
+
+## Push notifications (optional)
+
+The relay can notify the mobile app when a Pi session finishes a turn. The
+extension emits a `notify_event` control frame (`agent_settled`, not aborted,
+no error) over the authenticated WebSocket; the relay then forwards it to a
+**push central** that delivers it via FCM.
+
+Push is **off by default**. If `REMOTEPI_PUSH_URL` / `REMOTEPI_PUSH_API_KEY`
+are absent, `notify_event` is a silent no-op.
+
+Relay-side environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `REMOTEPI_PUSH_URL` | Base URL of the push central (e.g. `https://push.example.com`) |
+| `REMOTEPI_PUSH_API_KEY` | Bearer key issued by the central operator |
+| `REMOTEPI_PUSH_OWNER_RATE` | Max notifications per owner (pair) per minute; `0` = unlimited |
+| `REMOTEPI_PUSH_OWNER_BLOCK` | Comma-separated owner keys that must never receive push |
+
+The app registers its FCM token with a `register_push_token` control frame
+(`device_id`, `fcm_token`, `platform`); tokens are stored in the relay DB
+(migration 002, `device_tokens`) and removed automatically when the central
+reports them stale.
+
+Central-side environment variables (only relevant if you run your own central):
+`PUSH_ALLOWLIST` (JSON array of `{label, api_key, ip_or_cidr, rate_limit}`),
+`GOOGLE_APPLICATION_CREDENTIALS` (Firebase service-account JSON),
+`FCM_PROJECT_ID`, optional `PUSH_TITLE`.
+
+### Getting an official push key
+
+Open an issue on the repository requesting a push key. The maintainer reviews
+it, adds an allowlist entry (`label`, `api_key`, `ip/cidr`, `rate_limit`) to
+the central and replies with the `api_key` to use as
+`REMOTEPI_PUSH_API_KEY`.
+
+### Self-hosted alternative
+
+Run your own central (own allowlist, own Firebase project) and an app build
+pointing at it, or simply leave push off — the mobile app still refreshes when
+opened.

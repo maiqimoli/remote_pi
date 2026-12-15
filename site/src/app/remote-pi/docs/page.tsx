@@ -38,6 +38,7 @@ const DOCS_TOC: TocItem[] = [
       { id: "community-relay", label: "Community relay" },
       { id: "self-host", label: "Self-host" },
       { id: "point-pi", label: "Point Pi at your relay" },
+      { id: "push-notifications", label: "Push notifications (optional)" },
     ],
   },
   { id: "protocol", label: "Protocol & Security" },
@@ -458,6 +459,66 @@ export default function DocsPage() {
             then <InlineCode>/remote-pi</InlineCode> again. The mobile app has
             its own relay-URL setting in its preferences pane — keep both
             pointing at the same relay.
+          </p>
+        </DocsSubsection>
+
+        <DocsSubsection id="push-notifications" title="Push notifications (optional)">
+          <p>
+            The relay can ask a <em>push central</em> to deliver a notification
+            when a Pi session finishes a turn. Push is{" "}
+            <strong>off by default</strong>: without configuration,{" "}
+            <InlineCode>notify_event</InlineCode> frames from the extension are
+            silently ignored (no-op) and everything else keeps working.
+          </p>
+          <p>
+            To enable it, configure the relay with a central URL and key:
+          </p>
+          <DocsTable
+            headers={["Variable", "Meaning"]}
+            rows={[
+              [
+                <InlineCode key="u">REMOTEPI_PUSH_URL</InlineCode>,
+                "Base URL of the push central, e.g. https://push.example.com",
+              ],
+              [
+                <InlineCode key="k">REMOTEPI_PUSH_API_KEY</InlineCode>,
+                "Bearer key issued by the central operator",
+              ],
+              [
+                <InlineCode key="r">REMOTEPI_PUSH_OWNER_RATE</InlineCode>,
+                "Max notifications per owner (pair) per minute; 0 = unlimited",
+              ],
+              [
+                <InlineCode key="b">REMOTEPI_PUSH_OWNER_BLOCK</InlineCode>,
+                "Comma-separated owner keys that must never receive push",
+              ],
+            ]}
+          />
+          <p>
+            <strong>Official push service:</strong> open an{" "}
+            <a className="text-accent underline" href={ISSUES_URL} target="_blank" rel="noopener noreferrer">
+              issue on the repository
+            </a>{" "}
+            requesting a push key. The maintainer reviews the request and adds
+            an entry to the central allowlist (<InlineCode>label</InlineCode>,{" "}
+            <InlineCode>api_key</InlineCode>,{" "}
+            <InlineCode>ip/cidr</InlineCode>,{" "}
+            <InlineCode>rate_limit</InlineCode>), then replies with the{" "}
+            <InlineCode>api_key</InlineCode> to put in{" "}
+            <InlineCode>REMOTEPI_PUSH_API_KEY</InlineCode>.
+          </p>
+          <p>
+            <strong>Self-hosted alternative:</strong> run your own central (your
+            own allowlist, your own Firebase project and an app build pointing
+            at it), or simply leave push off — the mobile app still refreshes
+            when opened.
+          </p>
+          <p>
+            Device tokens are registered by the app over the existing WebSocket
+            with a <InlineCode>register_push_token</InlineCode> control frame
+            and stored in the relay database (migration 002{" "}
+            <InlineCode>device_tokens</InlineCode>). Tokens rejected by the
+            central as stale are removed automatically.
           </p>
         </DocsSubsection>
       </DocsSection>
