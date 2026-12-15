@@ -223,10 +223,35 @@ PID 递增，没看服务端。
       旁证：`dig @223.5.5.5 tunnel.clawedu.xin` 与 `dig @192.168.31.1` 都正确返回 `38.244.44.29`
       （只有 A 记录、无 AAAA）；LAN 内用主路由做 DNS 的客户端不受影响，桥探活走 IP 字面量也不受影响
       —— 只影响「在路由器本机上按域名解析」的场景。
-      **修法（三种，本 plan 约束只查不改，均未实施）**：
-      ① 首选：在 `/etc/openclash/custom/openclash_custom_hosts.list` 加
-         `38.244.44.29 tunnel.clawedu.xin`（OpenClash 升级/重启不丢，影响面最小）；
-      ② 把 OpenClash 的 `nameserver-policy` 里 `+.clawedu.xin` 改成直连 `223.5.5.5`，断掉自环；
-      ③ 给 dnsmasq 加 `address=/tunnel.clawedu.xin/38.244.44.29`（生效需 `/etc/init.d/dnsmasq restart`，
-         OpenClash 重载时可能被覆盖，稳定性最差）。
-      若 A 记录将来变更，需同步改这三处硬编码，否则桥按域名连会连到旧 IP。
+      ~~修法（三种，均未实施）~~ → **12-15 10:07 已按用户授权修复，但落点不是上面三种**，见下节。
+      历史方案（保留备查）：① 改 `/etc/openclash/custom/openclash_custom_hosts.list`；② 把 OpenClash
+      `nameserver-policy` 的 `+.clawedu.xin` 改成直连 `223.5.5.5`；③ dnsmasq `address=/tunnel.clawedu.xin/38.244.44.29`。
+- [x] **修复已经实施（12-15 10:07–10:10，用户 m04781「完成修复 192.168.31.11 吧」明确授权；此前是只读排查）**
+      —— 落点：路由器 dnsmasq 的 **第二份 addn-hosts**，不是上面三种里的任何一个。
+      ① 方案①被否：`/etc/openclash/custom/openclash_custom_hosts.list` 已是**死配置**
+         （mtime Dec 3 08:36、内容还是旧前缀 `2408:8215:5019:1430::x`、
+         `grep -rl openclash_custom_hosts /root /etc/init.d /usr/share/openclash` 无写入者），
+         改它还得重启 OpenClash（影响全 LAN 出站），且完全不解决 dnsmasq 侧自环。
+      ② 方案③ `address=` **试过并通过 A 查询，但被撤掉**：`address=` 对 AAAA 查询返回 **NXDOMAIN**
+         （不是 NODATA）。对只查 A 的客户端无害，但严格解析器会把 NXDOMAIN 当成「域名不存在」而整体失败，
+         语义不干净。
+      **最终实现（两步，均为持久化 UCI，重启不丢）**：
+      1. 新建静态 hosts 文件 `/etc/clawedu-tunnel.hosts`（644），内容单行 `38.244.44.29 tunnel.clawedu.xin`；
+      2. `uci add_list dhcp.@dnsmasq[0].addnhosts='/etc/clawedu-tunnel.hosts'` → `uci commit dhcp` →
+         `/etc/init.d/dnsmasq restart`（约 1s，远小于重启 OpenClash 的影响面）。
+      改前备份：`cp -p /etc/config/dhcp /etc/config/dhcp.bak-20261215-100647`（1193 B；旧的
+      `dhcp.bak-v6ra-20261120` 未动）。生成配置 `/var/etc/dnsmasq.conf.cfg01411c:17-19` 现有三行：
+      `addn-hosts=/tmp/hosts`、`addn-hosts=/etc/clawedu-ddns.hosts`、`addn-hosts=/etc/clawedu-tunnel.hosts`。
+      **为什么这么做**：hosts 表命中后 dnsmasq 直接权威应答，绕开 `noresolv='1'`+`server=127.0.0.1#7874`
+      与 OpenClash `nameserver-policy` 的自环；且 AAAA 查询得到正常 NODATA 而非 NXDOMAIN。
+      独立文件不受 `/root/clawedu-fw-sync.sh` 每分钟重写 `/etc/clawedu-ddns.hosts` 的干扰——**注意那个脚本
+      只抓 CF 的 AAAA（且白名单不含 `tunnel`），永远不会替你维护这条 A 记录**。
+      **验证（12-15 10:12 全绿）**：路由器 `nslookup tunnel.clawedu.xin 127.0.0.1` → `38.244.44.29`，
+      AAAA → 「Non-authoritative answer:」0 条（NODATA）；PC `dig @192.168.31.11` → A `NOERROR/ANSWER:1`、
+      AAAA `NOERROR/ANSWER:0`，`getent ahosts tunnel.clawedu.xin` → `38.244.44.29`（修复前两侧都是 NXDOMAIN）；
+      无回归：`nslookup -type=AAAA relay.clawedu.xin 127.0.0.1` 仍 `2408:8214:501c:6c40::11`；
+      桥在 dnsmasq 重启后仍健康：`/tmp/relay-bridge38.code` = `200 tcp=0.174949 tls=0.498031 total=1.025502`、
+      `.ssherr` 0 字节。副作用：重启 dnsmasq 触发 udhcpc 重新续租 192.168.31.11（lease 43200），无害。
+      **维护提醒**：若 `tunnel.clawedu.xin` 的 A 记录将来变了，要手工改 `/etc/clawedu-tunnel.hosts` 并
+      `/etc/init.d/dnsmasq restart`；桥探活本身走 IP 字面量，不受影响。路由器 busybox **没有 `dig`**，
+      在路由器上验证只能用 `nslookup`。
