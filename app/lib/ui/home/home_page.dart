@@ -320,17 +320,13 @@ class HomePage extends StatelessWidget {
 
     // Plan-38 Fase 3 — presence filter at the top of the list. Pure view:
     // tapping a tab only swaps `state.filter` → `vm.visibleItems` re-derives.
-    // Plan/126 — search box sits above the tabs; both are pure view filters.
+    // LOCAL(20261215): the Plan/126 session-search box was removed from the
+    // UI; query still flows through HomeList and filters visibleItems.
     final tabs = SliverToBoxAdapter(
-      child: Column(
-        children: [
-          _HomeSearchBar(initial: state.query, onChanged: vm.setSearch),
-          HomeFilterTabs(
-            filter: state.filter,
-            counts: counts,
-            onSelected: vm.setFilter,
-          ),
-        ],
+      child: HomeFilterTabs(
+        filter: state.filter,
+        counts: counts,
+        onSelected: vm.setFilter,
       ),
     );
 
@@ -807,65 +803,3 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// Plan/126 — lightweight session search. Pure view filter: typing only
-/// swaps [HomeList.query]; it never reloads peers or presence.
-class _HomeSearchBar extends StatefulWidget {
-  final String initial;
-  final ValueChanged<String> onChanged;
-  const _HomeSearchBar({required this.initial, required this.onChanged});
-
-  @override
-  State<_HomeSearchBar> createState() => _HomeSearchBarState();
-}
-
-class _HomeSearchBarState extends State<_HomeSearchBar> {
-  late final TextEditingController _ctrl = TextEditingController(
-    text: widget.initial,
-  );
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final l = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: TextField(
-        controller: _ctrl,
-        onChanged: widget.onChanged,
-        style: TextStyle(color: colors.text, fontSize: 13),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: l.searchSessionsHint,
-          hintStyle: TextStyle(color: colors.muted, fontSize: 13),
-          prefixIcon: Icon(LucideIcons.search, size: 16, color: colors.muted),
-          suffixIcon: _ctrl.text.isEmpty
-              ? null
-              : IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(LucideIcons.x, size: 14, color: colors.muted),
-                  onPressed: () {
-                    _ctrl.clear();
-                    widget.onChanged('');
-                  },
-                ),
-          filled: true,
-          fillColor: colors.surface,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: colors.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: colors.border),
-          ),
-        ),
-      ),
-    );
-  }
-}
