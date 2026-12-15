@@ -62,8 +62,13 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
+    let push_allowlist: Vec<String> = std::env::var("PUSH_ALLOWLIST")
+        .ok()
+        .map(|v| v.split([',', ' ']).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
     let state = relay::AppState {
         started_at: std::time::Instant::now(),
+        push: std::sync::Arc::new(relay::push::PushState::new(push_allowlist)),
         registry,
         presence,
         rooms,

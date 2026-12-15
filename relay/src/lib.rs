@@ -11,6 +11,7 @@ pub mod metrics;
 pub mod peers;
 pub mod presence;
 pub mod protocol;
+pub mod push;
 pub mod rooms;
 
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, FromRef},
-    routing::get,
+    routing::{get, post},
 };
 
 pub use handlers::pi_forward::MeshAuthCache;
@@ -47,6 +48,8 @@ pub struct AppState {
     pub metrics: Arc<FirehoseMetrics>,
     /// Process start time for /stats uptime reporting.
     pub started_at: std::time::Instant,
+    /// Push notification center state (plan/36).
+    pub push: std::sync::Arc<push::PushState>,
 }
 
 // Allows mesh handlers to keep using `State<Arc<MeshStore>>` instead of
@@ -54,6 +57,12 @@ pub struct AppState {
 impl FromRef<AppState> for Arc<MeshStore> {
     fn from_ref(state: &AppState) -> Self {
         state.mesh.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<push::PushState> {
+    fn from_ref(state: &AppState) -> Self {
+        state.push.clone()
     }
 }
 
@@ -65,6 +74,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(handlers::peer::ws_handler))
         .route("/health", get(handlers::stats::health_json))
+        .route("/push", post(push::post_push))
         .route("/stats", get(handlers::stats::get_stats))
         .route(
             "/mesh/:owner_pk_hash",
