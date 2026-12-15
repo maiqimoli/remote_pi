@@ -244,14 +244,35 @@ PID 递增，没看服务端。
       `addn-hosts=/tmp/hosts`、`addn-hosts=/etc/clawedu-ddns.hosts`、`addn-hosts=/etc/clawedu-tunnel.hosts`。
       **为什么这么做**：hosts 表命中后 dnsmasq 直接权威应答，绕开 `noresolv='1'`+`server=127.0.0.1#7874`
       与 OpenClash `nameserver-policy` 的自环；且 AAAA 查询得到正常 NODATA 而非 NXDOMAIN。
-      独立文件不受 `/root/clawedu-fw-sync.sh` 每分钟重写 `/etc/clawedu-ddns.hosts` 的干扰——**注意那个脚本
-      只抓 CF 的 AAAA（且白名单不含 `tunnel`），永远不会替你维护这条 A 记录**。
+      独立文件不受 `/root/clawedu-fw-sync.sh` 每分钟重写 `/etc/clawedu-ddns.hosts` 的干扰——该脚本原本
+      只抓 CF 的 AAAA（白名单不含 `tunnel`），**12-15 10:12 起已扩展为同时抓 A 记录并自动维护这条
+      `tunnel` 行**（见下面最后一条）。
       **验证（12-15 10:12 全绿）**：路由器 `nslookup tunnel.clawedu.xin 127.0.0.1` → `38.244.44.29`，
       AAAA → 「Non-authoritative answer:」0 条（NODATA）；PC `dig @192.168.31.11` → A `NOERROR/ANSWER:1`、
       AAAA `NOERROR/ANSWER:0`，`getent ahosts tunnel.clawedu.xin` → `38.244.44.29`（修复前两侧都是 NXDOMAIN）；
       无回归：`nslookup -type=AAAA relay.clawedu.xin 127.0.0.1` 仍 `2408:8214:501c:6c40::11`；
       桥在 dnsmasq 重启后仍健康：`/tmp/relay-bridge38.code` = `200 tcp=0.174949 tls=0.498031 total=1.025502`、
       `.ssherr` 0 字节。副作用：重启 dnsmasq 触发 udhcpc 重新续租 192.168.31.11（lease 43200），无害。
-      **维护提醒**：若 `tunnel.clawedu.xin` 的 A 记录将来变了，要手工改 `/etc/clawedu-tunnel.hosts` 并
-      `/etc/init.d/dnsmasq restart`；桥探活本身走 IP 字面量，不受影响。路由器 busybox **没有 `dig`**，
-      在路由器上验证只能用 `nslookup`。
+      **维护**：~~若 A 记录将来变了要手工改 hosts~~ → **已自动化**：`/root/clawedu-fw-sync.sh` 每分钟
+      从 CF 拉 `type=A` 记录，匹配 `tunnel.<zone>` 且 `proxied=false`、内容只含 `[0-9.]` 的行写入
+      `/etc/clawedu-tunnel.hosts`（内容不变则不写、不重启；变了才写 + 统一重启一次 dnsmasq）。
+      桥探活本身走 IP 字面量，不受影响。路由器 busybox **没有 `dig`**，在路由器上验证只能用 `nslookup`。
+- [x] **tunnel A 记录接入自动同步（12-15 10:12–10:13，用户 m04851「可以」授权改路由器脚本）**
+      —— 改 `/root/clawedu-fw-sync.sh`（137 → 186 行）。原文件备份 `/root/clawedu-fw-sync.sh.bak-20261215-1015`
+      （6067 B，原 `-rwx------`、mtime Dec 3 15:07）；新版 `-rwx------` 8011 B、md5
+      `1d4e7dc5ca388b89cab1130e1957ae18`、本地/路由器 `sh -n` 均通过，用 `cat > …new` + 原子 `mv -f` 部署。
+      改动三处：① AAAA hosts 块不再内联重启，只置 `dns_dirty=1`；② 新增 A 记录块（`curl … dns_records?type=A`）
+      写 `tunnel_file=${TUNNEL_HOSTS_FILE:-/etc/clawedu-tunnel.hosts}`，缺记录时保留旧文件并打 warning；
+      ③ 末尾按 `dns_dirty` 统一重启一次 dnsmasq（失败只 warning，不再因 `set -e` 中断）。
+      **验证（三分支，全 CONFIRMED）**：① 内容不变 → `rc=0`、无任何 `[fw-sync]` 输出、两 hosts 文件
+      mtime/size/md5 全不变（未重写、未重启）；② 无匹配记录（把副本的 `tunnel_host` 改成 `nope.$zone` 模拟）→
+      `rc=0` 且预置的 sentinel 内容与 mtime 未变（保留旧文件）；③ 有匹配且目标文件为空（`TUNNEL_HOSTS_FILE=/tmp/pos.hosts`）→
+      输出 `[fw-sync] tunnel A record -> 38.244.44.29 tunnel.clawedu.xin`，文件 32 B 644，dnsmasq pid 797 → 9792
+      （**恰好一次**重启，证明 `dns_dirty` 汇总生效），之后 `nslookup tunnel.clawedu.xin 127.0.0.1` 仍 38.244.44.29。
+      `--check` 模式也覆到了 A 块：6 行全 ok，末行 `tunnel.clawedu.xin ok (38.244.44.29 tunnel.clawedu.xin)`。
+      桥在验证窗口内仍健康：`/tmp/relay-bridge38.code` = `200 tcp=0.173244 tls=0.474021 total=0.989422`、
+      `.ssherr` 0 字节、进程 pid 25207 存活；PC `curl -k https://192.168.31.11:8443/health` → 200。
+      **探活口径纠错**：桥是 `-R 0.0.0.0:8443:127.0.0.1:8443`（38 上 nginx 反代到本机 8443）+ `-R 127.0.0.1:18443:127.0.0.1:3000`；
+      `18443` 是 38 侧回连端口，**路由器上不监听**，从 PC 直连 `https://38.244.44.29:18443/health` 或对应 v6 地址都是
+      `TLS connect error: error:0A000126:SSL routines::unexpected eof while reading`（code=000）；对外健康检查只能用 8443
+      或读脚本自写的 `/tmp/relay-bridge38.code`。
