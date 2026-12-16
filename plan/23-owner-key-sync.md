@@ -260,9 +260,9 @@ flutter:
 ### Critério de aceite — Wave 1
 
 - [ ] Plugin compila isolado (`cd app/packages/remote_pi_identity && flutter pub get && flutter analyze` passa)
-- [ ] Example app compila em iOS (`flutter build ios --no-codesign` no `example/`) com `minIOSVersion = 26.0`
-- [ ] Example app compila em Android (`flutter build apk --debug` no `example/`) com `minSdk 34`
-- [ ] Testes unitários passam (`flutter test` no plugin) — cobrem serialização e in-memory store
+- [ ] Example app compila em iOS (`flutter build ios --no-codesign` no `example/`) com `minIOSVersion = 26.0` (sem macOS/iOS toolchain nesta máquina — pular)
+- [x] Example app compila em Android (`flutter build apk --debug` no `example/`) com `minSdk 34` (2026-12-16, commit `7848ffe6`, toolchain Gradle 9.5/AGP 9.3.1/Kotlin 2.4.20 alinhado com app/)
+- [x] Testes unitários passam (`flutter test` no plugin) — 17/17 verde (2026-12-16)
 - [ ] Example app rodando em **um** device iOS físico: ciclo `Generate → Save → Reabre app → Load` retorna o mesmo blob
 - [ ] Example app rodando em **um** device Android físico: idem
 - [ ] (Manual, opcional pra Wave 1) Em **dois** devices iOS físicos do mesmo Apple ID: salvar em A → reabrir B → `Load` em B retorna o blob salvo em A (validação do iCloud Keychain sync)
