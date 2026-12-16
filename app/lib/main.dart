@@ -4,6 +4,8 @@ import 'package:app/config/dependencies.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/platform/android_bridge.dart';
+import 'package:app/data/push/fcm_service.dart';
+import 'package:app/data/push/push_routing.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/sync/sync_service.dart';
@@ -36,6 +38,14 @@ void main() async {
   // Plan 72-C — start consuming confirm requests + wire the native
   // decision callback before the first frame can draw.
   injector.get<BackgroundConfirmBridge>().listen();
+  // Plan/36 — FCM client. Android-only; failure is non-fatal (app runs
+  // without push). Must run after LocalBoxes.init (device box) and after
+  // ConnectionManager is registered.
+  try {
+    await injector.get<FcmService>().init();
+  } catch (e) {
+    debugPrint('[fcm] init skipped: $e');
+  }
   runApp(const RemotePiApp());
 }
 
@@ -59,6 +69,8 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
   bool _deeplinkBusy = false;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   Timer? _connDebounce;
+  StreamSubscription<PushSessionTarget>? _fcmSub;
+  bool _pushBusy = false;
 
   @override
   void initState() {
@@ -73,6 +85,20 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
     });
     // ignore: unawaited_futures
     _runDeeplink();
+    // Plan/36 — FCM tap to session (background/terminated).
+    final fcm = injector.get<FcmService>();
+    _fcmSub = fcm.openTargets.listen((target) {
+      // ignore: unawaited_futures
+      _openPushTarget(target);
+    });
+    // Cold-start tap: consume after the first frame so HomeViewModel exists.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final initial = fcm.takeInitialTarget();
+      if (initial != null) {
+        // ignore: unawaited_futures
+        _openPushTarget(initial);
+      }
+    });
     // Plan 123 — network change (WiFi ↔ cellular / LAN enter): redo the
     // relay walk instead of waiting out the supervisor backoff. The walk
     // itself no-ops while Online / NoPeer / mid-dial. Debounce 800 ms:
@@ -87,6 +113,64 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         );
       });
     });
+  }
+
+  /// Plan/36 — open the session a push notification pointed at.
+  /// Mirrors `_runDeeplink` select/nav (pref + SessionSelection + /chat)
+  /// without the URL-deeplink bootstrap loop. Unresolvable room already
+  /// filtered by FcmService; empty target never reaches here.
+  Future<void> _openPushTarget(PushSessionTarget target) async {
+    if (_pushBusy) return;
+    _pushBusy = true;
+    try {
+      debugPrint(
+        'PUSH open epk=${target.epk} room=${target.roomId} title=${target.displayName}',
+      );
+      await injector.get<HomeViewModel>().openSession(
+        target.epk,
+        roomId: target.roomId,
+      );
+      injector.get<SessionSelection>().select(
+        target.epk,
+        target.roomId,
+        target.displayName,
+        target.displayName,
+        false,
+      );
+      // Wait for the router to leave boot/onboarding (paired cold-start).
+      for (var i = 0; i < 60; i++) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        var p = '';
+        try {
+          p = _router.routerDelegate.currentConfiguration.uri.path;
+        } catch (_) {
+          continue;
+        }
+        if (p == '/boot' || p == '/sync-required' || p == '/onboarding') {
+          continue;
+        }
+        if (p == '/chat') {
+          // Same stale-room trap as the deeplink: drop to /home first.
+          _router.go('/home');
+          await Future.delayed(const Duration(milliseconds: 120));
+        }
+        _router.go(
+          '/chat',
+          extra: {
+            'title': target.displayName,
+            'device': target.displayName,
+            'online': false,
+          },
+        );
+        debugPrint('PUSH nav ok from $p');
+        return;
+      }
+      debugPrint('PUSH nav timeout; staying put');
+    } catch (e) {
+      debugPrint('PUSH open err $e');
+    } finally {
+      _pushBusy = false;
+    }
   }
 
   Future<void> _runDeeplink() async {
@@ -213,6 +297,7 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
   void dispose() {
     _connSub?.cancel();
     _connDebounce?.cancel();
+    _fcmSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     disposeDependencies();
     super.dispose();

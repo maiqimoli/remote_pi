@@ -95,6 +95,11 @@ dependencies:
     version: ^1.13.0
   cupertino_ui: ^1.1.8
 
+  # Plan 36 — FCM push (DoD 5). google-services.json lives in
+  # android/app/. Foreground silence + tap-to-session in lib/data/push/.
+  firebase_core: ^4.2.0
+  firebase_messaging: ^16.1.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

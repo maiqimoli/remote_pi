@@ -3,6 +3,7 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     // (AGP 9 / Flutter 3.50: the Flutter plugin applies kotlin-android itself;
     // the explicit id here conflicts with the new-DSL extension binding.)

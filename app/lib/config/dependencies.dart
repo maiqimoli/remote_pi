@@ -9,6 +9,7 @@ import 'package:app/data/platform/android_bridge.dart';
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/local/draft_store.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/push/fcm_service.dart';
 import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/repositories/chat_window_cache.dart';
 import 'package:app/data/repositories/home_read_repository.dart';
@@ -248,6 +249,17 @@ Future<void> setupDependencies() async {
       _injector.get<UrlOpener>(),
       currentVersion: appVersion,
       enabled: Platform.isAndroid,
+    ),
+  );
+
+  // Plan/36 — FCM client. init() is called from main() (Android only).
+  // Token registration rides ConnectionManager.statusStream; tap routing
+  // is consumed by RemotePiAppState.
+  _injector.addService<FcmService>(
+    () => FcmService(
+      conn: _injector.get<ConnectionManager>(),
+      boxes: _injector.get<LocalBoxes>(),
+      storage: _injector.get<PairingStorage>(),
     ),
   );
 

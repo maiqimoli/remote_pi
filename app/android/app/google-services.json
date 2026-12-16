@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "872494037997",
+    "project_id": "remote-pi-mq",
+    "storage_bucket": "remote-pi-mq.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:872494037997:android:8ff03d74f28511dffa05e4",
+        "android_client_info": {
+          "package_name": "work.jacobmoura.remotepi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAoDuRFgi9F_WzrrtFNdcX9lfph7rrs-Yw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
