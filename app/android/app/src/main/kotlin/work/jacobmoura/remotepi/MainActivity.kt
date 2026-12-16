@@ -1,6 +1,8 @@
 package work.jacobmoura.remotepi
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,6 +37,20 @@ class MainActivity : FlutterActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9001)
+        }
+        // Plan/36 — FCM default channel. Must exist before the first push
+        // lands, or Android 8+ parks the notification in a silent
+        // "Miscellaneous" channel. Same id MessageBridge uses, so local
+        // background messages and FCM banners share one user setting.
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val ch = NotificationChannel(
+                MessageBridge.CHANNEL_ID,
+                "新消息",
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            ch.description = "后台收到的其他会话消息"
+            nm.createNotificationChannel(ch)
         }
     }
 
