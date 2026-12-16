@@ -835,4 +835,46 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(hits.load(Ordering::SeqCst), 1, "only good-owner first notify");
     }
+
+    #[tokio::test]
+    async fn dispatch_notify_uses_pair_id_not_owner_name() {
+        use axum::routing::post;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let app = Router::new().route(
+            "/push",
+            post(move |Json(v): Json<Value>| {
+                let hits = hits2.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(v["owner_bucket"], "device-pair-id");
+                    Json(json!({"ok": true, "stale": false}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let store = Arc::new(DeviceTokenStore::open_in_memory().unwrap());
+        store.upsert("device-pair-id", "dev1", "tok", "ios", 1).unwrap();
+        let st = Arc::new(
+            PushState::with_allowlist(vec![])
+                .with_tokens(store.clone())
+                .with_central(Some(format!("http://{addr}/push")), Some("k".into()), 0, vec![]),
+        );
+        st.dispatch_notify("device-pair-id", "room1", "end_turn").await;
+        for _ in 0..50 {
+            if hits.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
 }

@@ -505,8 +505,14 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     if state.push.notify_enabled() {
                                         let push = state.push.clone();
                                         let owner = peer_id.clone();
+                                        let rooms = rooms.clone();
                                         tokio::spawn(async move {
-                                            push.dispatch_notify(&owner, &room_id, &kind).await;
+                                            // Tokens are keyed by the app peer_id (the
+                                            // paired Pi epk's subscriber), not by the
+                                            // Pi peer_id that emits notify_event.
+                                            for pair_id in rooms.subscribers_of(&owner).await {
+                                                push.dispatch_notify(&pair_id, &room_id, &kind).await;
+                                            }
                                         });
                                     }
                                 }
