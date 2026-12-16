@@ -374,15 +374,15 @@ async fn access_token(state: &PushState) -> Result<String, String> {
         .map_err(|e| e.to_string())?
         .as_secs();
     let jwt = sign_jwt(sa, now)?;
-    let resp = reqwest::Client::new()
-        .post(&sa.token_uri)
-        .form(&[
+    let client = reqwest::Client::new();
+    let resp = send_retry(|| {
+        client.post(&sa.token_uri).form(&[
             ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
             ("assertion", &jwt),
         ])
-        .send()
-        .await
-        .map_err(|e| format!("oauth http error: {e}"))?;
+    })
+    .await
+    .map_err(|e| format!("oauth http error: {e}"))?;
     let status = resp.status();
     let v: Value = resp.json().await.map_err(|e| format!("oauth bad json: {e}"))?;
     if !status.is_success() {
@@ -398,6 +398,34 @@ async fn access_token(state: &PushState) -> Result<String, String> {
         *g = Some((tok.clone(), exp));
     }
     Ok(tok)
+}
+
+/// Send a request built by `mk`, retrying transport errors and 5xx
+/// responses up to 3 attempts (300ms/600ms backoff). Google's OAuth/FCM
+/// endpoints are occasionally unreachable for a few seconds; without this
+/// a single transient TLS error silently drops the notification.
+async fn send_retry(
+    mut mk: impl FnMut() -> reqwest::RequestBuilder,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let mut attempt = 0u32;
+    loop {
+        attempt += 1;
+        match mk().send().await {
+            Ok(resp) => {
+                if resp.status().is_server_error() && attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(300 * attempt as u64)).await;
+                    continue;
+                }
+                return Ok(resp);
+            }
+            Err(e) => {
+                if attempt >= 3 {
+                    return Err(e);
+                }
+                tokio::time::sleep(Duration::from_millis(300 * attempt as u64)).await;
+            }
+        }
+    }
 }
 
 /// Convert the opaque payload into FCM `data` (string map).
@@ -475,11 +503,8 @@ async fn send_fcm(
     });
 
     let url = format!("https://fcm.googleapis.com/v1/projects/{project}/messages:send");
-    let resp = reqwest::Client::new()
-        .post(&url)
-        .bearer_auth(&token)
-        .json(&payload)
-        .send()
+    let client = reqwest::Client::new();
+    let resp = send_retry(|| client.post(&url).bearer_auth(&token).json(&payload))
         .await
         .map_err(|e| {
             (
@@ -875,6 +900,74 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn send_retry_retries_5xx_then_succeeds() {
+        use axum::routing::post;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let app = Router::new().route(
+            "/t",
+            post(move || {
+                let h = hits2.clone();
+                async move {
+                    let n = h.fetch_add(1, Ordering::SeqCst);
+                    if n < 2 {
+                        (StatusCode::INTERNAL_SERVER_ERROR, "boom")
+                    } else {
+                        (StatusCode::OK, "ok")
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let resp = send_retry(|| client.post(format!("http://{addr}/t")))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn send_retry_does_not_retry_4xx() {
+        use axum::routing::post;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits2 = hits.clone();
+        let app = Router::new().route(
+            "/t",
+            post(move || {
+                let h = hits2.clone();
+                async move {
+                    h.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::BAD_REQUEST, "nope")
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = reqwest::Client::new();
+        let resp = send_retry(|| client.post(format!("http://{addr}/t")))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 }
