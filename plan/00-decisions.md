@@ -162,6 +162,18 @@ Estas decisões foram **propositalmente adiadas**. Quando alguém quiser fechar,
 
 ---
 
+## Relay 韧性（fechado 2026-12-24/25 — plano 127）
+
+| Decisão | Razão / nota |
+|---|---|
+| **Relay 不再只依赖 .11 单机入口** | 12-24 事故：.11 dockerd 死 8 天无人知，单入口全灭。现至少两条独立入口：主 `relay.clawedu.xin:8443`（38 front → 反向隧道回家）+ 备 `relay-tunnel.clawedu.xin`（Cloudflare tunnel 直进 .11:3000）；R2 VPS bridge 暂缓（VPS 到期） |
+| **客户端 fallback 列表只保留实测可用端点** | 死端点（relay2/tunnel）必须删除；注意 config.json 由 `relay-select.timer`（5min）生成，必须同时改生成器 `/home/moli/.local/bin/relay-select.py`（ENTRY 只留主+relay-tunnel，fallback 只留健康入口），否则会被写回。Kali 12-25 已修并手动验证 `[relay-tunnel]` |
+| **health 暴露 peers/rooms 并支持 SIGTERM 广播** | `/health` 增加 `peers`/`rooms` 便于外部观测；SIGTERM 时向所有活连接发 `server_shutdown`，500ms 后硬退，客户端收到立即轮换 fallback 并重置重连退避（避免 graceful wait 永不结束） |
+| **watchdog 锁必须可回收** | `/tmp/docker-watchdog.lock` 超过 15min 视为陈旧锁自动清除，避免一次被杀永久瘫痪 |
+| **告警独立于 relay 主机** | Kali 上 cron 每 5min 探两条路径，连续 2 次全挂 FCM 直发；增强为逐路径探测，主路径挂但 fallback 活时发一次 degraded 告警，恢复发 recovered |
+
+---
+
 ## Como atualizar este arquivo
 
 - **Decisão nova fechada em conversa** → adicione bullet na seção certa

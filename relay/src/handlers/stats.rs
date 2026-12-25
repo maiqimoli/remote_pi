@@ -105,5 +105,7 @@ pub async fn health_json(State(state): State<AppState>) -> Json<serde_json::Valu
         "git_commit": crate::GIT_COMMIT,
         "uptime_secs": state.started_at.elapsed().as_secs(),
         "conns": state.registry.online_count(),
+        "peers": state.registry.online_peers(),
+        "rooms": state.registry.active_rooms(),
     }))
 }

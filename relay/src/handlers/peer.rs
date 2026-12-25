@@ -598,6 +598,20 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
     state.metrics.sub_queued(rx.len() as u64);
 
     registry.unregister(&peer_id, &room_id, conn_id).await;
+    // Device-offline push: apps watching this peer get a "peer_offline" push
+    // when it disappears (crash, network loss). Apps themselves have no
+    // subscribers, so an app disconnect fans out to nobody. Rate limiting in
+    // dispatch_notify keeps a relay-wide restart from flooding devices.
+    let watchers = rooms.subscribers_of(&peer_id).await;
+    if !watchers.is_empty() {
+        let push = state.push.clone();
+        let offline_room = room_id.clone();
+        tokio::spawn(async move {
+            for pair_id in watchers {
+                push.dispatch_notify(&pair_id, &offline_room, "peer_offline").await;
+            }
+        });
+    }
     let former = rooms.watched_by(&peer_id).await;
     rooms.unsubscribe_all(&peer_id).await;
     notify_room_viewers(&registry, &rooms, &former).await;

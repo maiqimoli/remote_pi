@@ -521,6 +521,26 @@ impl PeerRegistry {
             .count()
     }
 
+    /// Graceful-shutdown broadcast: best-effort delivery of a control frame
+    /// to every live connection (plan/127 R4). Clients treat it as
+    /// "relay is going away — rotate to the next candidate immediately".
+    pub fn broadcast_shutdown(&self) -> usize {
+        let msg = Message::Text(serde_json::json!({
+            "type": "server_shutdown",
+            "relay": crate::GIT_COMMIT,
+        }).to_string());
+        let mut lock = self.senders.lock().unwrap();
+        let mut delivered = 0usize;
+        for v in lock.values_mut() {
+            for (cid, _, tx) in v.iter_mut() {
+                if enqueue(&self.metrics, *cid, tx, &msg) {
+                    delivered += 1;
+                }
+            }
+        }
+        delivered
+    }
+
     pub fn forward_to_peer(&self, peer_id: &str, msg: Message) -> bool {
         let mut lock = self.senders.lock().unwrap();
         let mut delivered = false;
@@ -569,6 +589,37 @@ mod tests {
     /// Sentinel `from_conn_id` for "no real sender to skip" — guaranteed not
     /// to collide with any conn_id allocated by the registry in tests.
     const EXTERNAL: u64 = u64::MAX;
+
+    #[tokio::test]
+    async fn broadcast_shutdown_reaches_all_conns_and_counts_work() {
+        let reg = make_registry();
+        let (tx_a, mut rx_a) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+        let (tx_b, mut rx_b) = mpsc::channel::<Message>(OUTBOUND_QUEUE_CAP);
+
+        let _ca = reg
+            .register("peer_a".to_string(), make_meta("main"), tx_a, None)
+            .await;
+        let _cb = reg
+            .register("peer_b".to_string(), make_meta("main"), tx_b, None)
+            .await;
+
+        assert_eq!(reg.online_count(), 2);
+        assert_eq!(reg.online_peers(), 2);
+        // active_rooms counts (peer, room) keys — same room_id from two peers
+        // is two keys (matches the /stats "rooms" semantics).
+        assert_eq!(reg.active_rooms(), 2);
+
+        let delivered = reg.broadcast_shutdown();
+        assert_eq!(delivered, 2);
+
+        let frame_a = rx_a.recv().await.expect("peer_a frame");
+        let frame_b = rx_b.recv().await.expect("peer_b frame");
+        for frame in [frame_a, frame_b] {
+            let text = frame.into_text().expect("text frame");
+            let v: serde_json::Value = serde_json::from_str(&text).expect("json frame");
+            assert_eq!(v["type"], "server_shutdown");
+        }
+    }
 
     #[tokio::test]
     async fn two_rooms_same_peer_both_accepted() {

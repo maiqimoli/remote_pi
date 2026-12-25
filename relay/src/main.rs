@@ -66,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
         relay::push::tokens::DeviceTokenStore::open(&db_path)
             .with_context(|| format!("failed to open device token store at {db_path}"))?,
     );
+    let registry_for_shutdown = registry.clone();
     let state = relay::AppState {
         started_at: std::time::Instant::now(),
         push: std::sync::Arc::new(relay::push::PushState::from_env().with_tokens(token_store)),
@@ -89,7 +90,7 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(shutdown_signal(registry_for_shutdown))
     .await
     .context("axum::serve failed")?;
 
@@ -100,7 +101,7 @@ async fn main() -> anyhow::Result<()> {
 /// SIGTERM, so the server gets to finish in-flight frames instead of being
 /// killed after the 10s grace period).
 #[cfg(unix)]
-async fn shutdown_signal() {
+async fn shutdown_signal(registry: std::sync::Arc<relay::PeerRegistry>) {
     use tokio::signal::unix::{SignalKind, signal};
     let mut sigint = signal(SignalKind::interrupt()).expect("failed to install SIGINT handler");
     let mut sigterm = signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
@@ -110,6 +111,15 @@ async fn shutdown_signal() {
         _ = sigterm.recv() => info!("SIGTERM received, shutting down"),
         _ = sighup.recv() => info!("SIGHUP received, shutting down"),
     }
+    // plan/127 R4: tell every live client the relay is going away so they
+    // rotate to their next candidate immediately instead of waiting for the
+    // TCP reset (docker stop grace is 10s — don't rely on it).
+    let n = registry.broadcast_shutdown();
+    info!(recipients = n, "server_shutdown broadcast");
+    // Give the WS writer a moment to flush, then hard-exit: graceful shutdown
+    // would otherwise wait on live WebSocket conns that never end on their own.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    info!("relay exiting");
 }
 
 #[cfg(not(unix))]

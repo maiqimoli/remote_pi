@@ -204,6 +204,18 @@ async fn access_token(state: &PushState, sa: &ServiceAccount) -> Result<String, 
     Ok(tok)
 }
 
+/// Notification tray text per notify_event kind. The relay forwards kinds
+/// opaquely, so unknown kinds fall back to a generic line.
+fn notification_body(kind: &str) -> &'static str {
+    match kind {
+        "turn_error" => "一次执行失败了，点开查看",
+        "confirm" => "Pi 需要你的确认",
+        "peer_offline" => "设备已离线",
+        "end_turn" => "会话有新回复",
+        _ => "有新的会话事件",
+    }
+}
+
 fn bad_gateway(msg: &str) -> (StatusCode, PushResponse) {
     (
         StatusCode::BAD_GATEWAY,
@@ -219,17 +231,20 @@ pub async fn send_fcm(state: &PushState, req: &PushRequest) -> Result<(), (Statu
         (StatusCode::SERVICE_UNAVAILABLE, PushResponse { ok: false, error: Some("FCM_PROJECT_ID not configured".into()), stale: false })
     })?;
     let token = access_token(state, sa).await.map_err(|e| bad_gateway(&e))?;
-    let room_id = req
-        .payload_opaco
-        .as_ref()
+    let payload = req.payload_opaco.as_ref();
+    let room_id = payload
         .and_then(|v| v.get("room_id"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    let kind = payload
+        .and_then(|v| v.get("kind"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("end_turn");
     let body = json!({
         "message": {
             "token": req.fcm_token,
-            "notification": {"title": "Remote Pi", "body": "Nova resposta no seu chat"},
-            "data": { "room_id": room_id },
+            "notification": {"title": "Remote Pi", "body": notification_body(kind)},
+            "data": { "room_id": room_id, "kind": kind },
         }
     });
     let resp = reqwest::Client::new()
@@ -329,6 +344,15 @@ mod tests {
             b = b.header("authorization", a);
         }
         b.body(Body::from(body.to_string())).unwrap()
+    }
+
+    #[test]
+    fn notification_body_maps_known_kinds_and_falls_back() {
+        assert_eq!(notification_body("end_turn"), "会话有新回复");
+        assert_eq!(notification_body("turn_error"), "一次执行失败了，点开查看");
+        assert_eq!(notification_body("confirm"), "Pi 需要你的确认");
+        assert_eq!(notification_body("peer_offline"), "设备已离线");
+        assert_eq!(notification_body("something_new"), "有新的会话事件");
     }
 
     #[test]
