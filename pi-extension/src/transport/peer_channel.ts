@@ -82,6 +82,12 @@ export class PlainPeerChannel implements PeerChannel {
     this.relay.sendControl?.({ type: "subscribe_presence", peers: [this.remotePeerId] });
   }
 
+  /** The paired app's peer id — the device identity used by per-device
+   *  policy tiers (policy.json "devices"). */
+  get remoteId(): string {
+    return this.remotePeerId;
+  }
+
   // ── PeerChannel interface ──────────────────────────────────────────────────
 
   send(msg: ServerMessage): void {

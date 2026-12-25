@@ -82,6 +82,14 @@ import {
 import { SessionTaskProgress } from "./task_progress.js";
 import { roomIdFor } from "./rooms.js";
 import { policyConfirmer } from "./policy/confirmation.js";
+import {
+  currentDeviceRules,
+  loadPolicy,
+  policyAuditPath,
+  setDeviceRoleOnDisk,
+  type DeviceRole,
+} from "./policy/policy.js";
+import { appendPolicyAudit } from "./policy/audit.js";
 import { registerAgentTools, type QuotaReadout } from "./session/tools.js";
 import { formatPeerInventory } from "./session/peer_inventory.js";
 import { MeshNode } from "./session/mesh_node.js";
@@ -1026,6 +1034,15 @@ function _queuedStateMessage(): ServerMessage {
 
 function _sendQueuedState(sender: PlainPeerChannel): void {
   sender.send(_queuedStateMessage());
+}
+
+// plan/127 follow-up: policy confirms now also fire an FCM push (kind
+// "confirm") so a backgrounded/disconnected app still learns an approval is
+// waiting. Best-effort: no relay connected -> no push, the broadcast above
+// already covers the live path.
+function _notifyPolicyConfirm(frame: unknown): void {
+  if ((frame as { method?: string } | null)?.method !== "confirm") return;
+  _relay?.sendControl({ type: "notify_event", room_id: _myRoomId, kind: "confirm" });
 }
 
 function _broadcastQueuedState(): void {
@@ -2268,6 +2285,17 @@ function _installAutoListener(relay: MessageSource): () => void {
       if (_activePeers.get(peer)?.usesSource(relay)) _detachPeerChannel(peer);
     };
     if (outer.ct === undefined) {
+      if (outer.type === "server_shutdown") {
+        // plan/127 R4: the relay told us it is going away. Rotate to the next
+        // candidate now (before the close event fires) so the scheduled
+        // reconnect dials the fallback immediately at ladder step 0 instead
+        // of burning an attempt on a dead primary.
+        if (relay === _relay) {
+          _rotateRelayCandidate();
+          _reconnectAttempt = 0;
+        }
+        return;
+      }
       if (outer.type === "peer_offline" && typeof outer.peer === "string") {
         detachOffline(outer.peer);
       } else if (outer.type === "presence" && Array.isArray(outer.states)) {
@@ -2558,6 +2586,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   _extensionUiBridge = createExtensionUiBridge(pi, _broadcastToActive);
   policyConfirmer().setBroadcast((frame) => {
     void _broadcastToActive(frame as ServerMessage);
+    _notifyPolicyConfirm(frame);
   });
 
   // Plano 19: ensure ~/.pi/remote/{sessions,skills}/ exist and deploy the
@@ -2810,8 +2839,11 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // and terminal-error runs — the user already knows; only a clean completion
   // notifies.
   pi.on("agent_settled", (event) => {
-    if (event.aborted || _lastTurnEndedWithError) return;
-    _relay?.sendControl({ type: "notify_event", room_id: _myRoomId, kind: "end_turn" });
+    if (event.aborted) return;
+    // Failed turns notify too (kind turn_error) — the in-app error row only
+    // reaches a foreground, connected app; FCM covers the rest.
+    const kind = _lastTurnEndedWithError ? "turn_error" : "end_turn";
+    _relay?.sendControl({ type: "notify_event", room_id: _myRoomId, kind });
   });
 
   // plan/34: the broker no longer gates delivery on busy state, so we no
@@ -2912,6 +2944,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     }
     policyConfirmer().setBroadcast((frame) => {
       void _broadcastToActive(frame as ServerMessage);
+      _notifyPolicyConfirm(frame);
     });
     // Rearm a reused-but-disposed instance. The session_shutdown teardown (below)
     // sets _disposed=true assuming the host re-evaluates THIS module fresh for the
@@ -5111,6 +5144,15 @@ function _abortCurrentTurn(
   return false;
 }
 
+// Item 9 (per-device tiers): resolve the sender's role from policy.json
+// "devices" (first entry whose id matches wins; absent policy or no match
+// -> "full", keeping existing setups behavior-preserving).
+function _deviceRoleFor(sender: PlainPeerChannel): { role: DeviceRole } {
+  const policy = loadPolicy();
+  if (!policy) return { role: "full" };
+  return { role: policy.deviceRole(sender.remoteId) };
+}
+
 export function _routeClientMessageFrom(
   sender: PlainPeerChannel,
   msg: ClientMessage,
@@ -5146,6 +5188,14 @@ export function _routeClientMessageFrom(
     return;
   }
   if (msg.type === "extension_ui_response") {
+    // Item 9: approvals are a capability — "readonly"/"chat" devices cannot
+    // approve tool executions. Their responses are silently dropped so they
+    // can neither confirm nor cancel someone else's parked request.
+    const role = _deviceRoleFor(sender).role;
+    if (role === "readonly" || role === "chat") {
+      console.warn(`[remote-pi] device ${sender.remoteId} (${role}) cannot approve; response dropped`);
+      return;
+    }
     // Policy confirmations own their ids (policy-confirm-*); everything else
     // is a pi-ask flow and goes to the bridge.
     if (policyConfirmer().handleResponse(msg)) return;
@@ -5168,6 +5218,24 @@ export function _routeClientMessageFrom(
       _clearQueuedItems(msg.target_id);
       break;
     case "user_message": {
+      // Item 9 (per-device tiers): a "readonly" device may not chat.
+      // Best-effort audit then an error frame so the app sees why.
+      if (_deviceRoleFor(sender).role === "readonly") {
+        console.warn(`[remote-pi] device ${sender.remoteId} is readonly: user_message refused`);
+        void appendPolicyAudit(policyAuditPath(), {
+          kind: "denied",
+          actor: sender.remoteId,
+          to: "user_message",
+          verdict: { decision: "deny", reason: 'device role "readonly"' },
+        });
+        sender.send({
+          type: "error",
+          code: "forbidden",
+          in_reply_to: msg.id,
+          message: 'This device is read-only (policy.json devices role "readonly")',
+        });
+        break;
+      }
       // Source-of-truth rebroadcast (plan/24 W2D fix). Echo the message
       // back to every attached owner (sender included) after the SDK accepts
       // the handoff, so optimistic app bubbles only confirm on real delivery.
@@ -5236,6 +5304,31 @@ export function _routeClientMessageFrom(
       break;
     case "ping":
       sender.send({ type: "pong", in_reply_to: msg.id });
+      break;
+    case "device_policy_set": {
+      // Item 9 — the paired app edits a device's permission tier. The
+      // on-disk policy is the source of truth; every owner gets the fresh
+      // devices list back so all phones render the same state.
+      try {
+        const devices = setDeviceRoleOnDisk(msg.device_id, msg.role);
+        console.log(`[remote-pi] device policy: ${msg.device_id.slice(0, 8)} -> ${msg.role}`);
+        sender.send({ type: "policy_current", in_reply_to: msg.id, devices });
+      } catch (err) {
+        sender.send({
+          type: "error",
+          code: "internal_error",
+          in_reply_to: msg.id,
+          message: `device policy update failed: ${String(err)}`,
+        });
+      }
+      break;
+    }
+    case "device_policy_get":
+      sender.send({
+        type: "policy_current",
+        in_reply_to: msg.id,
+        devices: currentDeviceRules(),
+      });
       break;
     case "pair_request":
       // Already paired — ignore subsequent pair_request to maintain idempotency.

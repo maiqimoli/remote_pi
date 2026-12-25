@@ -256,6 +256,9 @@ export const ClientMessageVariants = [
   frame("queued_message_set", { id: z.string(), text: z.string() }),
   frame("queued_message_clear", { id: z.string(), target_id: z.string().optional() }),
   frame("approve_tool", { id: z.string(), tool_call_id: z.string(), decision: z.enum(["allow", "deny"]) }),
+  // Item 9 — per-device permission tiers (policy.json "devices").
+  frame("device_policy_set", { id: z.string(), device_id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) }),
+  frame("device_policy_get", { id: z.string() }),
   frame("cancel", { id: z.string(), target_id: z.string() }),
   // LOCAL PATCH (room scoping): the room the app is currently viewing.
   frame("ping", { id: z.string(), room: z.string().optional() }),
@@ -393,6 +396,8 @@ export const ServerMessageVariants = [
   frame("action_ok", { in_reply_to: z.string(), action: ActionNameSchema }),
   frame("action_error", { in_reply_to: z.string(), action: ActionNameSchema, error: z.string() }),
   frame("models_list", { in_reply_to: z.string(), models: z.array(WireModelSchema), current: WireModelSchema.optional() }),
+  // Item 9 — per-device policy: current tiers pushed on set and on get.
+  frame("policy_current", { in_reply_to: z.string().optional(), devices: z.array(z.object({ id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) })) }),
   ...ExtensionUiRequestVariants,
 ];
 

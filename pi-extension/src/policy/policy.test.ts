@@ -3,13 +3,59 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { MeshPolicy, defaultPolicyPath, loadPolicy, resetPolicyCache, type PolicyConfig } from "./policy.js";
+import {
+  MeshPolicy,
+  currentDeviceRules,
+  defaultPolicyPath,
+  loadPolicy,
+  resetPolicyCache,
+  setDeviceRoleOnDisk,
+  type PolicyConfig,
+} from "./policy.js";
 
 const require_ = createRequire(import.meta.url);
 import { appendPolicyAudit, redactBody } from "./audit.js";
 import { readFileSync } from "node:fs";
 
 const allowAll = new MeshPolicy({ default: "allow" });
+
+ describe("device tiers (item 9)", () => {
+  it("absent devices -> full for everyone", () => {
+    expect(allowAll.deviceRole("any-device")).toBe("full");
+  });
+
+  it("first matching device entry wins; * matches any", () => {
+    const p = new MeshPolicy({
+      devices: [
+        { id: "dev-1", role: "readonly" },
+        { id: "dev-2", role: "chat" },
+        { id: "*", role: "tools" },
+      ],
+    });
+    expect(p.deviceRole("dev-1")).toBe("readonly");
+    expect(p.deviceRole("dev-2")).toBe("chat");
+    expect(p.deviceRole("unknown")).toBe("tools");
+  });
+
+  it("rejects invalid device entries (via loadPolicy, like production)", () => {
+    const { mkdtempSync, writeFileSync, rmSync } = require_("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "rp-policy-"));
+    try {
+      const cfg = join(dir, "policy.json");
+      writeFileSync(cfg, JSON.stringify({ devices: [{ id: "", role: "chat" }] }));
+      expect(loadPolicy(cfg)).toBeNull();
+      resetPolicyCache();
+      writeFileSync(cfg, JSON.stringify({ devices: [{ id: "x", role: "admin" }] }));
+      expect(loadPolicy(cfg)).toBeNull();
+      resetPolicyCache();
+      writeFileSync(cfg, JSON.stringify({ devices: [{ id: "x", role: "readonly" }] }));
+      expect(loadPolicy(cfg)?.deviceRole("x")).toBe("readonly");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicyCache();
+    }
+  });
+});
 const denyBroadcast = new MeshPolicy({ rules: [{ to: "broadcast", decision: "deny" }] });
 
 describe("MeshPolicy", () => {
@@ -85,6 +131,34 @@ describe("MeshPolicy", () => {
       resetPolicyCache();
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("device policy on disk (item 9)", () => {
+  it("creates the file, updates in place, and feeds the cache reset", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rp-devpol-"));
+    const prev = process.env["REMOTE_PI_POLICY_PATH"];
+    process.env["REMOTE_PI_POLICY_PATH"] = join(dir, "policy.json");
+    try {
+      expect(currentDeviceRules()).toEqual([]);
+      let devices = setDeviceRoleOnDisk("dev-A", "readonly");
+      expect(devices).toEqual([{ id: "dev-A", role: "readonly" }]);
+      expect(loadPolicy()?.deviceRole("dev-A")).toBe("readonly");
+      resetPolicyCache();
+      devices = setDeviceRoleOnDisk("dev-A", "full");
+      expect(devices).toEqual([{ id: "dev-A", role: "full" }]);
+      expect(currentDeviceRules()).toEqual([{ id: "dev-A", role: "full" }]);
+      // wildcard entry — the quick-actions approval-policy row
+      setDeviceRoleOnDisk("*", "chat");
+      expect(loadPolicy()?.deviceRole("anything")).toBe("chat");
+      // exact entry (dev-A) still wins over the wildcard
+      expect(loadPolicy()?.deviceRole("dev-A")).toBe("full");
+    } finally {
+      if (prev === undefined) delete process.env["REMOTE_PI_POLICY_PATH"];
+      else process.env["REMOTE_PI_POLICY_PATH"] = prev;
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicyCache();
     }
   });
 });

@@ -27,12 +27,13 @@ let _defaultConnectImpl: (opts?: unknown) => Promise<void> = async () => undefin
 class MockRelay extends EventEmitter {
   static OPEN = 1;
   readyState = MockRelay.OPEN;
+  readonly url: string;
   connect     = vi.fn().mockImplementation((opts?: unknown) => _defaultConnectImpl(opts));
   send        = vi.fn();
   sendControl = vi.fn();
   close       = vi.fn(() => { this.readyState = 3; });
   isOpen      = vi.fn(() => this.readyState === MockRelay.OPEN);
-  constructor() { super(); relayRef.current = this; relayInstances.push(this); }
+  constructor(url?: string) { super(); this.url = url ?? ""; relayRef.current = this; relayInstances.push(this); }
 }
 
 class MockRoomAlreadyOpenError extends Error {
@@ -128,6 +129,7 @@ vi.mock("./pairing/storage.js", async (importOriginal) => {
 // ── Mock config (no real fs writes) ───────────────────────────────────────────
 
 let _savedRelayUrl: string | null = null;
+let _fallbackRelays: string[] = [];
 const _setRelayCalls: string[] = [];
 
 vi.mock("./config.js", async (importOriginal) => {
@@ -141,6 +143,7 @@ vi.mock("./config.js", async (importOriginal) => {
       _setRelayCalls.push(patch.relay ?? "");
       if (patch.relay !== undefined) _savedRelayUrl = patch.relay;
     }),
+    resolveRelayFallbacks: vi.fn().mockImplementation(() => _fallbackRelays.slice()),
     resolveRelayUrl: vi.fn().mockImplementation(() => {
       const env = process.env["REMOTE_PI_RELAY"];
       if (env && env.length > 0) return { url: orig.toHttpUrl(env), source: "env" as const };
@@ -240,6 +243,8 @@ const {
   _deliverMeshMessageToAgentForTest,
   CTRL_PREFIX,
 } = indexModule;
+const { resetPolicyCache } = await import("./policy/policy.js");
+const { policyConfirmer } = await import("./policy/confirmation.js");
 const { acquireCwdLock } = await import("./session/cwd_lock.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -1216,6 +1221,7 @@ describe("multi-channel broadcast (W2D)", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -1437,6 +1443,82 @@ describe("multi-channel broadcast (W2D)", () => {
     // Both owners received the echo (sender included).
     const recipients = new Set(echoes.map((d) => d.peer));
     expect(recipients).toEqual(new Set(["ownerA__1234567890", "ownerB__abcdefghij"]));
+  });
+
+  test("item 9: readonly device cannot chat (user_message refused with forbidden)", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "rp-dev-tier-"));
+    const cfgPath = join(dir, "policy.json");
+    writeFileSync(cfgPath, JSON.stringify({
+      devices: [{ id: "ownerA__1234567890", role: "readonly" }],
+    }));
+    const prevPath = process.env["REMOTE_PI_POLICY_PATH"];
+    process.env["REMOTE_PI_POLICY_PATH"] = cfgPath;
+    resetPolicyCache();
+    try {
+      await _pairForTest("ownerA__1234567890");
+      const sendsBefore = relayRef.current!.send.mock.calls.length;
+
+      relayRef.current!.emit("message", makeInnerLine("ownerA__1234567890", {
+        type: "user_message", id: "msg-ro", text: "should be refused",
+      }));
+      await new Promise<void>((r) => setImmediate(r));
+
+      const sent = relayRef.current!.send.mock.calls.slice(sendsBefore)
+        .map((c) => c[0] as string).map(decodeSentCt);
+      const echoes = sent.filter((d) => d.inner.type === "user_message");
+      expect(echoes).toHaveLength(0); // nothing reached the SDK / other owners
+      const errors = sent.filter((d) => d.peer === "ownerA__1234567890" && d.inner.type === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.inner).toMatchObject({ type: "error", code: "forbidden" });
+    } finally {
+      if (prevPath === undefined) delete process.env["REMOTE_PI_POLICY_PATH"];
+      else process.env["REMOTE_PI_POLICY_PATH"] = prevPath;
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicyCache();
+    }
+  });
+
+  test("item 9: chat device cannot approve (extension_ui_response dropped)", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "rp-dev-tier-"));
+    const cfgPath = join(dir, "policy.json");
+    writeFileSync(cfgPath, JSON.stringify({
+      devices: [{ id: "ownerA__1234567890", role: "chat" }],
+    }));
+    const prevPath = process.env["REMOTE_PI_POLICY_PATH"];
+    process.env["REMOTE_PI_POLICY_PATH"] = cfgPath;
+    resetPolicyCache();
+    let requestId = "";
+    policyConfirmer().setBroadcast((frame) => {
+      requestId = (frame as { id?: string })["id"] ?? "";
+    });
+    try {
+      await _pairForTest("ownerA__1234567890");
+      const pending = policyConfirmer().request({ title: "t", message: "m", timeoutMs: 400 });
+      expect(policyConfirmer().hasPending).toBe(true);
+
+      // The chat-tier device tries to approve — the router must drop it.
+      relayRef.current!.emit("message", makeInnerLine("ownerA__1234567890", {
+        type: "extension_ui_response", id: requestId, confirmed: true,
+      }));
+      await new Promise<void>((r) => setImmediate(r));
+      expect(policyConfirmer().hasPending).toBe(true); // still parked
+
+      // The 400ms timeout default-denies it (no real approver came).
+      await new Promise<void>((r) => setTimeout(r, 450));
+      await expect(pending).resolves.toBe(false);
+    } finally {
+      policyConfirmer().setBroadcast(null);
+      if (prevPath === undefined) delete process.env["REMOTE_PI_POLICY_PATH"];
+      else process.env["REMOTE_PI_POLICY_PATH"] = prevPath;
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicyCache();
+    }
   });
 
   test("queued_message_set while working broadcasts editable queue and targeted clear", async () => {
@@ -2542,6 +2624,7 @@ describe("user_input mirroring", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     const qr = await import("./pairing/qr.js");
@@ -2635,6 +2718,7 @@ describe("tool visibility", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     const qr = await import("./pairing/qr.js");
@@ -3135,6 +3219,7 @@ describe("routeClientMessage cancel handling", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -3427,6 +3512,7 @@ describe("rooms wiring", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -3552,6 +3638,7 @@ describe("session sync", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     const qr = await import("./pairing/qr.js");
@@ -3995,6 +4082,7 @@ describe("bye on teardown", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     const qr = await import("./pairing/qr.js");
@@ -4130,6 +4218,7 @@ describe("session_shutdown teardown", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -4756,6 +4845,7 @@ describe("remote-pi:name-assigned event", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -4842,6 +4932,7 @@ describe("relay control channel + relay-state event", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -4967,6 +5058,7 @@ describe("same-folder same-name → #N suffix (no refusal)", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -5127,6 +5219,7 @@ describe("relay reconnect", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -5407,6 +5500,46 @@ describe("relay reconnect", () => {
       expect(relayInstances).toHaveLength(2);
       expect(_hasPendingReconnect()).toBe(false);
       expect(_getState()).toBe("started");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("primary down → reconnect via fallback within 30s (plan/127 DoD)", async () => {
+    vi.useFakeTimers();
+    try {
+      _savedRelayUrl = "https://primary.example";
+      _fallbackRelays = ["https://fallback.example"];
+      let primaryDown = false;
+      const connected: string[] = [];
+      _defaultConnectImpl = async () => {
+        const inst = relayInstances.at(-1)!;
+        if (inst.url.includes("primary.example") && primaryDown) {
+          throw new Error("ECONNREFUSED");
+        }
+        connected.push(inst.url);
+      };
+      captureHandler("remote-pi");
+      await _connectForTest(makeMockCtx());
+      expect(relayInstances).toHaveLength(1);
+      expect(relayInstances[0]!.url).toContain("primary.example");
+      expect(connected).toHaveLength(1);
+
+      primaryDown = true;
+      const t0 = Date.now();
+      relayInstances[0]!.emit("close");
+      // 1s: first reconnect attempt hits the dead primary; fails and rotates.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(relayInstances).toHaveLength(2);
+      expect(relayInstances[1]!.url).toContain("primary.example");
+      expect(relayInstances[1]!.close).toHaveBeenCalledTimes(1);
+      // 2s: fallback candidate connects.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(relayInstances).toHaveLength(3);
+      expect(relayInstances[2]!.url).toContain("fallback.example");
+      expect(connected.at(-1)).toContain("fallback.example");
+      expect(_hasPendingReconnect()).toBe(false);
+      expect(Date.now() - t0).toBeLessThanOrEqual(30_000);
     } finally {
       vi.useRealTimers();
     }
@@ -5899,6 +6032,7 @@ describe("cumulative buffer", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -6136,6 +6270,7 @@ describe("model meta", () => {
     _consumeCalls.length = 0;
     _setRelayCalls.length = 0;
     _savedRelayUrl = null;
+    _fallbackRelays = [];
     _tokenStatus = "ok";
     relayRef.current = null;
     relayInstances.length = 0;
@@ -6267,21 +6402,32 @@ describe("model meta", () => {
     expect(events[0]!.room_id).toMatch(/^[A-Za-z0-9_-]{12}$/);
   });
 
-  test("plan/36: aborted/error terminal runs suppress notify_event", async () => {
+  test("plan/36 + plan/127: aborted runs suppress notify_event; error runs notify turn_error", async () => {
     captureHandler("remote-pi");
     await _connectForTest(makeMockCtx("/tmp/remote-pi-push-suppress"));
     const harness = captureEventHarness();
     const onSettled = harness.handler("agent_settled");
+    const kindOf = (f: { type: string; kind?: string }) => `${f.type}:${f.kind ?? ""}`;
+    const notifyKinds = () =>
+      relayRef.current!.sendControl.mock.calls
+        .map((c) => c[0] as { type: string; kind?: string })
+        .filter((f) => f.type === "notify_event")
+        .map(kindOf);
+    // Aborted (user-cancelled) runs stay silent.
     onSettled({ type: "agent_settled", aborted: true });
+    expect(notifyKinds()).toEqual([]);
+    // Error runs now notify with kind turn_error (FCM reaches a
+    // disconnected/backgrounded app that the in-app error row cannot).
     harness.handler("message_end")({
       type: "message_end",
       message: { role: "assistant", stopReason: "error", errorMessage: "boom" },
     });
     onSettled({ type: "agent_settled", aborted: false });
-    const events = relayRef.current!.sendControl.mock.calls
-      .map((c) => c[0] as { type: string })
-      .filter((f) => f.type === "notify_event");
-    expect(events).toHaveLength(0);
+    expect(notifyKinds()).toEqual(["notify_event:turn_error"]);
+    // A clean settle after turn_start resets the error flag → end_turn.
+    harness.handler("turn_start")({ type: "turn_start" });
+    onSettled({ type: "agent_settled", aborted: false });
+    expect(notifyKinds()).toEqual(["notify_event:turn_error", "notify_event:end_turn"]);
   });
 
   test("pi.on('model_select') fires room_meta_update via relay.sendControl", async () => {

@@ -30,8 +30,8 @@
  * extension_ui_request {method:"confirm"} (see confirmation.ts). No app
  * reachable -> deny after timeout (default-deny, audit records why).
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { LOCAL_SESSION_NAME, sessionsDir } from "../session/global_config.js";
 
 export type PolicyDecision = "allow" | "deny" | "confirm";
@@ -48,12 +48,27 @@ export interface PolicyRule {
   decision: PolicyDecision;
 }
 
+/** Per-device permission tier (item 9 of the usability list). Enforcement
+ *  lives at the inbound gates: a "readonly" device's chat messages are
+ *  refused and its approval responses ignored; "chat" adds approvals;
+ *  "tools"/"full" currently behave the same (no admin surface yet).
+ *  Absent -> "full", so existing setups are behavior-preserving. */
+export type DeviceRole = "readonly" | "chat" | "tools" | "full";
+
+export interface DeviceRule {
+  /** App peer id (PlainPeerChannel.remoteId). Exact match or "*". */
+  id: string;
+  role: DeviceRole;
+}
+
 export interface PolicyConfig {
   default?: PolicyDecision;
   /** How long a `confirm` verdict waits for the owner before defaulting to
    *  deny. Seconds-precision integer, default 120000 ms. */
   confirm_timeout_ms?: number;
   rules?: PolicyRule[];
+  /** Per-device tiers; first matching id wins, "*" matches any device. */
+  devices?: DeviceRule[];
 }
 
 export interface PolicySendContext {
@@ -105,6 +120,14 @@ function parseConfig(raw: string): PolicyConfig {
   ) {
     throw new Error("policy: confirm_timeout_ms must be a positive integer");
   }
+  for (const d of cfg.devices ?? []) {
+    if (!d || typeof d.id !== "string" || d.id.length === 0) {
+      throw new Error("policy: every device entry needs a non-empty id");
+    }
+    if (d.role !== "readonly" && d.role !== "chat" && d.role !== "tools" && d.role !== "full") {
+      throw new Error('policy: device role must be "readonly", "chat", "tools" or "full"');
+    }
+  }
   return cfg;
 }
 
@@ -118,11 +141,22 @@ export class MeshPolicy {
   private readonly rules: PolicyRule[];
   private readonly fallback: PolicyDecision;
   private readonly confirmTimeout: number;
+  private readonly devices: DeviceRule[];
 
   constructor(config: PolicyConfig) {
     this.rules = [...(config.rules ?? [])];
     this.fallback = config.default ?? "allow";
     this.confirmTimeout = config.confirm_timeout_ms ?? DEFAULT_CONFIRM_TIMEOUT_MS;
+    this.devices = [...(config.devices ?? [])];
+  }
+
+  /** Permission tier for a device id; first matching entry wins (exact or
+   *  "*"), no policy or no match -> "full" (behavior-preserving default). */
+  deviceRole(deviceId: string): DeviceRole {
+    for (const d of this.devices) {
+      if (d.id === deviceId || d.id === "*") return d.role;
+    }
+    return "full";
   }
 
   /** Park duration for confirm verdicts. */
@@ -172,6 +206,42 @@ export function loadPolicy(envPath?: string): MeshPolicy | null {
     cached = null; // absent / unreadable / invalid -> open mesh, log-only
   }
   return cached;
+}
+
+function policyFilePath(): string {
+  return process.env["REMOTE_PI_POLICY_PATH"] ?? defaultPolicyPath();
+}
+
+/** Item 9 — read-modify-write the policy file's devices section, then drop
+ *  the cache so the next gate reads the new tier. Creates the file when
+ *  absent (allow-all config + the one device rule). Throws on I/O failure
+ *  so the caller can surface an error frame to the app. */
+export function setDeviceRoleOnDisk(deviceId: string, role: DeviceRole): DeviceRule[] {
+  const path = policyFilePath();
+  let cfg: PolicyConfig = {};
+  try {
+    cfg = JSON.parse(readFileSync(path, "utf8")) as PolicyConfig;
+  } catch {
+    // absent / unreadable -> fresh config, devices-only
+  }
+  const devices = [...(cfg.devices ?? [])];
+  const idx = devices.findIndex((d) => d.id === deviceId);
+  if (idx >= 0) devices[idx] = { id: deviceId, role };
+  else devices.push({ id: deviceId, role });
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify({ ...cfg, devices }, null, 2)}\n`);
+  cached = null;
+  return devices;
+}
+
+/** Item 9 — devices as currently persisted (empty when no file). */
+export function currentDeviceRules(): DeviceRule[] {
+  try {
+    const cfg = JSON.parse(readFileSync(policyFilePath(), "utf8")) as PolicyConfig;
+    return [...(cfg.devices ?? [])];
+  } catch {
+    return [];
+  }
 }
 
 /** Test hook — drop the cached policy. */
