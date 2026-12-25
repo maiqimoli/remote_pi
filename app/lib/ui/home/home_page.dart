@@ -139,7 +139,7 @@ class HomePage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Remote Pi',
+                          'QH Dev',
                           style: brandTextStyle(
                             fontSize: 32,
                             fontWeight: FontWeight.w700,
@@ -168,7 +168,7 @@ class HomePage extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Remote Pi',
+                        'QH Dev',
                         style: brandTextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,

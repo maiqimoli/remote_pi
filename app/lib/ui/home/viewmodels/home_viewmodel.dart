@@ -113,6 +113,7 @@ class HomeViewModel extends ViewModel<HomeState> {
       filter: cur is HomeList ? cur.filter : HomeFilter.online,
       query: cur is HomeList ? cur.query : '',
       pinned: _prefs.pinnedSessions,
+      archived: _prefs.archivedSessions,
     );
     emit(next);
   }

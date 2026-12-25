@@ -1,9 +1,230 @@
+import 'dart:async';
+
 import 'package:app/config/dependencies.dart' show injector;
+import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/domain/session_state.dart';
+import 'package:app/protocol/protocol.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
+
+// ── Item 6 — @ file picker ────────────────────────────────────────────────
+
+Future<FsListResult?> _requestFsList(ConnectionManager conn, String? path) async {
+  final ch = conn.channel;
+  if (ch == null) return null;
+  final id = 'fs-${DateTime.now().microsecondsSinceEpoch}';
+  final completer = Completer<FsListResult?>();
+  late final StreamSubscription<ServerMessage> sub;
+  sub = ch.serverMessages.listen((m) {
+    if (m is FsListResult && m.inReplyTo == id) {
+      if (!completer.isCompleted) completer.complete(m);
+      sub.cancel();
+    } else if (m is ErrorMessage && m.inReplyTo == id) {
+      if (!completer.isCompleted) completer.completeError(m);
+      sub.cancel();
+    }
+  });
+  try {
+    await ch.send(FsList(id: id, path: path));
+  } catch (_) {
+    sub.cancel();
+    return null;
+  }
+  return completer.future.timeout(
+    const Duration(seconds: 8),
+    onTimeout: () {
+      sub.cancel();
+      return null;
+    },
+  );
+}
+
+/// Item 6 — browse the session workspace (Pi cwd) and return a relative
+/// file path for the composer. Directory taps descend; '..' goes up.
+Future<String?> showFilePickerSheet(
+  BuildContext context,
+  ConnectionManager conn,
+) async {
+  String path = '';
+  String? error;
+  FsListResult? result = await _requestFsList(conn, null);
+  if (result == null && context.mounted) return null;
+
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: context.colors.bg,
+    builder: (sheetCtx) => StatefulBuilder(
+      builder: (sheetCtx, setState) {
+        final colors = sheetCtx.colors;
+        final l10n = AppLocalizations.of(sheetCtx)!;
+        Future<void> load(String p) async {
+          setState(() => error = null);
+          final r = await _requestFsList(conn, p.isEmpty ? null : p);
+          if (!sheetCtx.mounted) return;
+          if (r == null) {
+            setState(() => error = l10n.filePickerFailed);
+          } else {
+            setState(() {
+              path = p;
+              result = r;
+            });
+          }
+        }
+
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.heightOf(sheetCtx) * 0.7,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.folder_open_outlined,
+                        size: 16,
+                        color: colors.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${l10n.filePickerTitle} ${result?.cwd ?? path}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.text,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (path.isNotEmpty)
+                        IconButton(
+                          icon: Icon(Icons.arrow_upward, size: 16, color: colors.muted2),
+                          tooltip: l10n.filePickerUp,
+                          onPressed: () => load(
+                            path.contains('/')
+                                ? path.split('/').sublist(0, path.split('/').length - 1).join('/')
+                                : '',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Divider(color: colors.border, height: 1),
+                Expanded(
+                  child: error != null
+                      ? Center(
+                          child: Text(
+                            error!,
+                            style: TextStyle(color: colors.muted, fontSize: 12),
+                          ),
+                        )
+                      : (result?.entries.isEmpty ?? true)
+                      ? Center(
+                          child: Text(
+                            l10n.filePickerEmpty,
+                            style: TextStyle(color: colors.muted, fontSize: 12),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: result!.entries.length,
+                          itemBuilder: (_, i) {
+                            final e = result!.entries[i];
+                            return ListTile(
+                              dense: true,
+                              leading: Icon(
+                                e.dir
+                                    ? Icons.folder_outlined
+                                    : Icons.insert_drive_file_outlined,
+                                size: 18,
+                                color: e.dir ? colors.accent : colors.muted2,
+                              ),
+                              title: Text(
+                                e.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: colors.text, fontSize: 13),
+                              ),
+                              onTap: () {
+                                if (e.dir) {
+                                  load(path.isEmpty ? e.name : '$path/${e.name}');
+                                } else {
+                                  Navigator.of(sheetCtx).pop(
+                                    path.isEmpty ? e.name : '$path/${e.name}',
+                                  );
+                                }
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Item 6 — '@' trigger: choose what to @-mention. Picking a file inserts
+/// `@<relative path>` into the composer (via [onInsertFile]).
+Future<void> showAtPickerSheet(
+  BuildContext context,
+  ConnectionManager conn, {
+  required Future<void> Function() onPickSession,
+  required Future<void> Function(String relPath) onPickFile,
+}) async {
+  final source = await showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: context.colors.bg,
+    builder: (sheetCtx) {
+      final colors = sheetCtx.colors;
+      final l10n = AppLocalizations.of(sheetCtx)!;
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.chat_bubble_outline, color: colors.accent),
+              title: Text(
+                l10n.atPickSession,
+                style: TextStyle(color: colors.text),
+              ),
+              onTap: () => Navigator.of(sheetCtx).pop('session'),
+            ),
+            ListTile(
+              leading: Icon(
+                Icons.insert_drive_file_outlined,
+                color: colors.accent,
+              ),
+              title: Text(l10n.atPickFile, style: TextStyle(color: colors.text)),
+              onTap: () => Navigator.of(sheetCtx).pop('file'),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  if (source == 'session') {
+    await onPickSession();
+  } else if (source == 'file' && context.mounted) {
+    final rel = await showFilePickerSheet(context, conn);
+    if (rel == null || rel.isEmpty || !context.mounted) return;
+    await onPickFile(rel);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.atFileInserted(rel)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+}
 
 /// Item 5 — forward target: a (peer, room) session to hand a message to.
 class ForwardTarget {

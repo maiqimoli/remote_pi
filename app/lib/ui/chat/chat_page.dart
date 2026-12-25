@@ -1,6 +1,8 @@
 import 'dart:async' show unawaited;
 
+import 'package:app/config/dependencies.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/preferences/task_dismissal_store.dart';
 import 'package:app/data/transport/relay_config.dart'
     show defaultRelayLabel, relayShortLabel;
@@ -508,7 +510,7 @@ class ChatPage extends StatelessWidget {
     // while we wait for the first room_meta_updated to populate
     // `room.name`.
     if (initialTitle != null && initialTitle.isNotEmpty) return initialTitle;
-    return 'Remote Pi';
+    return 'QH Dev';
   }
 
   static String _peerDisplayName(PeerRecord? peer, String? fallback) {
@@ -621,17 +623,28 @@ class ChatPage extends StatelessWidget {
     );
   }
 
-  /// Item 6 — "@" in the composer opens the same session picker the
-  /// forward flow uses; picking switches the chat in place (drafts survive
-  /// per-room). Cancelling just clears the '@'.
+  /// Item 6 — "@" in the composer opens the @ picker: switch session, or
+  /// browse the Pi workspace and insert `@<relative path>` (the agent
+  /// reads it as a file reference). Cancelling just clears the '@'.
   Future<void> _atQuickSwitch(BuildContext context, ChatViewModel vm) async {
-    final target = await showForwardSheet(
+    await showAtPickerSheet(
       context,
-      currentEpk: vm.activePeer?.remoteEpk,
-      currentRoomId: vm.activeRoom?.roomId,
+      injector.get<ConnectionManager>(),
+      onPickSession: () async {
+        final target = await showForwardSheet(
+          context,
+          currentEpk: vm.activePeer?.remoteEpk,
+          currentRoomId: vm.activeRoom?.roomId,
+        );
+        if (target == null) return;
+        await vm.switchSession(target.epk, target.roomId);
+      },
+      onPickFile: (rel) async {
+        // Force re-notify when the same file is picked twice.
+        vm.composerPlainInsert.value = null;
+        vm.composerPlainInsert.value = '@$rel';
+      },
     );
-    if (target == null) return;
-    await vm.switchSession(target.epk, target.roomId);
   }
 
   Widget _buildInput(BuildContext context, ChatState state, ChatViewModel vm) {
@@ -674,6 +687,7 @@ class ChatPage extends StatelessWidget {
       initialDraft: vm.composerDraft,
       onDraftChange: vm.saveDraft,
       insertions: vm.composerInsert,
+      plainInsertions: vm.composerPlainInsert,
       onRetryLastFailure: retry == null
           ? null
           : () => vm.retryLastFailure(retry),
@@ -788,7 +802,7 @@ class ChatPage extends StatelessWidget {
     for (final m in msgs) {
       if (m is UserMsg) return m.text.substring(0, m.text.length.clamp(0, 32));
     }
-    return 'Remote Pi';
+    return 'QH Dev';
   }
 }
 

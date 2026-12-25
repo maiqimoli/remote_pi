@@ -637,5 +637,65 @@ void main() {
         conn.dispose();
       },
     );
+
+    test(
+      'archived set survives a fresh HomeViewModel (restart persistence)',
+      () async {
+        final ch = _ControllableChannel();
+        final storage = _FakeStorage([_peerA]);
+        final conn = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final prefs = Preferences(_FakeSecureStorage());
+        final vm = HomeViewModel(
+          storage,
+          prefs,
+          conn,
+          UnreadStore(LocalBoxes()),
+        );
+        await conn.connectTo(_peerA);
+        await waitForHomeList(vm);
+
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r1', startedAt: 1),
+        );
+        await waitForCond(() => vm.counts.all == 1);
+        await Future<void>.delayed(Duration.zero);
+
+        final r1 = vm.visibleItems.first;
+        await vm.toggleArchive(r1);
+        vm.dispose();
+        await conn.disconnect();
+
+        // A brand-new VM over the SAME prefs — what happens after an app
+        // restart. The archived set must survive the rebuild.
+        final ch2 = _ControllableChannel();
+        final conn2 = ConnectionManager(
+          factory: (_, _) async => ch2,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final vm2 = HomeViewModel(
+          storage,
+          prefs,
+          conn2,
+          UnreadStore(LocalBoxes()),
+        );
+        await conn2.connectTo(_peerA);
+        await waitForHomeList(vm2);
+
+        ch2.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r1', startedAt: 1),
+        );
+        await waitForCond(() => vm2.counts.archived == 1);
+        await Future<void>.delayed(Duration.zero);
+        expect(vm2.counts, (all: 0, online: 0, offline: 0, archived: 1));
+
+        vm2.dispose();
+        await conn2.disconnect();
+      },
+    );
   });
 }

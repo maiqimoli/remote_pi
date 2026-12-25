@@ -236,6 +236,12 @@ class ChatViewModel extends ViewModel<ChatState> {
   /// listens and appends a markdown blockquote; we also persist the
   /// merged draft so a room switch / process death keeps it.
   final ValueNotifier<String?> composerInsert = ValueNotifier<String?>(null);
+
+  /// Item 6 — verbatim composer insertion (the @ file picker inserts
+  /// `@<relative path>` here; InputBar appends it without quoting).
+  final ValueNotifier<String?> composerPlainInsert = ValueNotifier<String?>(
+    null,
+  );
   /// Plan/125 — warm the actions model cache so the first open of the quick
   /// actions sheet (or attachment picker) does not wait a full list_models
   /// round-trip. Failure is swallowed: the sheet's own fetch path is the

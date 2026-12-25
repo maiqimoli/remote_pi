@@ -85,7 +85,7 @@ class BackgroundConfirmBridge extends Service {
     _pending[req.id] = req;
     ConfirmNotifications.show(
       id: req.id,
-      title: req.title ?? 'Remote Pi 确认',
+      title: req.title ?? 'QH Dev 确认',
       message: req.message ?? '确认执行操作？',
     );
   }

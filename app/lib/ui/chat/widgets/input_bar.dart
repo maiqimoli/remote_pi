@@ -59,6 +59,10 @@ class InputBar extends StatefulWidget {
   /// legacy [onStartAudio] tap (and existing tests pump InputBar without it).
   final VoiceInputViewModel? voice;
 
+  /// Item 6 — plain composer insertion (e.g. `@path` from the file picker).
+  /// Unlike [insertions] this appends the text verbatim, no quoting.
+  final ValueNotifier<String?>? plainInsertions;
+
   /// Plan/29 — surfaces a [VoiceHint] to the host page for a snackbar /
   /// settings deep-link.
   final void Function(VoiceHint hint)? onVoiceHint;
@@ -94,6 +98,7 @@ class InputBar extends StatefulWidget {
     super.key,
     required this.onSend,
     this.onAtTrigger,
+    this.plainInsertions,
     this.onCancel,
     this.onOpenQuickActions,
     this.onRetryLastFailure,
@@ -153,7 +158,19 @@ class _InputBarState extends State<InputBar> {
     }
     _controller.addListener(_onTextChange);
     widget.insertions?.addListener(_onInsert);
+    widget.plainInsertions?.addListener(_onPlainInsert);
     _subscribeTranscripts();
+  }
+
+  /// Item 6 — verbatim composer insertion (e.g. `@src/main.dart` from the
+  /// @ file picker). Appends raw text, no quote prefix.
+  void _onPlainInsert() {
+    final text = widget.plainInsertions?.value;
+    if (!mounted || text == null || text.isEmpty) return;
+    final cur = _controller.text;
+    final next = cur.isEmpty ? text : '$cur $text';
+    _controller.text = next;
+    _controller.selection = TextSelection.collapsed(offset: next.length);
   }
 
   /// Plan/126 — consume a long-press quote. Always append (never replace)
@@ -229,6 +246,7 @@ class _InputBarState extends State<InputBar> {
     _transcriptSub?.cancel();
     _controller.removeListener(_onTextChange);
     widget.insertions?.removeListener(_onInsert);
+    widget.plainInsertions?.removeListener(_onPlainInsert);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();

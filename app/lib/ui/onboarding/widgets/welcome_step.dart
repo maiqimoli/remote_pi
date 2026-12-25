@@ -21,7 +21,7 @@ class WelcomeStep extends StatelessWidget {
           Icon(LucideIcons.terminal, color: colors.accent, size: 64),
           const SizedBox(height: 32),
           Text(
-            'Remote Pi',
+            'QH Dev',
             textAlign: TextAlign.center,
             style: brandTextStyle(
               fontSize: 24,

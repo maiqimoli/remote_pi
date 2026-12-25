@@ -132,6 +132,7 @@ Future<void> setupDependencies() async {
       _injector.get<ConnectionManager>(),
       _injector.get<LocalBoxes>(),
       _injector.get<UnreadStore>(),
+      prefs: _injector.get<Preferences>(),
     ),
   );
 

@@ -33,7 +33,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageLabel => '语言';
 
   @override
-  String get appTitle => 'Remote Pi';
+  String get appTitle => 'QH Dev';
 
   @override
   String get back => '返回';
@@ -379,11 +379,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncWhyIcloud =>
-      'Remote Pi 将 Ed25519 主密钥保存在 iCloud 钥匙串中，换新 iPhone 或配对 iPad 时无需重新扫码。';
+      'QH Dev 将 Ed25519 主密钥保存在 iCloud 钥匙串中，换新 iPhone 或配对 iPad 时无需重新扫码。';
 
   @override
   String get syncWhyBlockstore =>
-      'Remote Pi 将 Ed25519 主密钥保存在 Google Block Store 中，通过 Google 备份即可在新设备上恢复，已配对的设备不会丢失。';
+      'QH Dev 将 Ed25519 主密钥保存在 Google Block Store 中，通过 Google 备份即可在新设备上恢复，已配对的设备不会丢失。';
 
   @override
   String get syncEnableSteps => '请在此设备上完成以下设置：';
@@ -523,6 +523,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get policyUnknown => '未知（Pi 离线或版本过旧）';
+
+  @override
+  String get atPickSession => '@ 会话（切换）';
+
+  @override
+  String get atPickFile => '@ 文件（插入路径）';
+
+  @override
+  String get filePickerTitle => '工作区';
+
+  @override
+  String get filePickerUp => '上一级';
+
+  @override
+  String get filePickerEmpty => '目录为空';
+
+  @override
+  String get filePickerFailed => '列目录失败——Pi 可达吗？';
+
+  @override
+  String atFileInserted(Object path) {
+    return '已插入 @$path';
+  }
 
   @override
   String forwardPrefilled(Object title) {

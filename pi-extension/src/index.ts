@@ -130,7 +130,7 @@ import { runSetupWizard, type WizardUI } from "./session/setup_wizard.js";
 import { updateFooter, type FooterState } from "./ui/footer.js";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, unlinkSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, unlinkSync, readFileSync, writeFileSync, realpathSync, readdirSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
 import { homedir, hostname, tmpdir } from "node:os";
@@ -5306,6 +5306,29 @@ export function _routeClientMessageFrom(
       sender.send({ type: "pong", in_reply_to: msg.id });
       break;
     case "device_policy_set": {
+      // Item 9/6 — admin gate: only a full-access device may change the
+      // permission tiers. tools/chat/readonly devices get a refused frame.
+      if (_deviceRoleFor(sender).role !== "full") {
+        console.warn(
+          `[remote-pi] device ${sender.remoteId.slice(0, 8)} (${_deviceRoleFor(sender).role}) cannot change device policy`,
+        );
+        void appendPolicyAudit(policyAuditPath(), {
+          kind: "denied",
+          actor: sender.remoteId,
+          to: "device_policy_set",
+          verdict: {
+            decision: "deny",
+            reason: `device role "${_deviceRoleFor(sender).role}" cannot administer policy`,
+          },
+        });
+        sender.send({
+          type: "error",
+          code: "forbidden",
+          in_reply_to: msg.id,
+          message: 'Only full-access devices can change the device policy',
+        });
+        break;
+      }
       // Item 9 — the paired app edits a device's permission tier. The
       // on-disk policy is the source of truth; every owner gets the fresh
       // devices list back so all phones render the same state.
@@ -5330,6 +5353,55 @@ export function _routeClientMessageFrom(
         devices: currentDeviceRules(),
       });
       break;
+    case "fs_list": {
+      // Item 6 — @ file picker: relative listing under the session workspace.
+      // Path traversal stays inside the room cwd (no .., no absolute).
+      const base = _myRoomMeta?.cwd ?? process.cwd();
+      const rel = (msg.path ?? "").replace(/^\/+/, "");
+      if (rel.includes("..") || /^(?:[A-Za-z]:)?\//.test(msg.path ?? "")) {
+        sender.send({
+          type: "error",
+          code: "forbidden",
+          in_reply_to: msg.id,
+          message: "fs_list: path must stay inside the session workspace",
+        });
+        break;
+      }
+      try {
+        const dir = rel ? join(base, rel) : base;
+        const entries = readdirSync(dir, { withFileTypes: true })
+          .filter((e) => !e.name.startsWith("."))
+          .slice(0, 200)
+          .map((e) => {
+            let isDir = e.isDirectory();
+            if (e.isSymbolicLink()) {
+              try {
+                isDir = statSync(join(dir, e.name)).isDirectory();
+              } catch {
+                isDir = false;
+              }
+            }
+            return { name: e.name, dir: isDir };
+          })
+          .sort((a, b) =>
+            a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1,
+          );
+        sender.send({
+          type: "fs_list_result",
+          in_reply_to: msg.id,
+          cwd: rel || ".",
+          entries,
+        });
+      } catch (err) {
+        sender.send({
+          type: "error",
+          code: "internal_error",
+          in_reply_to: msg.id,
+          message: `fs_list failed: ${String(err)}`,
+        });
+      }
+      break;
+    }
     case "pair_request":
       // Already paired — ignore subsequent pair_request to maintain idempotency.
       // (Token is already consumed and peer is in peers.json.)

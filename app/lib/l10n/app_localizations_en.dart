@@ -34,7 +34,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageLabel => 'Language';
 
   @override
-  String get appTitle => 'Remote Pi';
+  String get appTitle => 'QH Dev';
 
   @override
   String get back => 'Back';
@@ -392,11 +392,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncWhyIcloud =>
-      'Remote Pi keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.';
+      'QH Dev keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.';
 
   @override
   String get syncWhyBlockstore =>
-      'Remote Pi keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.';
+      'QH Dev keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.';
 
   @override
   String get syncEnableSteps => 'To enable, on this device:';
@@ -542,6 +542,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get policyUnknown => 'Unknown (Pi offline or old version)';
+
+  @override
+  String get atPickSession => '@ session (switch)';
+
+  @override
+  String get atPickFile => '@ file (insert path)';
+
+  @override
+  String get filePickerTitle => 'Workspace';
+
+  @override
+  String get filePickerUp => 'Up';
+
+  @override
+  String get filePickerEmpty => 'Empty directory';
+
+  @override
+  String get filePickerFailed => 'Listing failed — is the Pi reachable?';
+
+  @override
+  String atFileInserted(Object path) {
+    return 'Inserted @$path';
+  }
 
   @override
   String forwardPrefilled(Object title) {

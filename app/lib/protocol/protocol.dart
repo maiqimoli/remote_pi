@@ -1084,6 +1084,7 @@ sealed class ServerMessage {
       'models_list' => ModelsList.fromJson(json),
       // Item 9 — per-device permission tiers (policy.json "devices").
       'policy_current' => PolicyCurrent.fromJson(json),
+      'fs_list_result' => FsListResult.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1230,6 +1231,47 @@ class DevicePolicyGet extends ClientMessage {
     'type': 'device_policy_get',
     'id': id,
   };
+}
+
+/// Item 6 — @ file picker: list the session workspace cwd (relative paths
+/// only; the Pi resolves against the active room's cwd and rejects '..').
+class FsList extends ClientMessage {
+  final String id;
+  final String? path;
+  FsList({required this.id, this.path});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'fs_list',
+    'id': id,
+    if (path != null) 'path': path,
+  };
+}
+
+class FsEntry {
+  final String name;
+  final bool dir;
+  const FsEntry({required this.name, required this.dir});
+
+  factory FsEntry.fromJson(Map<String, dynamic> j) => FsEntry(
+    name: j['name'] as String,
+    dir: j['dir'] as bool? ?? false,
+  );
+}
+
+class FsListResult extends ServerMessage {
+  final String? inReplyTo;
+  final String cwd;
+  final List<FsEntry> entries;
+  FsListResult({required this.entries, required this.cwd, this.inReplyTo});
+
+  factory FsListResult.fromJson(Map<String, dynamic> j) => FsListResult(
+    inReplyTo: j['in_reply_to'] as String?,
+    cwd: j['cwd'] as String? ?? '.',
+    entries: (j['entries'] as List<dynamic>? ?? const [])
+        .map((e) => FsEntry.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 class PolicyDeviceRule {

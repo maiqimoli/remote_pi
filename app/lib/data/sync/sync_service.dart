@@ -14,6 +14,7 @@ import 'dart:math' as math;
 
 import 'package:app/data/local/boxes.dart';
 import 'package:app/data/transport/channel.dart';
+import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/sync/unread_store.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/runtime_record.dart';
@@ -46,6 +47,10 @@ class SyncService extends Service {
 
   /// LOCAL(20261113-4): durable unread badge store (per epk+room).
   final UnreadStore _unread;
+
+  /// Item 4 enhancement — archived-session mute. Nullable: tests construct
+  /// SyncService without prefs and keep the old behavior (always badge).
+  final Preferences? _prefs;
 
   // LOCAL(20261113-5): history-truncation flags, keyed '<epk>:<room>'.
   final Set<String> _truncatedRooms = {};
@@ -296,7 +301,8 @@ class SyncService extends Service {
     this._boxes,
     this._unread, {
     this.pendingSendTimeout = const Duration(seconds: 20),
-  }) {
+    Preferences? prefs,
+  }) : _prefs = prefs {
     _connSub = _conn.statusStream.listen(_onStatus);
     _roomsSub = _conn.roomsStream.listen((_) => _writeRuntime());
     _roomWorkingSub = _conn.roomWorkingUpdates.listen(_onRoomWorkingUpdate);
@@ -1029,6 +1035,10 @@ class SyncService extends Service {
             ? (turns == null ? '(new message)' : '')
             : text;
         if (preview.isEmpty) return;
+        // Item 4 enhancement — archived sessions are muted: no unread badge,
+        // no background notification event. The history still records the
+        // turn; unarchive to catch up.
+        if (_prefs?.isSessionArchived(epk, bg.room) ?? false) return;
         // ignore: discarded_futures
         _unread.record(epk, bg.room, preview);
         _bgMsgController.add(
@@ -1378,6 +1388,9 @@ class SyncService extends Service {
       case PolicyCurrent():
         // Item 9 — consumed by whoever armed a policy listener
         // (Settings / quick actions). Nothing to persist here.
+        break;
+      case FsListResult():
+        // Item 6 — consumed by the @ file picker awaiting the reply.
         break;
     }
   }

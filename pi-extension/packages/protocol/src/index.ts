@@ -259,6 +259,9 @@ export const ClientMessageVariants = [
   // Item 9 — per-device permission tiers (policy.json "devices").
   frame("device_policy_set", { id: z.string(), device_id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) }),
   frame("device_policy_get", { id: z.string() }),
+  // Item 6 — @ file picker: list the session workspace cwd (relative
+  // names only; the Pi resolves against the active room's cwd).
+  frame("fs_list", { id: z.string(), path: z.string().optional() }),
   frame("cancel", { id: z.string(), target_id: z.string() }),
   // LOCAL PATCH (room scoping): the room the app is currently viewing.
   frame("ping", { id: z.string(), room: z.string().optional() }),
@@ -398,6 +401,7 @@ export const ServerMessageVariants = [
   frame("models_list", { in_reply_to: z.string(), models: z.array(WireModelSchema), current: WireModelSchema.optional() }),
   // Item 9 — per-device policy: current tiers pushed on set and on get.
   frame("policy_current", { in_reply_to: z.string().optional(), devices: z.array(z.object({ id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) })) }),
+  frame("fs_list_result", { in_reply_to: z.string().optional(), cwd: z.string(), entries: z.array(z.object({ name: z.string(), dir: z.boolean() })) }),
   ...ExtensionUiRequestVariants,
 ];
 

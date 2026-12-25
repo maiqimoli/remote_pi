@@ -146,7 +146,7 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:
-  /// **'Remote Pi'**
+  /// **'QH Dev'**
   String get appTitle;
 
   /// No description provided for @back.
@@ -812,13 +812,13 @@ abstract class AppLocalizations {
   /// No description provided for @syncWhyIcloud.
   ///
   /// In en, this message translates to:
-  /// **'Remote Pi keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.'**
+  /// **'QH Dev keeps your Ed25519 owner key in iCloud Keychain so you can switch iPhones or pair your iPad without scanning a new QR.'**
   String get syncWhyIcloud;
 
   /// No description provided for @syncWhyBlockstore.
   ///
   /// In en, this message translates to:
-  /// **'Remote Pi keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.'**
+  /// **'QH Dev keeps your Ed25519 owner key in Google Block Store so you can restore it on a new device through Google Backup without losing your paired Pis.'**
   String get syncWhyBlockstore;
 
   /// No description provided for @syncEnableSteps.
@@ -1090,6 +1090,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unknown (Pi offline or old version)'**
   String get policyUnknown;
+
+  /// No description provided for @atPickSession.
+  ///
+  /// In en, this message translates to:
+  /// **'@ session (switch)'**
+  String get atPickSession;
+
+  /// No description provided for @atPickFile.
+  ///
+  /// In en, this message translates to:
+  /// **'@ file (insert path)'**
+  String get atPickFile;
+
+  /// No description provided for @filePickerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace'**
+  String get filePickerTitle;
+
+  /// No description provided for @filePickerUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Up'**
+  String get filePickerUp;
+
+  /// No description provided for @filePickerEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty directory'**
+  String get filePickerEmpty;
+
+  /// No description provided for @filePickerFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing failed — is the Pi reachable?'**
+  String get filePickerFailed;
+
+  /// No description provided for @atFileInserted.
+  ///
+  /// In en, this message translates to:
+  /// **'Inserted @{path}'**
+  String atFileInserted(Object path);
 
   /// No description provided for @forwardPrefilled.
   ///

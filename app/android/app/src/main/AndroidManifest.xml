@@ -23,7 +23,7 @@
          runtime permission, requested once at startup). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="Remote Pi"
+        android:label="QH Dev"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
