@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:app/config/dependencies.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/transport/connection_manager.dart';
+import 'package:app/pairing/owner_identity_bridge.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/transport/relay_config.dart';
@@ -72,6 +77,12 @@ class SettingsPage extends StatelessWidget {
           ),
           Divider(color: colors.border, height: 1),
           _CollapsibleSection(
+            sectionId: 'security',
+            label: l10n.sectionSecurity,
+            child: const _SecuritySection(),
+          ),
+          Divider(color: colors.border, height: 1),
+          _CollapsibleSection(
             sectionId: 'pairings',
             label: l10n.sectionPairings,
             child: Column(
@@ -92,6 +103,8 @@ class SettingsPage extends StatelessWidget {
                     onlineFor: vm.isPeerOnline,
                     roleFor: (epk) => vm.deviceRoles[epk],
                     onSetRole: vm.setDeviceRole,
+                    toolConfirmFor: vm.toolConfirmFor,
+                    onSetToolConfirm: vm.setDeviceToolConfirm,
                   ),
                 },
               ],
@@ -104,6 +117,66 @@ class SettingsPage extends StatelessWidget {
           const _AddPairingButton(),
         ],
       ),
+    );
+  }
+}
+
+/// Item 10 — owner-key rotation entry. Rotating generates a fresh Ed25519
+/// identity over the platform sync surface and invalidates every pairing
+/// (old pairings are bound to the previous owner-pk); the user re-pairs
+/// each device from scratch. Guarded by a typed confirmation.
+class _SecuritySection extends StatelessWidget {
+  const _SecuritySection();
+
+  Future<void> _confirmRotate(BuildContext context) async {
+    final l10n = AppLocalizations.of(context)!;
+    final colors = context.colors;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: dCtx.colors.bg,
+        title: Text(l10n.rotateKeyTitle, style: TextStyle(color: dCtx.colors.text)),
+        content: Text(
+          l10n.rotateKeyBody,
+          style: TextStyle(color: dCtx.colors.muted, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(false),
+            child: Text(l10n.cancelLabel, style: TextStyle(color: colors.muted2)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(true),
+            child: Text(l10n.rotateKeyConfirm, style: TextStyle(color: dCtx.colors.error)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final bridge = injector.get<OwnerIdentityBridge>();
+    final conn = injector.get<ConnectionManager>();
+    await conn.disconnect();
+    await bridge.rotate();
+    await injector.get<PairingStorage>().wipeAll();
+    if (!context.mounted) return;
+    context.go('/boot');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
+    return ListTile(
+      leading: Icon(LucideIcons.keyRound, color: colors.error),
+      title: Text(
+        l10n.rotateKeyTitle,
+        style: TextStyle(color: colors.text, fontSize: 14),
+      ),
+      subtitle: Text(
+        l10n.rotateKeySubtitle,
+        style: TextStyle(color: colors.muted, fontSize: 11.5),
+      ),
+      onTap: () => unawaited(_confirmRotate(context)),
     );
   }
 }
@@ -1031,6 +1104,10 @@ class _PeerList extends StatelessWidget {
   final DeviceRole? Function(String epk) roleFor;
   final void Function(String epk, DeviceRole role) onSetRole;
 
+  /// Item 7: per-epk tool-approval gate + setter.
+  final bool? Function(String epk) toolConfirmFor;
+  final void Function(String epk, bool flag) onSetToolConfirm;
+
   const _PeerList({
     required this.peers,
     required this.onRevoke,
@@ -1038,6 +1115,8 @@ class _PeerList extends StatelessWidget {
     required this.onlineFor,
     required this.roleFor,
     required this.onSetRole,
+    required this.toolConfirmFor,
+    required this.onSetToolConfirm,
   });
 
   @override
@@ -1050,6 +1129,8 @@ class _PeerList extends StatelessWidget {
             online: onlineFor(peer.remoteEpk),
             role: roleFor(peer.remoteEpk),
             onSetRole: (r) => onSetRole(peer.remoteEpk, r),
+            toolConfirm: toolConfirmFor(peer.remoteEpk),
+            onSetToolConfirm: (v) => onSetToolConfirm(peer.remoteEpk, v),
             onEditNickname: () => _editNickname(context, peer),
             onRevokeRequested: () async {
               final confirmed = await showRevokeConfirmDialog(

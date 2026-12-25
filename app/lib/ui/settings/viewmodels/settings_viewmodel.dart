@@ -60,10 +60,14 @@ class SettingsViewModel extends ViewModel<SettingsState> {
 
   StreamSubscription<ServerMessage>? _policySub;
   final Map<String, DeviceRole> _rolesByEpk = {};
+  final Map<String, bool> _toolConfirmByEpk = {};
 
   /// Current tier per device epk as the Pi reports it. Empty when the
   /// policy hasn't been fetched (or the Pi predates the feature).
   Map<String, DeviceRole> get deviceRoles => Map.unmodifiable(_rolesByEpk);
+
+  /// Item 7 — per-device tool-approval gate (null = not reported).
+  bool? toolConfirmFor(String epk) => _toolConfirmByEpk[epk];
 
   String _newPolicyReqId() =>
       'policy-${DateTime.now().microsecondsSinceEpoch}';
@@ -80,6 +84,11 @@ class SettingsViewModel extends ViewModel<SettingsState> {
           _rolesByEpk
             ..clear()
             ..addEntries(msg.devices.map((d) => MapEntry(d.id, d.role)));
+          _toolConfirmByEpk
+            ..clear()
+            ..addEntries(
+              msg.devices.map((d) => MapEntry(d.id, d.toolConfirm ?? false)),
+            );
           notify();
         }
       },
@@ -92,15 +101,38 @@ class SettingsViewModel extends ViewModel<SettingsState> {
 
   /// Push a new tier for [epk]. Optimistic: the UI shows the chosen value
   /// immediately and the Pi's policy_current reply confirms/overrides.
-  Future<void> setDeviceRole(String epk, DeviceRole role) async {
+  /// [toolConfirm] (item 7) flips the per-device tool-approval gate; null
+  /// leaves it unchanged.
+  Future<void> setDeviceRole(
+    String epk,
+    DeviceRole role, {
+    bool? toolConfirm,
+  }) async {
     final ch = _conn.channel;
     if (ch == null) return;
     _rolesByEpk[epk] = role;
+    if (toolConfirm != null) _toolConfirmByEpk[epk] = toolConfirm;
     notify();
     refreshDeviceRoles();
     await ch
-        .send(DevicePolicySet(id: _newPolicyReqId(), deviceId: epk, role: role))
+        .send(
+          DevicePolicySet(
+            id: _newPolicyReqId(),
+            deviceId: epk,
+            role: role,
+            toolConfirm: toolConfirm,
+          ),
+        )
         .catchError((_) {});
+  }
+
+  /// Item 7 — toggle only the tool-approval gate (keeps the current role).
+  Future<void> setDeviceToolConfirm(String epk, bool flag) async {
+    await setDeviceRole(
+      epk,
+      _rolesByEpk[epk] ?? DeviceRole.full,
+      toolConfirm: flag,
+    );
   }
 
   Future<void> _load() async {

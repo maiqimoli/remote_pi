@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -654,6 +654,24 @@ export class Supervisor {
 
     // Crash: schedule restart with backoff. After exhausting the schedule
     // we give up and stay in `crashed`.
+    // 运维项 — crash journal: one NDJSON line per crash so post-mortem has
+    // signal beyond stderr scrollback. Best-effort, never throws.
+    try {
+      const journal = join(homedir(), ".pi", "remote", "crash-journal.jsonl");
+      mkdirSync(dirname(journal), { recursive: true });
+      appendFileSync(
+        journal,
+        `${JSON.stringify({
+          ts: new Date().toISOString(),
+          id,
+          code: evt.code,
+          signal: evt.signal ?? null,
+          restartAttempt: slot.restartAttempt,
+        })}\n`,
+      );
+    } catch {
+      // journaling is best-effort
+    }
     if (slot.restartAttempt >= RESTART_BACKOFFS_MS.length) {
       process.stderr.write(
         `[remote-pi-supervisord] giving up restart for ${id} after ${slot.restartAttempt} attempts\n`,

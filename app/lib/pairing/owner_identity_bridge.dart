@@ -103,6 +103,19 @@ class OwnerIdentityBridge extends ChangeNotifier {
     return id;
   }
 
+  /// Item 10 — rotate the Owner identity: generate a fresh keypair over
+  /// the synced surface. Every existing pairing is bound to the previous
+  /// owner-pk, so the caller must disconnect and wipe peers/rooms
+  /// (see Settings 安全 → 轮换) — afterwards all devices re-pair from
+  /// scratch. The watcher deliberately ignores our own write, so the
+  /// caller drives the reset flow (not onReset).
+  Future<OwnerIdentity> rotate() async {
+    final generated = await _generateAndSave();
+    _current = generated;
+    notifyListeners();
+    return generated;
+  }
+
   /// Rehydrate a `SimpleKeyPair` from the cached Owner identity. Used
   /// at challenge-response time — callers must have already gone
   /// through [boot] (otherwise [currentIdentity] would still be null

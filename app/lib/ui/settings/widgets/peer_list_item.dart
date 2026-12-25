@@ -28,6 +28,11 @@ class PeerListItem extends StatelessWidget {
   final DeviceRole? role;
   final ValueChanged<DeviceRole>? onSetRole;
 
+  /// Item 7: per-device tool-approval gate + setter (shown in the role
+  /// sheet; null = Pi hasn't reported, row hidden).
+  final bool? toolConfirm;
+  final ValueChanged<bool>? onSetToolConfirm;
+
   const PeerListItem({
     super.key,
     required this.peer,
@@ -36,6 +41,8 @@ class PeerListItem extends StatelessWidget {
     this.online,
     this.role,
     this.onSetRole,
+    this.toolConfirm,
+    this.onSetToolConfirm,
   });
 
   String _roleLabel(BuildContext context, DeviceRole r) {
@@ -49,34 +56,59 @@ class PeerListItem extends StatelessWidget {
   }
 
   Future<void> _pickRole(BuildContext context) async {
+    // Item 7 — the sheet holds the role list AND the tool-confirm toggle
+    // (local state; the toggle pushes immediately without closing).
+    bool tc = toolConfirm ?? false;
     final chosen = await showModalBottomSheet<DeviceRole>(
       context: context,
       backgroundColor: context.colors.bg,
-      builder: (sheetCtx) {
-        final colors = sheetCtx.colors;
-        final l10n = AppLocalizations.of(sheetCtx)!;
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final r in DeviceRole.values)
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    r == role ? Icons.check_circle : Icons.circle_outlined,
-                    size: 18,
-                    color: r == role ? colors.accent : colors.muted2,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final colors = sheetCtx.colors;
+          final l10n = AppLocalizations.of(sheetCtx)!;
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final r in DeviceRole.values)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      r == role ? Icons.check_circle : Icons.circle_outlined,
+                      size: 18,
+                      color: r == role ? colors.accent : colors.muted2,
+                    ),
+                    title: Text(
+                      _roleLabel(sheetCtx, r),
+                      style: TextStyle(color: colors.text, fontSize: 13.5),
+                    ),
+                    onTap: () => Navigator.of(sheetCtx).pop(r),
                   ),
-                  title: Text(
-                    _roleLabel(sheetCtx, r),
-                    style: TextStyle(color: colors.text, fontSize: 13.5),
+                if (onSetToolConfirm != null) ...[
+                  Divider(color: colors.border, height: 1),
+                  SwitchListTile(
+                    dense: true,
+                    value: tc,
+                    activeColor: colors.accent,
+                    title: Text(
+                      l10n.toolConfirmToggle,
+                      style: TextStyle(color: colors.text, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      l10n.toolConfirmSubtitle,
+                      style: TextStyle(color: colors.muted, fontSize: 11),
+                    ),
+                    onChanged: (v) {
+                      setSheetState(() => tc = v);
+                      onSetToolConfirm?.call(v);
+                    },
                   ),
-                  onTap: () => Navigator.of(sheetCtx).pop(r),
-                ),
-            ],
-          ),
-        );
-      },
+                ],
+              ],
+            ),
+          );
+        },
+      ),
     );
     if (chosen != null && chosen != role) onSetRole?.call(chosen);
   }

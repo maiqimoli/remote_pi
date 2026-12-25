@@ -1133,6 +1133,48 @@ abstract class AppLocalizations {
   /// **'Inserted @{path}'**
   String atFileInserted(Object path);
 
+  /// No description provided for @toolConfirmToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm tools before execution'**
+  String get toolConfirmToggle;
+
+  /// No description provided for @toolConfirmSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turns from this device ask you before any tool runs'**
+  String get toolConfirmSubtitle;
+
+  /// No description provided for @sectionSecurity.
+  ///
+  /// In en, this message translates to:
+  /// **'Security'**
+  String get sectionSecurity;
+
+  /// No description provided for @rotateKeyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate owner key'**
+  String get rotateKeyTitle;
+
+  /// No description provided for @rotateKeyConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate now'**
+  String get rotateKeyConfirm;
+
+  /// No description provided for @rotateKeySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New identity; all pairings must re-pair'**
+  String get rotateKeySubtitle;
+
+  /// No description provided for @rotateKeyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This generates a brand-new owner identity. EVERY paired device loses its pairing and must re-pair by scanning a new QR. Continue?'**
+  String get rotateKeyBody;
+
   /// No description provided for @forwardPrefilled.
   ///
   /// In en, this message translates to:

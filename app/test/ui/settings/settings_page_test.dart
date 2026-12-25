@@ -17,6 +17,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+int finderCount(WidgetTester tester, Finder f) => f.evaluate().length;
+
 void main() {
   testWidgets('Display name can be saved, canceled, and reset', (tester) async {
     await tester.binding.setSurfaceSize(const Size(375, 720));
@@ -408,15 +410,25 @@ void main() {
     expect(find.text('PAIRINGS'), findsOneWidget);
 
     // C — theme row opens the option sheet; picking Dark applies at once.
-    await tester.ensureVisible(themeRow);
+    // The security section (item 10) lengthened the page, so the lazy list
+    // recycled the Theme row after the PAIRINGS scroll — scroll back up
+    // until it is built again.
+    var themeRowRefound = find.widgetWithText(ListTile, 'Theme');
+    for (var i = 0; i < 6 && finderCount(tester, themeRowRefound) == 0; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 900));
+      await tester.pumpAndSettle();
+    }
+    themeRowRefound = find.widgetWithText(ListTile, 'Theme');
+    expect(themeRowRefound, findsOneWidget);
+    await tester.ensureVisible(themeRowRefound);
     await tester.pumpAndSettle();
-    await tester.tap(themeRow);
+    await tester.tap(themeRowRefound);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dark').last);
     await tester.pumpAndSettle();
     expect(prefs.themeMode, ThemeMode.dark);
     expect(
-      find.descendant(of: themeRow, matching: find.text('Dark')),
+      find.descendant(of: themeRowRefound, matching: find.text('Dark')),
       findsOneWidget,
     );
 

@@ -1207,10 +1207,14 @@ class DevicePolicySet extends ClientMessage {
   final String id;
   final String deviceId;
   final DeviceRole role;
+
+  /// Item 7 — per-device tool-approval gate (optional; null = unchanged).
+  final bool? toolConfirm;
   DevicePolicySet({
     required this.id,
     required this.deviceId,
     required this.role,
+    this.toolConfirm,
   });
 
   @override
@@ -1219,6 +1223,7 @@ class DevicePolicySet extends ClientMessage {
     'id': id,
     'device_id': deviceId,
     'role': role.name,
+    if (toolConfirm != null) 'tool_confirm': toolConfirm,
   };
 }
 
@@ -1277,11 +1282,15 @@ class FsListResult extends ServerMessage {
 class PolicyDeviceRule {
   final String id;
   final DeviceRole role;
-  const PolicyDeviceRule({required this.id, required this.role});
+
+  /// Item 7 — per-device tool-approval gate (absent on old Pis).
+  final bool? toolConfirm;
+  const PolicyDeviceRule({required this.id, required this.role, this.toolConfirm});
 
   factory PolicyDeviceRule.fromJson(Map<String, dynamic> j) => PolicyDeviceRule(
     id: j['id'] as String,
     role: DeviceRole.values.byName(j['role'] as String),
+    toolConfirm: j['tool_confirm'] as bool?,
   );
 }
 

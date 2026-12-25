@@ -59,6 +59,10 @@ export interface DeviceRule {
   /** App peer id (PlainPeerChannel.remoteId). Exact match or "*". */
   id: string;
   role: DeviceRole;
+  /** Item 7 — when true, tool calls in turns originating from this device
+   *  are parked behind an owner confirmation (on("tool_call") gate).
+   *  Optional; default false (SDK auto-approve as before). */
+  tool_confirm?: boolean;
 }
 
 export interface PolicyConfig {
@@ -127,6 +131,9 @@ function parseConfig(raw: string): PolicyConfig {
     if (d.role !== "readonly" && d.role !== "chat" && d.role !== "tools" && d.role !== "full") {
       throw new Error('policy: device role must be "readonly", "chat", "tools" or "full"');
     }
+    if (d.tool_confirm !== undefined && typeof d.tool_confirm !== "boolean") {
+      throw new Error("policy: device tool_confirm must be a boolean");
+    }
   }
   return cfg;
 }
@@ -157,6 +164,15 @@ export class MeshPolicy {
       if (d.id === deviceId || d.id === "*") return d.role;
     }
     return "full";
+  }
+
+  /** Item 7 — per-device tool-approval gate. First matching entry wins
+   *  (exact before wildcard via scan order); default false. */
+  toolConfirmFor(deviceId: string): boolean {
+    for (const d of this.devices) {
+      if (d.id === deviceId || d.id === "*") return d.tool_confirm ?? false;
+    }
+    return false;
   }
 
   /** Park duration for confirm verdicts. */
@@ -226,8 +242,29 @@ export function setDeviceRoleOnDisk(deviceId: string, role: DeviceRole): DeviceR
   }
   const devices = [...(cfg.devices ?? [])];
   const idx = devices.findIndex((d) => d.id === deviceId);
-  if (idx >= 0) devices[idx] = { id: deviceId, role };
+  // Merge — preserve unrelated per-device flags (e.g. tool_confirm).
+  if (idx >= 0) devices[idx] = { ...devices[idx], id: deviceId, role };
   else devices.push({ id: deviceId, role });
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify({ ...cfg, devices }, null, 2)}\n`);
+  cached = null;
+  return devices;
+}
+
+/** Item 7 — flip the per-device tool-approval gate on disk (same
+ *  read-modify-write + cache-reset contract as [setDeviceRoleOnDisk]). */
+export function setDeviceToolConfirmOnDisk(deviceId: string, flag: boolean): DeviceRule[] {
+  const path = policyFilePath();
+  let cfg: PolicyConfig = {};
+  try {
+    cfg = JSON.parse(readFileSync(path, "utf8")) as PolicyConfig;
+  } catch {
+    // absent -> fresh config with just this entry
+  }
+  const devices = [...(cfg.devices ?? [])];
+  const idx = devices.findIndex((d) => d.id === deviceId);
+  if (idx >= 0) devices[idx] = { ...devices[idx], id: deviceId, tool_confirm: flag };
+  else devices.push({ id: deviceId, tool_confirm: flag, role: "full" });
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify({ ...cfg, devices }, null, 2)}\n`);
   cached = null;

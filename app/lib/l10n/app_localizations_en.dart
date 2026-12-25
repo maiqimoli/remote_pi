@@ -567,6 +567,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get toolConfirmToggle => 'Confirm tools before execution';
+
+  @override
+  String get toolConfirmSubtitle =>
+      'Turns from this device ask you before any tool runs';
+
+  @override
+  String get sectionSecurity => 'Security';
+
+  @override
+  String get rotateKeyTitle => 'Rotate owner key';
+
+  @override
+  String get rotateKeyConfirm => 'Rotate now';
+
+  @override
+  String get rotateKeySubtitle => 'New identity; all pairings must re-pair';
+
+  @override
+  String get rotateKeyBody =>
+      'This generates a brand-new owner identity. EVERY paired device loses its pairing and must re-pair by scanning a new QR. Continue?';
+
+  @override
   String forwardPrefilled(Object title) {
     return 'Forwarded to “$title” — review and send';
   }

@@ -548,6 +548,27 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get toolConfirmToggle => '工具执行前确认';
+
+  @override
+  String get toolConfirmSubtitle => '该设备发起的对话在每次工具执行前先征求你的确认';
+
+  @override
+  String get sectionSecurity => '安全';
+
+  @override
+  String get rotateKeyTitle => '轮换 Owner 密钥';
+
+  @override
+  String get rotateKeyConfirm => '立即轮换';
+
+  @override
+  String get rotateKeySubtitle => '生成新身份，所有配对需要重新扫码';
+
+  @override
+  String get rotateKeyBody => '将生成全新的 Owner 身份。所有已配对设备都会失效，需要扫描新二维码重新配对。确定继续？';
+
+  @override
   String forwardPrefilled(Object title) {
     return '已转发到「$title」，检查后发送';
   }

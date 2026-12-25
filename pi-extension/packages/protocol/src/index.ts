@@ -257,7 +257,7 @@ export const ClientMessageVariants = [
   frame("queued_message_clear", { id: z.string(), target_id: z.string().optional() }),
   frame("approve_tool", { id: z.string(), tool_call_id: z.string(), decision: z.enum(["allow", "deny"]) }),
   // Item 9 — per-device permission tiers (policy.json "devices").
-  frame("device_policy_set", { id: z.string(), device_id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) }),
+  frame("device_policy_set", { id: z.string(), device_id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]), tool_confirm: z.boolean().optional() }),
   frame("device_policy_get", { id: z.string() }),
   // Item 6 — @ file picker: list the session workspace cwd (relative
   // names only; the Pi resolves against the active room's cwd).
@@ -400,7 +400,7 @@ export const ServerMessageVariants = [
   frame("action_error", { in_reply_to: z.string(), action: ActionNameSchema, error: z.string() }),
   frame("models_list", { in_reply_to: z.string(), models: z.array(WireModelSchema), current: WireModelSchema.optional() }),
   // Item 9 — per-device policy: current tiers pushed on set and on get.
-  frame("policy_current", { in_reply_to: z.string().optional(), devices: z.array(z.object({ id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]) })) }),
+  frame("policy_current", { in_reply_to: z.string().optional(), devices: z.array(z.object({ id: z.string(), role: z.enum(["readonly", "chat", "tools", "full"]), tool_confirm: z.boolean().optional() })) }),
   frame("fs_list_result", { in_reply_to: z.string().optional(), cwd: z.string(), entries: z.array(z.object({ name: z.string(), dir: z.boolean() })) }),
   ...ExtensionUiRequestVariants,
 ];

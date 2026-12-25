@@ -87,6 +87,7 @@ import {
   loadPolicy,
   policyAuditPath,
   setDeviceRoleOnDisk,
+  setDeviceToolConfirmOnDisk,
   type DeviceRole,
 } from "./policy/policy.js";
 import { appendPolicyAudit } from "./policy/audit.js";
@@ -273,6 +274,10 @@ function _isStrictBase64(data: string): boolean {
 }
 
 let _myRoomId: string | null = null;   // this Pi's room id (derived from cwd)
+// Item 7 — device whose user_message started the current turn. Stamped in
+// the app's user_message handler, cleared on agent_settled. Drives the
+// per-device tool-approval gate (pi.on("tool_call") in the factory).
+let _turnOriginDeviceId: string | null = null;
 // Plan/28 Wave D.1: `thinking` published alongside `model` so the app's
 // Quick Actions sheet hydrates the thinking segmented control on first
 // open instead of starting null. The SDK fires `thinking_level_select`
@@ -817,6 +822,8 @@ async function _deliverImageUserMessage(
   if (seededTurnId) _currentTurnId = msg.id;
 
   if (shouldSteer) _pendingSteerIds.add(msg.id);
+  // Item 7 — stamp the originating device for the per-device tool gate.
+  _turnOriginDeviceId = sender.remoteId;
   const wake = _wakeAgent(
     _contentFromUserMessage(msg),
     `app user_message id=${msg.id} (+${msg.images?.length ?? 0} image)`,
@@ -2602,6 +2609,27 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
 
   pi.on("resources_discover", () => ({ skillPaths: [skillsDir()] }));
 
+  // Item 7 — per-device tool-approval gate. When the turn originates from a
+  // device whose policy entry sets tool_confirm, every tool call is parked
+  // behind an owner confirmation (policyConfirmer → extension_ui_request);
+  // no answer/timeout/reject blocks the call. Other devices keep the SDK
+  // auto-approve behavior. _turnOriginDeviceId is stamped in the app's
+  // user_message handler and cleared on agent_settled.
+  pi.on("tool_call", async (event) => {
+    const deviceId = _turnOriginDeviceId;
+    if (!deviceId) return undefined; // TUI/local turns — untouched
+    const policy = loadPolicy();
+    if (!policy?.toolConfirmFor(deviceId)) return undefined;
+    const summary = JSON.stringify(event.input ?? {}).slice(0, 160);
+    const ok = await policyConfirmer().request({
+      title: `Tool: ${event.toolName}`,
+      message: `${summary} (device ${deviceId.slice(0, 8)})`,
+    });
+    if (ok) return undefined;
+    console.warn(`[remote-pi] tool ${event.toolName} blocked by device policy tool_confirm`);
+    return { block: true, reason: "owner did not confirm (device tool_confirm policy)" };
+  });
+
   // Plano 20: agent_send + agent_request tools so the LLM can drive the
   // session network natively. Getter captures `_meshNode` live so the
   // tool always sees the current state.
@@ -2839,6 +2867,8 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // and terminal-error runs — the user already knows; only a clean completion
   // notifies.
   pi.on("agent_settled", (event) => {
+    // Item 7 — the turn is over; tool calls no longer attribute to a device.
+    _turnOriginDeviceId = null;
     if (event.aborted) return;
     // Failed turns notify too (kind turn_error) — the in-app error row only
     // reaches a foreground, connected app; FCM covers the rest.
@@ -5333,8 +5363,14 @@ export function _routeClientMessageFrom(
       // on-disk policy is the source of truth; every owner gets the fresh
       // devices list back so all phones render the same state.
       try {
-        const devices = setDeviceRoleOnDisk(msg.device_id, msg.role);
-        console.log(`[remote-pi] device policy: ${msg.device_id.slice(0, 8)} -> ${msg.role}`);
+        let devices = setDeviceRoleOnDisk(msg.device_id, msg.role);
+        if (msg.tool_confirm !== undefined) {
+          devices = setDeviceToolConfirmOnDisk(msg.device_id, msg.tool_confirm);
+        }
+        console.log(
+          `[remote-pi] device policy: ${msg.device_id.slice(0, 8)} -> ${msg.role}` +
+            (msg.tool_confirm !== undefined ? ` tool_confirm=${msg.tool_confirm}` : ""),
+        );
         sender.send({ type: "policy_current", in_reply_to: msg.id, devices });
       } catch (err) {
         sender.send({
