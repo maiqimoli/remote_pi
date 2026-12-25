@@ -193,6 +193,26 @@ class HomeViewModel extends ViewModel<HomeState> {
   bool isPinned(HomeItem it) =>
       _prefs.isSessionPinned(it.peer.remoteEpk, it.room.roomId);
 
+  /// Item 4 — archive/unarchive a (peer, room) tile. Mirrors [togglePin]:
+  /// persists in Preferences and mirrors the set into the state so the
+  /// list re-derives (archived tiles leave the normal tabs, appear in the
+  /// 归档 tab).
+  Future<void> toggleArchive(HomeItem it) async {
+    await _prefs.toggleArchivedSession(it.peer.remoteEpk, it.room.roomId);
+    final s = state;
+    if (s is! HomeList) return;
+    emit(s.copyWith(archived: _prefs.archivedSessions));
+  }
+
+  bool isArchived(HomeItem it) => _prefs.isSessionArchived(
+    it.peer.remoteEpk,
+    it.room.roomId,
+  );
+
+  /// Item 4 — key helper for tile menus (unread/long-press actions).
+  static String archiveKeyOf(HomeItem it) =>
+      Preferences.archivedKey(it.peer.remoteEpk, it.room.roomId);
+
   /// `true` when `(epk, roomId)` is live on the relay AND the relay itself
   /// is reachable. The single source of truth for the Online/Offline split.
   /// [ConnectionManager.isRoomLive] is already gated on `StatusOnline`, so
@@ -207,10 +227,17 @@ class HomeViewModel extends ViewModel<HomeState> {
     final s = state;
     if (s is! HomeList) return const [];
     final all = s.items(normalizeEpk: normalizeEpkForLookup);
+    // Item 4 — the archived tab shows only archived sessions; every other
+    // tab hides them (an archived session must not disappear entirely, but
+    // it must not pollute the working tabs either).
+    bool archived(HomeItem it) => s.archived.contains(
+      Preferences.archivedKey(it.peer.remoteEpk, it.room.roomId),
+    );
     Iterable<HomeItem> rows = switch (s.filter) {
-      HomeFilter.all => all,
-      HomeFilter.online => all.where(_online),
-      HomeFilter.offline => all.where((i) => !_online(i)),
+      HomeFilter.archived => all.where(archived),
+      HomeFilter.all => all.where((i) => !archived(i)),
+      HomeFilter.online => all.where((i) => !archived(i)).where(_online),
+      HomeFilter.offline => all.where((i) => !archived(i)).where((i) => !_online(i)),
     };
     final q = s.query.trim().toLowerCase();
     if (q.isNotEmpty) {
@@ -240,12 +267,24 @@ class HomeViewModel extends ViewModel<HomeState> {
 
   /// Plan-38 Fase 3 — per-tab counts for the filter badges. Independent of
   /// the active tab (each badge always shows its own slice's size).
-  ({int all, int online, int offline}) get counts {
+  /// Item 4 adds the archived slice (its own tab, excluded from the others).
+  ({int all, int online, int offline, int archived}) get counts {
     final s = state;
-    if (s is! HomeList) return (all: 0, online: 0, offline: 0);
+    if (s is! HomeList) {
+      return (all: 0, online: 0, offline: 0, archived: 0);
+    }
     final all = s.items(normalizeEpk: normalizeEpkForLookup);
-    final online = all.where(_online).length;
-    return (all: all.length, online: online, offline: all.length - online);
+    bool archived(HomeItem it) => s.archived.contains(
+      Preferences.archivedKey(it.peer.remoteEpk, it.room.roomId),
+    );
+    final live = all.where((i) => !archived(i));
+    final online = live.where(_online).length;
+    return (
+      all: live.length,
+      online: online,
+      offline: live.length - online,
+      archived: all.where(archived).length,
+    );
   }
 
   /// Remember which (peer, room) the user picked. Falls back to

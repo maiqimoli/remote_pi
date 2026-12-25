@@ -72,7 +72,10 @@ class RelaySwitcher {
 }
 
 /// How long one relay entry gets to prove itself before moving on.
-const Duration kRelayProbeWindow = Duration(seconds: 6);
+// plan/127: 6s misjudged the CF tunnel fallback as dead during its 3-8s
+// slow-but-alive responses; 10s gives the tunnel room without hanging the
+// walk for too long.
+const Duration kRelayProbeWindow = Duration(seconds: 10);
 
 /// How long the rewalk supervisor waits after a non-Online status
 /// before re-running the walk. Doubles per consecutive failed rewalk.
@@ -85,6 +88,7 @@ Timer? _rewalkTimer;
 int _rewalkBackoffIndex = 0;
 bool _walking = false;
 StreamSubscription<ConnectionStatus>? _rewalkSub;
+StreamSubscription<void>? _relayShutdownSub;
 
 /// Test hook: clears module-level walk/rewalk state so tests start
 /// clean and no stale timer fires into a later test.
@@ -96,6 +100,8 @@ void resetRelayFallbackForTest() {
   _walking = false;
   unawaited(_rewalkSub?.cancel());
   _rewalkSub = null;
+  unawaited(_relayShutdownSub?.cancel());
+  _relayShutdownSub = null;
 }
 
 Duration _nextRewalkDelay() {
@@ -116,6 +122,19 @@ void _armRewalkSupervisor(
   String? preferredEpk,
 ) {
   unawaited(_rewalkSub?.cancel());
+  unawaited(_relayShutdownSub?.cancel());
+  _relayShutdownSub = conn.relayShutdownStream.listen((_) {
+    // plan/127 R4 — the relay told us it is going away. Rotate to the next
+    // candidate now instead of waiting for the close event and the rewalk
+    // backoff. A walk already in flight will move on by itself.
+    if (!prefs.autoRelayFallback || _walking) return;
+    if (conn.status is StatusNoPeer) return;
+    _rewalkTimer?.cancel();
+    _rewalkTimer = null;
+    unawaited(
+      _rewalk(conn, prefs, preferredEpk, _fallbackGeneration, force: true),
+    );
+  });
   _rewalkSub = conn.statusStream.listen((status) {
     if (status is StatusOnline) {
       _rewalkBackoffIndex = 0;
@@ -255,10 +274,11 @@ Future<void> _rewalk(
   ConnectionManager conn,
   Preferences prefs,
   String? preferredEpk,
-  int gen,
-) async {
+  int gen, {
+  bool force = false,
+}) async {
   if (gen != _fallbackGeneration || !prefs.autoRelayFallback) return;
-  if (conn.status is StatusOnline) {
+  if (!force && conn.status is StatusOnline) {
     _rewalkBackoffIndex = 0;
     return;
   }

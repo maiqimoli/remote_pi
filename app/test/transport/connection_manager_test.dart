@@ -161,6 +161,26 @@ void main() {
       cm.dispose();
     });
 
+    test('server_shutdown control emits relayShutdownStream', () async {
+      final ch = _ControllableChannel();
+      final cm = ConnectionManager(
+        factory: (_, _) async => ch,
+        storage: _FakeStorage([]),
+        emitDebounce: Duration.zero,
+      );
+      await cm.connectTo(_fakePeer());
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      var fired = 0;
+      final sub = cm.relayShutdownStream.listen((_) => fired++);
+      ch.pushControl(const ServerShutdown(relay: 'abc123'));
+      await _eventually(() => fired == 1);
+      expect(fired, 1);
+
+      await sub.cancel();
+      cm.dispose();
+    });
+
     test('factory failure → StatusRetrying with attempt=0', () async {
       final states = <ConnectionStatus>[];
       final cm = ConnectionManager(

@@ -35,6 +35,7 @@ class Preferences extends ChangeNotifier {
   int _taskClearUndoSeconds = defaultTaskClearUndoSeconds;
   Set<String> _collapsedSections = {};
   Set<String> _pinnedSessions = {};
+  Set<String> _archivedSessions = {};
 
   Preferences([FlutterSecureStorage? store])
       : _store = store ?? const FlutterSecureStorage();
@@ -54,6 +55,7 @@ class Preferences extends ChangeNotifier {
   static const _kTaskClearUndoSecondsKey = 'prefs.task_clear_undo_seconds';
   static const _kCollapsedSectionsKey = 'prefs.collapsed_sections';
   static const _kPinnedSessionsKey = 'prefs.pinned_sessions';
+  static const _kArchivedSessionsKey = 'prefs.archived_sessions';
 
   /// Plan/117 — send-undo window (seconds). `0` = no undo.
   static const int _defaultSendUndoSeconds = 3;
@@ -285,6 +287,23 @@ class Preferences extends ChangeNotifier {
       changed = true;
     }
 
+    final archivedRaw = await _store.read(key: _kArchivedSessionsKey);
+    if (archivedRaw != null && archivedRaw.isNotEmpty) {
+      try {
+        final arr = jsonDecode(archivedRaw);
+        if (arr is List<dynamic>) {
+          final next = arr.whereType<String>().toSet();
+          if (!next.containsAll(_archivedSessions) ||
+              !_archivedSessions.containsAll(next)) {
+            _archivedSessions = next;
+            changed = true;
+          }
+        }
+      } catch (_) {
+        // ignore malformed archive payload
+      }
+    }
+
     final pinnedRaw = await _store.read(key: _kPinnedSessionsKey);
     if (pinnedRaw != null && pinnedRaw.isNotEmpty) {
       try {
@@ -321,6 +340,26 @@ class Preferences extends ChangeNotifier {
     );
     notifyListeners();
   }
+
+  bool isSessionArchived(String epk, String roomId) =>
+      _archivedSessions.contains(archivedKey(epk, roomId));
+
+  Set<String> get archivedSessions => Set.unmodifiable(_archivedSessions);
+
+  Future<void> toggleArchivedSession(String epk, String roomId) async {
+    final key = archivedKey(epk, roomId);
+    if (!_archivedSessions.remove(key)) {
+      _archivedSessions.add(key);
+    }
+    await _store.write(
+      key: _kArchivedSessionsKey,
+      value: jsonEncode(_archivedSessions.toList()),
+    );
+    notifyListeners();
+  }
+
+  /// Public so the home tile menu can build its own keys for lookups.
+  static String archivedKey(String epk, String roomId) => '$epk:$roomId';
 
   static String _pinnedKey(String epk, String roomId) => '$epk:$roomId';
 

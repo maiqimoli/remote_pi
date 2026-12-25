@@ -14,7 +14,7 @@ class HomeFilterTabs extends StatelessWidget {
   final HomeFilter filter;
 
   /// Per-tab counts for the badges (each tab shows its own slice's size).
-  final ({int all, int online, int offline}) counts;
+  final ({int all, int online, int offline, int archived}) counts;
   final ValueChanged<HomeFilter> onSelected;
 
   const HomeFilterTabs({
@@ -41,6 +41,14 @@ class HomeFilterTabs extends StatelessWidget {
             _segment(context, HomeFilter.all, AppLocalizations.of(context)!.filterAll, counts.all),
             _segment(context, HomeFilter.online, AppLocalizations.of(context)!.filterOnline, counts.online),
             _segment(context, HomeFilter.offline, AppLocalizations.of(context)!.filterOffline, counts.offline),
+            // Item 4 — archive sits last: it's a storage bucket, not a
+            // presence slice (全部 → 在线 → 离线 → 归档).
+            _segment(
+              context,
+              HomeFilter.archived,
+              AppLocalizations.of(context)!.filterArchived,
+              counts.archived,
+            ),
           ],
         ),
       ),
@@ -116,6 +124,10 @@ class HomeFilterEmptyState extends StatelessWidget {
     final colors = context.colors;
     final l10n = AppLocalizations.of(context)!;
     final (String title, String subtitle) = switch (filter) {
+      HomeFilter.archived => (
+        l10n.emptyArchivedTitle,
+        l10n.emptyArchivedBody,
+      ),
       HomeFilter.online => (
         l10n.emptyOnlineTitle,
         l10n.emptyOnlineBody,

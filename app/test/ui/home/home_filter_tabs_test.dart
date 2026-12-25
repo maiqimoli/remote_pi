@@ -22,7 +22,7 @@ void main() {
           home: Scaffold(
             body: HomeFilterTabs(
               filter: filter,
-              counts: (all: 3, online: 1, offline: 2),
+              counts: (all: 3, online: 1, offline: 2, archived: 0),
               onSelected: onSelected ?? (_) {},
             ),
           ),

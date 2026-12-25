@@ -276,6 +276,15 @@ void main() {
       expect(m.states.last.sinceTs, 1716234500000);
     });
 
+    test('server_shutdown parses with relay commit', () {
+      final m = ControlInbound.tryFromJson({
+        'type': 'server_shutdown',
+        'relay': '27abd078',
+      });
+      expect(m, isA<ServerShutdown>());
+      expect((m! as ServerShutdown).relay, '27abd078');
+    });
+
     test('subscribe_presence outbound helper', () {
       final j = subscribePresenceFrame(['A', 'B']);
       expect(j['type'], 'subscribe_presence');

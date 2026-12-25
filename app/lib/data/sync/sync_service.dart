@@ -1375,6 +1375,10 @@ class SyncService extends Service {
       case ActionError():
       case ModelsList():
         break;
+      case PolicyCurrent():
+        // Item 9 — consumed by whoever armed a policy listener
+        // (Settings / quick actions). Nothing to persist here.
+        break;
     }
   }
 

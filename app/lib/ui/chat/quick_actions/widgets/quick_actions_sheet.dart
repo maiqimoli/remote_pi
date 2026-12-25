@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:app/config/dependencies.dart';
+import 'package:app/data/policy/device_policy_client.dart';
+import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/actions/actions_repository.dart' show ActionFailure;
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/protocol/protocol.dart';
@@ -175,6 +177,8 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
               busy: busyAction == ActionName.thinkingSet,
               onPick: (level) => _onThinking(vm, level),
             ),
+            const _Divider(),
+            _PolicyRow(),
             const SizedBox(height: 18),
           ],
         ),
@@ -542,6 +546,133 @@ class _ModelRow extends StatelessWidget {
               Icon(LucideIcons.chevronRight, color: colors.muted, size: 18),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Item 6 — approval-policy quick switch. Edits the Pi policy's wildcard
+/// `"*"` device tier — the default applied to every paired device without
+/// its own rule: readonly / chat / tools / full.
+class _PolicyRow extends StatefulWidget {
+  const _PolicyRow();
+
+  @override
+  State<_PolicyRow> createState() => _PolicyRowState();
+}
+
+class _PolicyRowState extends State<_PolicyRow> {
+  DevicePolicyClient? _client;
+
+  /// Null when the harness doesn't register a ConnectionManager — the row
+  /// degrades to "unknown" instead of breaking the whole sheet.
+  DevicePolicyClient? _clientOf() {
+    if (_client != null) return _client;
+    final ConnectionManager conn;
+    try {
+      conn = injector.get<ConnectionManager>();
+    } catch (_) {
+      return null;
+    }
+    _client = DevicePolicyClient(conn)
+      ..onChanged = () {
+        if (mounted) setState(() {});
+      }
+      ..refresh();
+    return _client;
+  }
+
+  @override
+  void dispose() {
+    _client?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final client = _clientOf();
+    if (client == null) return;
+    final chosen = await showModalBottomSheet<DeviceRole>(
+      context: context,
+      backgroundColor: context.colors.bg,
+      builder: (sheetCtx) {
+        final colors = sheetCtx.colors;
+        final l10n = AppLocalizations.of(sheetCtx)!;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final r in DeviceRole.values)
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    r == client.defaultRole
+                        ? Icons.check_circle
+                        : Icons.circle_outlined,
+                    size: 18,
+                    color: r == client.defaultRole
+                        ? colors.accent
+                        : colors.muted2,
+                  ),
+                  title: Text(
+                    switch (r) {
+                      DeviceRole.readonly => l10n.roleReadonly,
+                      DeviceRole.chat => l10n.roleChat,
+                      DeviceRole.tools => l10n.roleTools,
+                      DeviceRole.full => l10n.roleFull,
+                    },
+                    style: TextStyle(color: colors.text, fontSize: 13.5),
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop(r),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (chosen != null) await client.setDefault(chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final l10n = AppLocalizations.of(context)!;
+    final client = _clientOf();
+    final role = client?.defaultRole;
+    final label = role == null
+        ? l10n.policyUnknown
+        : switch (role!) {
+            DeviceRole.readonly => l10n.roleReadonly,
+            DeviceRole.chat => l10n.roleChat,
+            DeviceRole.tools => l10n.roleTools,
+            DeviceRole.full => l10n.roleFull,
+          };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: Row(
+        children: [
+          Icon(LucideIcons.shield, color: colors.accent, size: 18),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.policyQuickTitle,
+                  style: TextStyle(color: colors.text, fontSize: 13.5),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(color: colors.muted, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: Icon(LucideIcons.chevronRight, size: 16, color: colors.muted2),
+            onPressed: _pick,
+          ),
+        ],
       ),
     );
   }

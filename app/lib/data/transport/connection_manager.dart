@@ -39,6 +39,7 @@ import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/domain/contracts/service.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
+import 'package:flutter/foundation.dart';
 
 // ---------------------------------------------------------------------------
 // Status model
@@ -114,6 +115,8 @@ class ConnectionManager extends Service {
   final PairingStorage _storage;
 
   final _statusController = StreamController<ConnectionStatus>.broadcast();
+  // plan/127 R4 — fires when the active relay announces graceful shutdown.
+  final _relayShutdownController = StreamController<void>.broadcast();
   // Presence (plano 12): map per remote_epk + a broadcast stream the UI
   // listens to. The map is emitted whole on every change for simple
   // diffing on the consumer side.
@@ -225,6 +228,9 @@ class ConnectionManager extends Service {
 
   ConnectionStatus get status => _status;
   Stream<ConnectionStatus> get statusStream => _statusController.stream;
+
+  /// Fires when the active relay sends `server_shutdown` before exiting.
+  Stream<void> get relayShutdownStream => _relayShutdownController.stream;
 
   IChannel? get channel =>
       _status is StatusOnline ? (_status as StatusOnline).channel : null;
@@ -636,6 +642,7 @@ class ConnectionManager extends Service {
     _controlSub?.cancel();
     _controlSub = null;
     _statusController.close();
+    _relayShutdownController.close();
     _presenceController.close();
     _roomWorkingUpdates.close();
     _roomModelChanges.close();
@@ -733,6 +740,11 @@ class ConnectionManager extends Service {
     var presenceDirty = false;
     var roomsDirty = false;
     switch (c) {
+      case ServerShutdown(:final relay):
+        debugPrint('[control] server_shutdown relay=$relay');
+        if (!_relayShutdownController.isClosed) {
+          _relayShutdownController.add(null);
+        }
       case PeerOnline(:final peer, :final lanAddr):
         final key = toStandardB64(peer);
         final prev = _presence[key];

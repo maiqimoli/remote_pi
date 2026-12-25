@@ -58,6 +58,12 @@
   "relaySwitchTitle": "切换中继",
   "autoRelayFallbackLabel": "中继自动回退",
   "autoRelayFallbackSubtitle": "当前中继连不上时，自动尝试其他已保存的中继条目",
+  "relayDiagnosticsButton": "线路诊断",
+  "relayDiagnosticsRunning": "正在探测线路…",
+  "relayDiagnosticsHint": "并行探测每个已保存线路的 /health",
+  "relayDiagnosticsOk": "可用",
+  "relayDiagnosticsFail": "不可用",
+  "relayDiagnosticsTimeout": "超时",
   "relayCurrentHelper": "当前：{url}",
   "saveLabel": "保存",
   "useDefaultRelay": "默认",
@@ -89,6 +95,8 @@
   "revokeTitle": "撤销配对“{name}”？",
   "revokeSubtitle": "需要重新在电脑端扫码配对才能重连。",
   "revokeLabel": "撤销配对",
+  "onlineLabel": "在线",
+  "offlineLabel": "离线",
   "welcomeTagline": "随时随地掌控你的 Pi 智能体",
   "welcomeBody": "将本应用与电脑上运行的 Pi（Mac、Linux 或 Windows）配对，即使出门在外也能和它对话。",
   "getStarted": "开始使用",
@@ -142,6 +150,27 @@
   "deleteSessionBody": "仅从本机移除。若该会话在 Pi 端重新上线，会再次出现在列表中。",
   "deleteLabel": "删除",
   "filterAll": "全部",
+  "filterArchived": "归档",
+  "saveImage": "保存到相册",
+  "savedToGallery": "已保存到相册（Pictures/RemotePi）",
+  "saveFailed": "保存失败",
+  "expandLongMessage": "展开全文",
+  "forwardAction": "转发",
+  "forwardPickSession": "转发到…",
+  "forwardNoTargets": "没有其他可转发的会话",
+  "multiForwardAction": "多选转发",
+  "multiForwardSelected": "已选 {n} 条",
+  "roleReadonly": "只读",
+  "roleChat": "可发消息",
+  "roleTools": "可审批",
+  "roleFull": "完全权限",
+  "policyQuickTitle": "审批策略",
+  "policyUnknown": "未知（Pi 离线或版本过旧）",
+  "forwardPrefilled": "已转发到「{title}」，检查后发送",
+  "emptyArchivedTitle": "没有归档会话",
+  "emptyArchivedBody": "归档的会话会收在这里。长按会话选择「归档」即可移出工作标签页。",
+  "archiveAction": "归档",
+  "unarchiveAction": "取消归档",
   "filterOnline": "在线",
   "filterOffline": "离线",
   "emptyOnlineTitle": "暂无在线会话",
@@ -257,13 +286,17 @@
   "taskProgressDisconnected": "已断开连接",
   "taskProgressLastKnown": "最后已知状态：{status}",
   "taskProgressStage": "阶段 {number}：{status}",
-
   "searchSessionsHint": "搜索会话",
   "pinSession": "置顶",
   "unpinSession": "取消置顶",
   "msgRetry": "重试",
   "notifNewReplyTitle": "新回复",
   "notifNewReplyBody": "{room} 有新回复",
-  "@notifNewReplyBody": {"placeholders": {"room": {"type": "String"}}}
-
+  "@notifNewReplyBody": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  }
 }

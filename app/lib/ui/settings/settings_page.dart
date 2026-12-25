@@ -1,6 +1,8 @@
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/protocol/protocol.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/data/transport/relay_config.dart';
+import 'package:app/data/transport/relay_diagnostics.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/ui/core/relay_error_l10n.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -87,6 +89,9 @@ class SettingsPage extends StatelessWidget {
                     peers: peers,
                     onRevoke: vm.revoke,
                     onSetNickname: vm.setNickname,
+                    onlineFor: vm.isPeerOnline,
+                    roleFor: (epk) => vm.deviceRoles[epk],
+                    onSetRole: vm.setDeviceRole,
                   ),
                 },
               ],
@@ -144,6 +149,8 @@ class _RelaySectionState extends State<_RelaySection> {
   late final TextEditingController _ctrl;
   late final TextEditingController _labelCtrl;
   String? _error;
+  bool _probing = false;
+  List<RelayProbeResult>? _probeResults;
 
   @override
   void initState() {
@@ -182,6 +189,25 @@ class _RelaySectionState extends State<_RelaySection> {
         ),
       );
     }
+  }
+
+  Future<void> _diagnose() async {
+    final vm = context.read<SettingsViewModel>();
+    final urls = <String>[
+      if (_ctrl.text.trim().isNotEmpty) _ctrl.text.trim(),
+      vm.effectiveRelayUrl,
+      ...vm.relayHistory.map((e) => e.url),
+    ];
+    setState(() {
+      _probing = true;
+      _probeResults = null;
+    });
+    final results = await probeRelays(urls);
+    if (!mounted) return;
+    setState(() {
+      _probing = false;
+      _probeResults = results;
+    });
   }
 
   Future<void> _ensureHistory(SettingsViewModel vm) async {
@@ -441,6 +467,90 @@ class _RelaySectionState extends State<_RelaySection> {
                   ],
                 ),
               ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: _probing ? null : _diagnose,
+                    child: Text(
+                      _probing
+                          ? l10n.relayDiagnosticsRunning
+                          : l10n.relayDiagnosticsButton,
+                      style: const TextStyle(
+                        fontFamily: kMonoFamily,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  if (_probing) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
+                ],
+              ),
+              if (_probeResults != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        l10n.relayDiagnosticsHint,
+                        style: context.typo.mono.copyWith(
+                          fontSize: 10,
+                          color: colors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      ..._probeResults!.map((r) {
+                        final status = r.ok
+                            ? l10n.relayDiagnosticsOk
+                            : r.error == 'timeout'
+                                ? l10n.relayDiagnosticsTimeout
+                                : l10n.relayDiagnosticsFail;
+                        final detail = r.ok
+                            ? '$status · ${r.latencyMs ?? 0} ms'
+                            : r.error == null
+                                ? status
+                                : '$status · ${r.error}';
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${_labelOf(vm, r.url)} · ${r.url}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.typo.mono.copyWith(
+                                    fontSize: 10,
+                                    color: colors.text,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                detail,
+                                style: context.typo.mono.copyWith(
+                                  fontSize: 10,
+                                  color: r.ok ? colors.accent : colors.error,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 4),
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 18),
@@ -914,10 +1024,20 @@ class _PeerList extends StatelessWidget {
   final Future<void> Function(String epk) onRevoke;
   final Future<void> Function(String epk, String? nickname) onSetNickname;
 
+  /// Item 8: per-epk online lookup (null = presence not known yet).
+  final bool? Function(String epk) onlineFor;
+
+  /// Item 9: per-epk permission tier (null = not fetched) + setter.
+  final DeviceRole? Function(String epk) roleFor;
+  final void Function(String epk, DeviceRole role) onSetRole;
+
   const _PeerList({
     required this.peers,
     required this.onRevoke,
     required this.onSetNickname,
+    required this.onlineFor,
+    required this.roleFor,
+    required this.onSetRole,
   });
 
   @override
@@ -927,6 +1047,9 @@ class _PeerList extends StatelessWidget {
         for (final peer in peers)
           PeerListItem(
             peer: peer,
+            online: onlineFor(peer.remoteEpk),
+            role: roleFor(peer.remoteEpk),
+            onSetRole: (r) => onSetRole(peer.remoteEpk, r),
             onEditNickname: () => _editNickname(context, peer),
             onRevokeRequested: () async {
               final confirmed = await showRevokeConfirmDialog(

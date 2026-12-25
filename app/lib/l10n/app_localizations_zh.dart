@@ -183,6 +183,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoRelayFallbackSubtitle => '当前中继连不上时，自动尝试其他已保存的中继条目';
 
   @override
+  String get relayDiagnosticsButton => '线路诊断';
+
+  @override
+  String get relayDiagnosticsRunning => '正在探测线路…';
+
+  @override
+  String get relayDiagnosticsHint => '并行探测每个已保存线路的 /health';
+
+  @override
+  String get relayDiagnosticsOk => '可用';
+
+  @override
+  String get relayDiagnosticsFail => '不可用';
+
+  @override
+  String get relayDiagnosticsTimeout => '超时';
+
+  @override
   String relayCurrentHelper(String url) {
     return '当前：$url';
   }
@@ -282,6 +300,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get revokeLabel => '撤销配对';
+
+  @override
+  String get onlineLabel => '在线';
+
+  @override
+  String get offlineLabel => '离线';
 
   @override
   String get welcomeTagline => '随时随地掌控你的 Pi 智能体';
@@ -449,6 +473,73 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get filterAll => '全部';
+
+  @override
+  String get filterArchived => '归档';
+
+  @override
+  String get saveImage => '保存到相册';
+
+  @override
+  String get savedToGallery => '已保存到相册（Pictures/RemotePi）';
+
+  @override
+  String get saveFailed => '保存失败';
+
+  @override
+  String get expandLongMessage => '展开全文';
+
+  @override
+  String get forwardAction => '转发';
+
+  @override
+  String get forwardPickSession => '转发到…';
+
+  @override
+  String get forwardNoTargets => '没有其他可转发的会话';
+
+  @override
+  String get multiForwardAction => '多选转发';
+
+  @override
+  String multiForwardSelected(Object n) {
+    return '已选 $n 条';
+  }
+
+  @override
+  String get roleReadonly => '只读';
+
+  @override
+  String get roleChat => '可发消息';
+
+  @override
+  String get roleTools => '可审批';
+
+  @override
+  String get roleFull => '完全权限';
+
+  @override
+  String get policyQuickTitle => '审批策略';
+
+  @override
+  String get policyUnknown => '未知（Pi 离线或版本过旧）';
+
+  @override
+  String forwardPrefilled(Object title) {
+    return '已转发到「$title」，检查后发送';
+  }
+
+  @override
+  String get emptyArchivedTitle => '没有归档会话';
+
+  @override
+  String get emptyArchivedBody => '归档的会话会收在这里。长按会话选择「归档」即可移出工作标签页。';
+
+  @override
+  String get archiveAction => '归档';
+
+  @override
+  String get unarchiveAction => '取消归档';
 
   @override
   String get filterOnline => '在线';

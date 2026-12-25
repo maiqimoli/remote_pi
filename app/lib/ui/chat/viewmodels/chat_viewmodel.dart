@@ -521,6 +521,40 @@ class ChatViewModel extends ViewModel<ChatState> {
   }
 
   /// Plan/123 — remove a settled unconfirmed/notSent user bubble (local only).
+  /// Item 5 — forward hand-off: activate another (peer, room) in place.
+  /// Cancels the per-session subscriptions first (a re-run of [_bootstrap]
+  /// re-assigns them without cancelling, which would leak the old room's
+  /// stream), flips the persisted selection, then re-runs the bootstrap
+  /// sequence — the same path Home's openSession uses, so transport,
+  /// writer and history all bind to the new session. [draft] pre-fills the
+  /// target composer (the forward flow writes the forwarded text there).
+  Future<void> switchSession(
+    String epk,
+    String roomId, {
+    String? draft,
+  }) async {
+    if (_disposed) return;
+    _attachHeartbeat?.cancel();
+    _attachHeartbeat = null;
+    _msgsSub?.cancel();
+    _msgsSub = null;
+    _runtimeSub?.cancel();
+    _runtimeSub = null;
+    _truncSub?.cancel();
+    _truncSub = null;
+    _historyAppliedSub?.cancel();
+    _historyAppliedSub = null;
+    _historyReadyFallback?.cancel();
+    _historyReadyFallback = null;
+    _historyReady = false;
+    await _prefs.setSelectedRoom(epk: epk, roomId: roomId);
+    await _bootstrap();
+    if (_disposed) return;
+    if (draft != null && draft.isNotEmpty) {
+      _drafts?.save(epk, roomId, draft);
+    }
+  }
+
   Future<void> deleteUserMessage(UserMsg message) =>
       _sync.deleteUnconfirmedUserMessage(message.id);
 

@@ -186,6 +186,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'When the current relay can\'t connect, automatically try the other saved relays';
 
   @override
+  String get relayDiagnosticsButton => 'Diagnose relays';
+
+  @override
+  String get relayDiagnosticsRunning => 'Testing relays…';
+
+  @override
+  String get relayDiagnosticsHint =>
+      'Probes /health on each saved relay in parallel';
+
+  @override
+  String get relayDiagnosticsOk => 'OK';
+
+  @override
+  String get relayDiagnosticsFail => 'Unavailable';
+
+  @override
+  String get relayDiagnosticsTimeout => 'Timeout';
+
+  @override
   String relayCurrentHelper(String url) {
     return 'Current: $url';
   }
@@ -289,6 +308,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get revokeLabel => 'Revoke';
+
+  @override
+  String get onlineLabel => 'Online';
+
+  @override
+  String get offlineLabel => 'Offline';
 
   @override
   String get welcomeTagline => 'Control your Pi agent from anywhere';
@@ -467,6 +492,74 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterAll => 'All';
+
+  @override
+  String get filterArchived => 'Archived';
+
+  @override
+  String get saveImage => 'Save to gallery';
+
+  @override
+  String get savedToGallery => 'Saved to gallery (Pictures/RemotePi)';
+
+  @override
+  String get saveFailed => 'Could not save the image';
+
+  @override
+  String get expandLongMessage => 'Show full message';
+
+  @override
+  String get forwardAction => 'Forward';
+
+  @override
+  String get forwardPickSession => 'Forward to…';
+
+  @override
+  String get forwardNoTargets => 'No other sessions to forward to';
+
+  @override
+  String get multiForwardAction => 'Select & forward';
+
+  @override
+  String multiForwardSelected(Object n) {
+    return '$n selected';
+  }
+
+  @override
+  String get roleReadonly => 'Read-only';
+
+  @override
+  String get roleChat => 'Can chat';
+
+  @override
+  String get roleTools => 'Can approve';
+
+  @override
+  String get roleFull => 'Full access';
+
+  @override
+  String get policyQuickTitle => 'Approval policy';
+
+  @override
+  String get policyUnknown => 'Unknown (Pi offline or old version)';
+
+  @override
+  String forwardPrefilled(Object title) {
+    return 'Forwarded to “$title” — review and send';
+  }
+
+  @override
+  String get emptyArchivedTitle => 'No archived sessions';
+
+  @override
+  String get emptyArchivedBody =>
+      'Sessions you archive live here. Long-press a session and choose Archive to stash it out of the working tabs.';
+
+  @override
+  String get archiveAction => 'Archive';
+
+  @override
+  String get unarchiveAction => 'Unarchive';
 
   @override
   String get filterOnline => 'Online';

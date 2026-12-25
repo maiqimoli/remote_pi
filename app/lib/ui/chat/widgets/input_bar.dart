@@ -67,6 +67,11 @@ class InputBar extends StatefulWidget {
   /// Null in tests / when attachments aren't wired.
   final AttachmentViewModel? attachment;
 
+  /// Item 6 — @ session quick-switch: fired when the composer content is
+  /// exactly "@" (cheap, unambiguous trigger — mid-text @ stays literal).
+  /// The host opens the session picker and clears the char on cancel.
+  final Future<void> Function()? onAtTrigger;
+
   /// Plan/30 — open the Camera/Gallery sheet. Null disables the attach
   /// button (offline/streaming); vision/has-image gating is internal.
   final VoidCallback? onOpenAttach;
@@ -88,6 +93,7 @@ class InputBar extends StatefulWidget {
   const InputBar({
     super.key,
     required this.onSend,
+    this.onAtTrigger,
     this.onCancel,
     this.onOpenQuickActions,
     this.onRetryLastFailure,
@@ -185,6 +191,12 @@ class _InputBarState extends State<InputBar> {
 
   void _onTextChange() {
     final text = _controller.text;
+    // Item 6 — "@" alone in the composer opens the session quick-switch.
+    if (text == '@') {
+      _lastText = text;
+      unawaited(_fireAtTrigger());
+      return;
+    }
     if (text != _lastText) {
       _lastText = text;
       _textRevision++;
@@ -197,6 +209,18 @@ class _InputBarState extends State<InputBar> {
     setState(() {
       _empty = next;
     });
+  }
+
+  Future<void> _fireAtTrigger() async {
+    try {
+      await widget.onAtTrigger?.call();
+      if (!mounted) return;
+      // The picker handled it (switch) or was cancelled — either way the
+      // lone "@" has no meaning in the composer; clear it.
+      if (_controller.text == '@') _controller.clear();
+    } catch (_) {
+      if (mounted && _controller.text == '@') _controller.clear();
+    }
   }
 
   @override

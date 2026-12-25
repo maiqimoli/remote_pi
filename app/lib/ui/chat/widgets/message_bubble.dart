@@ -448,6 +448,81 @@ class CompactionBubble extends StatelessWidget {
 // AssistantBubble — left-aligned monospace text
 // ---------------------------------------------------------------------------
 
+/// Item 5 — collapses very long assistant bodies (prose walls) behind a
+/// fade + 展开全文 button, like WeChat/Telegram long messages. Below the
+/// threshold the child renders untouched.
+class _LongBodyCollapser extends StatefulWidget {
+  const _LongBodyCollapser({required this.child, required this.text});
+
+  final Widget child;
+  final String text;
+
+  /// ~1500 chars ≈ a 25-line paragraph wall; anything shorter reads fine
+  /// inline and must not gain a button.
+  static const _collapseChars = 1500;
+  static const _collapsedHeight = 280.0;
+
+  @override
+  State<_LongBodyCollapser> createState() => _LongBodyCollapserState();
+}
+
+class _LongBodyCollapserState extends State<_LongBodyCollapser> {
+  bool _expanded = false;
+
+  bool get _needsCollapse => widget.text.length > _LongBodyCollapser._collapseChars;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    if (!_needsCollapse || _expanded) return widget.child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRect(
+          child: SizedBox(
+            height: _LongBodyCollapser._collapsedHeight,
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              maxHeight: double.infinity,
+              child: SizedBox(width: double.infinity, child: widget.child),
+            ),
+          ),
+        ),
+        IgnorePointer(
+          child: Container(
+            height: 48,
+            transform: Matrix4.translationValues(0, -48, 0),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [colors.bg.withValues(alpha: 0), colors.bg],
+              ),
+            ),
+          ),
+        ),
+        TextButton.icon(
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size(0, 0),
+          ),
+          onPressed: () => setState(() => _expanded = true),
+          icon: Icon(
+            Icons.expand_more,
+            size: 16,
+            color: colors.accent,
+          ),
+          label: Text(
+            AppLocalizations.of(context)!.expandLongMessage,
+            style: TextStyle(color: colors.accent, fontSize: 12.5),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class AssistantBubble extends StatelessWidget {
   final AssistantMsg message;
 
@@ -480,7 +555,7 @@ class AssistantBubble extends StatelessWidget {
     // live streaming presentation instead of blending into the body.
     final text = message.text;
     final colors = context.colors;
-    final Widget content;
+    Widget content;
     if (message.failure case final failure?) {
       content = _FailureNotice(
         key: ValueKey((message.id, historicalFailure)),
@@ -503,6 +578,11 @@ class AssistantBubble extends StatelessWidget {
       // same conflict that hit UserBubble. The menu's 复制全文 replaces partial
       // selection, matching WeChat/Telegram: one long-press, one menu.
       content = AgentMarkdown(text, selectable: true);
+    }
+    // Item 5 — prose walls collapse behind 展开全文 (the user's ask: long
+    // messages shouldn't force a 30-screen scroll in the middle of chat).
+    if (message.failure == null && !text.startsWith('💭')) {
+      content = _LongBodyCollapser(child: content, text: text);
     }
     if (!showMeta) {
       return GestureDetector(

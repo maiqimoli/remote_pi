@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:app/data/mesh/mesh_sync_service.dart';
+import 'package:app/protocol/protocol.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/relay_config.dart';
@@ -24,9 +27,80 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   final MeshSyncService? _meshSync;
   bool _disposed = false;
 
+  /// Item 8: live per-peer online state for the pairings rows. Presence
+  /// pushes arrive on [ConnectionManager.presenceStream] as long as the
+  /// shared connection is up; rows re-render via notify().
+  StreamSubscription<Map<String, PresenceState>>? _presenceSub;
+  final Map<String, bool> _onlineByEpk = {};
+
+  /// null = unknown (no presence data yet); otherwise live/offline.
+  bool? isPeerOnline(String epk) => _onlineByEpk[epk];
+
   SettingsViewModel(this._storage, this._prefs, this._conn, [this._meshSync])
     : super(const SettingsLoading()) {
     _load();
+    _presenceSub = _conn.presenceStream.listen(_onPresence);
+    _onPresence(_conn.presenceSnapshot);
+    refreshDeviceRoles();
+  }
+
+  void _onPresence(Map<String, PresenceState> snapshot) {
+    if (_disposed) return;
+    _onlineByEpk
+      ..clear()
+      ..addEntries(
+        snapshot.entries.map(
+          (e) => MapEntry(e.key, e.value is PresenceOnline),
+        ),
+      );
+    notify();
+  }
+
+  // ── Item 9 — per-device permission tiers ─────────────────────────────
+
+  StreamSubscription<ServerMessage>? _policySub;
+  final Map<String, DeviceRole> _rolesByEpk = {};
+
+  /// Current tier per device epk as the Pi reports it. Empty when the
+  /// policy hasn't been fetched (or the Pi predates the feature).
+  Map<String, DeviceRole> get deviceRoles => Map.unmodifiable(_rolesByEpk);
+
+  String _newPolicyReqId() =>
+      'policy-${DateTime.now().microsecondsSinceEpoch}';
+
+  /// (Re)arm the policy_current listener and ask the Pi for the current
+  /// tiers. Safe to call repeatedly; the Pi replies on the same channel.
+  void refreshDeviceRoles() {
+    final ch = _conn.channel;
+    if (ch == null) return;
+    _policySub?.cancel();
+    _policySub = ch.serverMessages.listen(
+      (msg) {
+        if (msg is PolicyCurrent) {
+          _rolesByEpk
+            ..clear()
+            ..addEntries(msg.devices.map((d) => MapEntry(d.id, d.role)));
+          notify();
+        }
+      },
+      onError: (_) {},
+    );
+    unawaited(
+      ch.send(DevicePolicyGet(id: _newPolicyReqId())).catchError((_) {}),
+    );
+  }
+
+  /// Push a new tier for [epk]. Optimistic: the UI shows the chosen value
+  /// immediately and the Pi's policy_current reply confirms/overrides.
+  Future<void> setDeviceRole(String epk, DeviceRole role) async {
+    final ch = _conn.channel;
+    if (ch == null) return;
+    _rolesByEpk[epk] = role;
+    notify();
+    refreshDeviceRoles();
+    await ch
+        .send(DevicePolicySet(id: _newPolicyReqId(), deviceId: epk, role: role))
+        .catchError((_) {});
   }
 
   Future<void> _load() async {
@@ -138,6 +212,8 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   @override
   void dispose() {
     _disposed = true;
+    _presenceSub?.cancel();
+    _policySub?.cancel();
     super.dispose();
   }
 }

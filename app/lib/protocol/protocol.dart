@@ -15,6 +15,9 @@ sealed class ControlInbound {
   /// the `type` is unknown (forward-compat).
   static ControlInbound? tryFromJson(Map<String, dynamic> j) {
     return switch (j['type']) {
+      'server_shutdown' => ServerShutdown(
+        relay: j['relay'] as String?,
+      ),
       'peer_online' => PeerOnline(
         peer: j['peer'] as String,
         lanAddr: j['lan_addr'] as String?,
@@ -113,6 +116,14 @@ sealed class ControlInbound {
       _ => null,
     };
   }
+}
+
+/// plan/127 R4 — relay graceful-shutdown notice. The relay sends this
+/// just before exiting so clients can rotate to their next candidate
+/// immediately instead of waiting for the TCP close.
+class ServerShutdown extends ControlInbound {
+  final String? relay;
+  const ServerShutdown({this.relay});
 }
 
 class PeerOnline extends ControlInbound {
@@ -1071,6 +1082,8 @@ sealed class ServerMessage {
       'action_ok' => ActionOk.fromJson(json),
       'action_error' => ActionError.fromJson(json),
       'models_list' => ModelsList.fromJson(json),
+      // Item 9 — per-device permission tiers (policy.json "devices").
+      'policy_current' => PolicyCurrent.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1184,6 +1197,63 @@ class Pong extends ServerMessage {
 
   factory Pong.fromJson(Map<String, dynamic> j) =>
       Pong(inReplyTo: j['in_reply_to'] as String);
+}
+
+/// Item 9 — per-device permission tier (Pi-side policy.json "devices").
+enum DeviceRole { readonly, chat, tools, full }
+
+class DevicePolicySet extends ClientMessage {
+  final String id;
+  final String deviceId;
+  final DeviceRole role;
+  DevicePolicySet({
+    required this.id,
+    required this.deviceId,
+    required this.role,
+  });
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'device_policy_set',
+    'id': id,
+    'device_id': deviceId,
+    'role': role.name,
+  };
+}
+
+class DevicePolicyGet extends ClientMessage {
+  final String id;
+  DevicePolicyGet({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'device_policy_get',
+    'id': id,
+  };
+}
+
+class PolicyDeviceRule {
+  final String id;
+  final DeviceRole role;
+  const PolicyDeviceRule({required this.id, required this.role});
+
+  factory PolicyDeviceRule.fromJson(Map<String, dynamic> j) => PolicyDeviceRule(
+    id: j['id'] as String,
+    role: DeviceRole.values.byName(j['role'] as String),
+  );
+}
+
+class PolicyCurrent extends ServerMessage {
+  final String? inReplyTo;
+  final List<PolicyDeviceRule> devices;
+  PolicyCurrent({required this.devices, this.inReplyTo});
+
+  factory PolicyCurrent.fromJson(Map<String, dynamic> j) => PolicyCurrent(
+    inReplyTo: j['in_reply_to'] as String?,
+    devices: (j['devices'] as List<dynamic>? ?? const [])
+        .map((e) => PolicyDeviceRule.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 /// Plan/27 Wave A — identifies the agent harness the paired PC is

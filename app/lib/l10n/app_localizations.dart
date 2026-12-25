@@ -443,6 +443,42 @@ abstract class AppLocalizations {
   /// **'When the current relay can\'t connect, automatically try the other saved relays'**
   String get autoRelayFallbackSubtitle;
 
+  /// No description provided for @relayDiagnosticsButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnose relays'**
+  String get relayDiagnosticsButton;
+
+  /// No description provided for @relayDiagnosticsRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Testing relays…'**
+  String get relayDiagnosticsRunning;
+
+  /// No description provided for @relayDiagnosticsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Probes /health on each saved relay in parallel'**
+  String get relayDiagnosticsHint;
+
+  /// No description provided for @relayDiagnosticsOk.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get relayDiagnosticsOk;
+
+  /// No description provided for @relayDiagnosticsFail.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get relayDiagnosticsFail;
+
+  /// No description provided for @relayDiagnosticsTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeout'**
+  String get relayDiagnosticsTimeout;
+
   /// No description provided for @relayCurrentHelper.
   ///
   /// In en, this message translates to:
@@ -628,6 +664,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Revoke'**
   String get revokeLabel;
+
+  /// No description provided for @onlineLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Online'**
+  String get onlineLabel;
+
+  /// No description provided for @offlineLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get offlineLabel;
 
   /// No description provided for @welcomeTagline.
   ///
@@ -946,6 +994,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All'**
   String get filterAll;
+
+  /// No description provided for @filterArchived.
+  ///
+  /// In en, this message translates to:
+  /// **'Archived'**
+  String get filterArchived;
+
+  /// No description provided for @saveImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to gallery'**
+  String get saveImage;
+
+  /// No description provided for @savedToGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to gallery (Pictures/RemotePi)'**
+  String get savedToGallery;
+
+  /// No description provided for @saveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the image'**
+  String get saveFailed;
+
+  /// No description provided for @expandLongMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Show full message'**
+  String get expandLongMessage;
+
+  /// No description provided for @forwardAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward'**
+  String get forwardAction;
+
+  /// No description provided for @forwardPickSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward to…'**
+  String get forwardPickSession;
+
+  /// No description provided for @forwardNoTargets.
+  ///
+  /// In en, this message translates to:
+  /// **'No other sessions to forward to'**
+  String get forwardNoTargets;
+
+  /// No description provided for @multiForwardAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Select & forward'**
+  String get multiForwardAction;
+
+  /// No description provided for @multiForwardSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} selected'**
+  String multiForwardSelected(Object n);
+
+  /// No description provided for @roleReadonly.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only'**
+  String get roleReadonly;
+
+  /// No description provided for @roleChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Can chat'**
+  String get roleChat;
+
+  /// No description provided for @roleTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Can approve'**
+  String get roleTools;
+
+  /// No description provided for @roleFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full access'**
+  String get roleFull;
+
+  /// No description provided for @policyQuickTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval policy'**
+  String get policyQuickTitle;
+
+  /// No description provided for @policyUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown (Pi offline or old version)'**
+  String get policyUnknown;
+
+  /// No description provided for @forwardPrefilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Forwarded to “{title}” — review and send'**
+  String forwardPrefilled(Object title);
+
+  /// No description provided for @emptyArchivedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No archived sessions'**
+  String get emptyArchivedTitle;
+
+  /// No description provided for @emptyArchivedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Sessions you archive live here. Long-press a session and choose Archive to stash it out of the working tabs.'**
+  String get emptyArchivedBody;
+
+  /// No description provided for @archiveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive'**
+  String get archiveAction;
+
+  /// No description provided for @unarchiveAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Unarchive'**
+  String get unarchiveAction;
 
   /// No description provided for @filterOnline.
   ///
@@ -1654,7 +1828,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unpin'**
   String get unpinSession;
-
 
   /// No description provided for @msgRetry.
   ///

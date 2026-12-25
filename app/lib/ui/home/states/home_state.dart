@@ -14,7 +14,7 @@ sealed class HomeState {
 ///   - [all]     — every known session (live + cached/offline).
 ///   - [online]  — only sessions live on the relay right now.
 ///   - [offline] — only cached sessions that aren't live.
-enum HomeFilter { all, online, offline }
+enum HomeFilter { archived, all, online, offline }
 
 class HomeLoading extends HomeState {
   const HomeLoading();
@@ -82,6 +82,11 @@ class HomeList extends HomeState {
   /// the list. [visibleItems] still reads Preferences for the actual order.
   final Set<String> pinned;
 
+  /// Item 4 — archived session keys (`Preferences.archivedKey`), mirrored
+  /// from Preferences. Non-archived tabs exclude these; the archived tab
+  /// shows only them.
+  final Set<String> archived;
+
   const HomeList({
     required this.peers,
     this.statusByEpk = const {},
@@ -89,6 +94,7 @@ class HomeList extends HomeState {
     this.filter = HomeFilter.online,
     this.query = '',
     this.pinned = const {},
+    this.archived = const {},
   });
 
   HomeList copyWith({
@@ -98,6 +104,7 @@ class HomeList extends HomeState {
     HomeFilter? filter,
     String? query,
     Set<String>? pinned,
+    Set<String>? archived,
   }) => HomeList(
     peers: peers ?? this.peers,
     statusByEpk: statusByEpk ?? this.statusByEpk,
@@ -105,6 +112,7 @@ class HomeList extends HomeState {
     filter: filter ?? this.filter,
     query: query ?? this.query,
     pinned: pinned ?? this.pinned,
+    archived: archived ?? this.archived,
   );
 
   /// Flatten to a single ordered list of items: one row per (peer, room).
@@ -169,6 +177,7 @@ class HomeList extends HomeState {
       other.filter == filter &&
       other.query == query &&
       setEquals(other.pinned, pinned) &&
+      setEquals(other.archived, archived) &&
       listEquals(other.peers, peers) &&
       mapEquals(other.statusByEpk, statusByEpk) &&
       mapEquals(other.roomsByPeer, roomsByPeer);
@@ -178,6 +187,7 @@ class HomeList extends HomeState {
     filter,
     query,
     Object.hashAllUnordered(pinned),
+    Object.hashAllUnordered(archived),
     Object.hashAll(peers),
     Object.hashAllUnordered(
       statusByEpk.entries.map((e) => '${e.key}:${e.value.runtimeType}'),

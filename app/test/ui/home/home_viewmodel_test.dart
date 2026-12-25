@@ -384,7 +384,7 @@ void main() {
       expect(vm.isRoomLive('epk_A', 'r2'), isFalse);
 
       // Counts are independent of the selected tab.
-      expect(vm.counts, (all: 2, online: 1, offline: 1));
+      expect(vm.counts, (all: 2, online: 1, offline: 1, archived: 0));
 
       // Default tab is Online → only the live room is visible.
       expect((vm.state as HomeList).filter, HomeFilter.online);
@@ -398,7 +398,7 @@ void main() {
       // All → both (sorted), and the counts are unchanged.
       vm.setFilter(HomeFilter.all);
       expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r1', 'r2']);
-      expect(vm.counts, (all: 2, online: 1, offline: 1));
+      expect(vm.counts, (all: 2, online: 1, offline: 1, archived: 0));
 
       vm.dispose();
       await conn.disconnect();
@@ -436,7 +436,7 @@ void main() {
 
       // Synchronously still HomeLoading — the getters must not throw.
       expect(vm.state, isA<HomeLoading>());
-      expect(vm.counts, (all: 0, online: 0, offline: 0));
+      expect(vm.counts, (all: 0, online: 0, offline: 0, archived: 0));
       expect(vm.visibleItems, isEmpty);
 
       vm.dispose();
@@ -566,6 +566,67 @@ void main() {
         // Toggling again unpins and restores the default order.
         await vm.togglePin(r2);
         expect(prefs.isSessionPinned('epk_A', 'r2'), isFalse);
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
+          'r1',
+          'r2',
+        ]);
+
+        vm.dispose();
+        await conn.disconnect();
+        conn.dispose();
+      },
+    );
+  });
+
+  group('HomeViewModel — archive (item 4)', () {
+    test(
+      'toggleArchive hides the tile from working tabs, shows it in the '
+      'archived tab, and round-trips',
+      () async {
+        final ch = _ControllableChannel();
+        final storage = _FakeStorage([_peerA]);
+        final conn = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final prefs = Preferences(_FakeSecureStorage());
+        final vm = HomeViewModel(
+          storage,
+          prefs,
+          conn,
+          UnreadStore(LocalBoxes()),
+        );
+        await conn.connectTo(_peerA);
+        await waitForHomeList(vm);
+
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r1', startedAt: 1),
+        );
+        ch.pushControl(
+          const RoomAnnounced(peer: 'epk_A', roomId: 'r2', startedAt: 2),
+        );
+        await waitForCond(() => vm.counts.all == 2);
+        await Future<void>.delayed(Duration.zero);
+
+        final r2 = vm.visibleItems.firstWhere((i) => i.room.roomId == 'r2');
+        await vm.toggleArchive(r2);
+
+        expect(prefs.isSessionArchived('epk_A', 'r2'), isTrue);
+        expect(vm.isArchived(r2), isTrue);
+        // Working tabs exclude the archived tile; counts drop to 1/1/0.
+        expect(vm.counts, (all: 1, online: 1, offline: 0, archived: 1));
+        expect(vm.visibleItems.map((i) => i.room.roomId), ['r1']);
+
+        // The archived tab shows only the archived tile.
+        vm.setFilter(HomeFilter.archived);
+        expect(vm.visibleItems.map((i) => i.room.roomId), ['r2']);
+
+        // Unarchive round-trips it back to the working tabs.
+        await vm.toggleArchive(r2);
+        expect(prefs.isSessionArchived('epk_A', 'r2'), isFalse);
+        vm.setFilter(HomeFilter.online);
+        expect(vm.counts, (all: 2, online: 2, offline: 0, archived: 0));
         expect(vm.visibleItems.map((i) => i.room.roomId).toList(), [
           'r1',
           'r2',

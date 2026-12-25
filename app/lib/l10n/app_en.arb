@@ -58,6 +58,12 @@
   "relaySwitchTitle": "Switch relay",
   "autoRelayFallbackLabel": "Auto relay fallback",
   "autoRelayFallbackSubtitle": "When the current relay can't connect, automatically try the other saved relays",
+  "relayDiagnosticsButton": "Diagnose relays",
+  "relayDiagnosticsRunning": "Testing relays…",
+  "relayDiagnosticsHint": "Probes /health on each saved relay in parallel",
+  "relayDiagnosticsOk": "OK",
+  "relayDiagnosticsFail": "Unavailable",
+  "relayDiagnosticsTimeout": "Timeout",
   "relayCurrentHelper": "Current: {url}",
   "@relayCurrentHelper": {
     "placeholders": {
@@ -117,6 +123,8 @@
   },
   "revokeSubtitle": "You'll need to pair again from the PC or Mac to reconnect.",
   "revokeLabel": "Revoke",
+  "onlineLabel": "Online",
+  "offlineLabel": "Offline",
   "welcomeTagline": "Control your Pi agent from anywhere",
   "welcomeBody": "Pair this app with the Pi running on your computer (Mac, Linux, or Windows) so you can chat with it even when you're away from home.",
   "getStarted": "Get started",
@@ -177,6 +185,27 @@
   "deleteSessionBody": "Removes locally only. If the session comes back online on the Pi, it reappears in the list.",
   "deleteLabel": "Delete",
   "filterAll": "All",
+  "filterArchived": "Archived",
+  "saveImage": "Save to gallery",
+  "savedToGallery": "Saved to gallery (Pictures/RemotePi)",
+  "saveFailed": "Could not save the image",
+  "expandLongMessage": "Show full message",
+  "forwardAction": "Forward",
+  "forwardPickSession": "Forward to…",
+  "forwardNoTargets": "No other sessions to forward to",
+  "multiForwardAction": "Select & forward",
+  "multiForwardSelected": "{n} selected",
+  "roleReadonly": "Read-only",
+  "roleChat": "Can chat",
+  "roleTools": "Can approve",
+  "roleFull": "Full access",
+  "policyQuickTitle": "Approval policy",
+  "policyUnknown": "Unknown (Pi offline or old version)",
+  "forwardPrefilled": "Forwarded to “{title}” — review and send",
+  "emptyArchivedTitle": "No archived sessions",
+  "emptyArchivedBody": "Sessions you archive live here. Long-press a session and choose Archive to stash it out of the working tabs.",
+  "archiveAction": "Archive",
+  "unarchiveAction": "Unarchive",
   "filterOnline": "Online",
   "filterOffline": "Offline",
   "emptyOnlineTitle": "No sessions online",
@@ -279,35 +308,66 @@
   "quotaLabel": "{value} left{window}",
   "@quotaLabel": {
     "description": "Compact remaining-quota suffix shown on a session tile. {value} is the locale-formatted amount (plus a unit word when the quota counts prompts); {window} is the reset-window suffix or empty.",
-    "placeholders": { "value": { "type": "String" }, "window": { "type": "String" } }
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "window": {
+        "type": "String"
+      }
+    }
   },
   "quotaValuePrompts": "{value} prompts",
   "@quotaValuePrompts": {
     "description": "Quota amount counted in prompts instead of tokens.",
-    "placeholders": { "value": { "type": "String" } }
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
   },
   "quotaWindowMonth": "/mo",
-  "@quotaWindowMonth": { "description": "Quota window suffix: allowance resets monthly." },
+  "@quotaWindowMonth": {
+    "description": "Quota window suffix: allowance resets monthly."
+  },
   "quotaWindowDay": "/d",
-  "@quotaWindowDay": { "description": "Quota window suffix: allowance resets daily." },
+  "@quotaWindowDay": {
+    "description": "Quota window suffix: allowance resets daily."
+  },
   "quotaWindow5h": "/5h",
-  "@quotaWindow5h": { "description": "Quota window suffix: allowance resets every 5 hours." },
+  "@quotaWindow5h": {
+    "description": "Quota window suffix: allowance resets every 5 hours."
+  },
   "quotaWindowPlan": " plan",
-  "@quotaWindowPlan": { "description": "Quota window suffix: whole plan allowance, no reset window." },
+  "@quotaWindowPlan": {
+    "description": "Quota window suffix: whole plan allowance, no reset window."
+  },
   "quotaTrendSpanDays": "{count}d",
   "@quotaTrendSpanDays": {
     "description": "Span of the quota sparkline, in days.",
-    "placeholders": { "count": { "type": "String" } }
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   },
   "quotaTrendSpanHours": "{count}h",
   "@quotaTrendSpanHours": {
     "description": "Span of the quota sparkline, in hours.",
-    "placeholders": { "count": { "type": "String" } }
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   },
   "quotaTrendSpanSeconds": "{count}s",
   "@quotaTrendSpanSeconds": {
     "description": "Span of the quota sparkline, in seconds.",
-    "placeholders": { "count": { "type": "String" } }
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
   },
   "msgNotSent": "Not sent",
   "msgDeliveryUnconfirmed": "Delivery unconfirmed. Pi may have received it.",
@@ -325,19 +385,49 @@
   "taskProgressSwipeClear": "Clear",
   "taskProgressUndoClear": "Undo clear",
   "taskProgressUndoClearNumber": "Undo clear {number}",
-  "@taskProgressUndoClearNumber": {"placeholders": {"number": {"type": "int"}}},
+  "@taskProgressUndoClearNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "taskClearUndoLabel": "Task clear undo duration",
   "taskClearUndoHint": "How long you can undo clearing a task on this device. 0 disables task clear undo.",
   "taskProgressShowHidden": "{count, plural, one{Show {count} hidden background task} other{Show {count} hidden background tasks}}",
-  "@taskProgressShowHidden": {"placeholders": {"count": {"type": "int"}}},
+  "@taskProgressShowHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "taskProgressHideHidden": "{count, plural, one{Hide {count} hidden background task} other{Hide {count} hidden background tasks}}",
-  "@taskProgressHideHidden": {"placeholders": {"count": {"type": "int"}}},
+  "@taskProgressHideHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "taskProgressMinimizeActive": "Minimize active tasks",
   "taskProgressShowActive": "Show active tasks",
   "taskProgressActiveSummary": "Background tasks · {count} in progress",
-  "@taskProgressActiveSummary": {"placeholders": {"count": {"type": "int"}}},
+  "@taskProgressActiveSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "taskProgressActiveDisconnected": "Background tasks · {count} (disconnected)",
-  "@taskProgressActiveDisconnected": {"placeholders": {"count": {"type": "int"}}},
+  "@taskProgressActiveDisconnected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "taskProgressQueued": "Queued",
   "taskProgressRunning": "Running",
   "taskProgressComplete": "Complete",
@@ -348,16 +438,35 @@
   "taskProgressUnknown": "Unknown status",
   "taskProgressDisconnected": "Disconnected",
   "taskProgressLastKnown": "Last known status: {status}",
-  "@taskProgressLastKnown": {"placeholders": {"status": {"type": "String"}}},
+  "@taskProgressLastKnown": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
   "taskProgressStage": "Stage {number}: {status}",
-  "@taskProgressStage": {"placeholders": {"number": {"type": "int"}, "status": {"type": "String"}}},
-
+  "@taskProgressStage": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
   "searchSessionsHint": "Search sessions",
   "pinSession": "Pin to top",
   "unpinSession": "Unpin",
   "msgRetry": "Retry",
   "notifNewReplyTitle": "New reply",
   "notifNewReplyBody": "{room} has a new reply",
-  "@notifNewReplyBody": {"placeholders": {"room": {"type": "String"}}}
-
+  "@notifNewReplyBody": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  }
 }

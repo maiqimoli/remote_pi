@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -102,6 +104,40 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     } else {
                         result.success(openCockpit(cwd))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Item 5 — save chat images to the system gallery via MediaStore
+        // (API 29+ RELATIVE_PATH needs no runtime permission; minSdk 34).
+        val gallery = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remotepi/gallery")
+        gallery.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveImage" -> {
+                    try {
+                        val bytes = call.argument<ByteArray>("bytes")!!
+                        val filename = call.argument<String>("filename") ?: "remote-pi-${System.currentTimeMillis()}.png"
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RemotePi")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                        val resolver = contentResolver
+                        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        if (uri == null) {
+                            result.success(false)
+                        } else {
+                            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            values.clear()
+                            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                            result.success(true)
+                        }
+                    } catch (_: Exception) {
+                        result.success(false)
                     }
                 }
                 else -> result.notImplemented()

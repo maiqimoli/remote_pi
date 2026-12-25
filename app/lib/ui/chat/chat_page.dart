@@ -22,6 +22,7 @@ import 'package:app/ui/chat/widgets/streaming_bubble.dart';
 import 'package:app/ui/chat/widgets/task_progress_panel.dart';
 import 'package:app/ui/chat/widgets/tool_request_card.dart';
 import 'package:app/ui/chat/widgets/extension_ui_sheet.dart';
+import 'package:app/ui/chat/widgets/forward_sheet.dart';
 import 'package:app/ui/settings/settings_sheet.dart' show showRelaySwitchSheet;
 import 'package:app_settings/app_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -572,9 +573,65 @@ class ChatPage extends StatelessWidget {
             onDecide: vm.approveTool,
             onDeleteUserMsg: vm.deleteUserMessage,
             onRetry: (msg) => vm.retryLastFailure(msg),
+            onForward: (msg) => _forwardMessage(context, vm, msg),
+            onForwardText: (text) => _forwardText(context, vm, text),
           );
         }(),
     };
+  }
+
+  /// Item 5 — forward: pick a target session, switch the chat there and
+  /// pre-fill its composer with the message text. Nothing auto-sends: the
+  /// user reviews and presses send, so a wrong picker tap can't misfire
+  /// a message to another device.
+  Future<void> _forwardMessage(
+    BuildContext context,
+    ChatViewModel vm,
+    ChatMessage message,
+  ) async {
+    // Only user/assistant rows carry forwardable prose; tool/system rows
+    // (reasoning cards, compaction, failures) are skipped.
+    final body = switch (message) {
+      UserMsg(:final text) => text.trim(),
+      AssistantMsg(:final text) => text.trim(),
+      _ => '',
+    };
+    if (body.isEmpty) return;
+    await _forwardText(context, vm, body);
+  }
+
+  Future<void> _forwardText(
+    BuildContext context,
+    ChatViewModel vm,
+    String body,
+  ) async {
+    final target = await showForwardSheet(
+      context,
+      currentEpk: vm.activePeer?.remoteEpk,
+      currentRoomId: vm.activeRoom?.roomId,
+    );
+    if (target == null || !context.mounted) return;
+    await vm.switchSession(target.epk, target.roomId, draft: body);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.forwardPrefilled(target.title)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  /// Item 6 — "@" in the composer opens the same session picker the
+  /// forward flow uses; picking switches the chat in place (drafts survive
+  /// per-room). Cancelling just clears the '@'.
+  Future<void> _atQuickSwitch(BuildContext context, ChatViewModel vm) async {
+    final target = await showForwardSheet(
+      context,
+      currentEpk: vm.activePeer?.remoteEpk,
+      currentRoomId: vm.activeRoom?.roomId,
+    );
+    if (target == null) return;
+    await vm.switchSession(target.epk, target.roomId);
   }
 
   Widget _buildInput(BuildContext context, ChatState state, ChatViewModel vm) {
@@ -631,6 +688,9 @@ class ChatPage extends StatelessWidget {
       onCancel: cancelId != null ? () => vm.cancel(cancelId) : null,
       onOpenQuickActions: actionsEnabled
           ? () => showQuickActionsSheet(context)
+          : null,
+      onAtTrigger: isReady
+          ? () => _atQuickSwitch(context, vm)
           : null,
       queuedMessages: isReady ? state.queuedMessages : const [],
       onSetQueued: vm.queueMessage,
@@ -793,11 +853,21 @@ class _MessageList extends StatefulWidget {
   /// Plan/126 — retry a failed user send.
   final Future<void> Function(UserMsg message)? onRetry;
 
+  /// Item 5 — forward: opens the session picker, then hands the message
+  /// text to the chosen session's composer (via the parent's vm wiring).
+  final Future<void> Function(ChatMessage message)? onForward;
+
+  /// Item 5 — merged multi-forward: [text] is the joined body of the
+  /// user-ticked messages.
+  final Future<void> Function(String text)? onForwardText;
+
   const _MessageList({
     super.key,
     required this.messages,
     this.historyReady = true,
     required this.hideToolCalls,
+    this.onForward,
+    this.onForwardText,
     required this.streaming,
     required this.currentProviderFailureId,
     required this.isWorking,
@@ -836,7 +906,7 @@ class _MessageList extends StatefulWidget {
     if (ok == true) await onDeleteUserMsg?.call(msg);
   }
 
-  /// Plan/126 — long-press sheet: copy / quote / retry / delete.
+  /// Plan/126 — long-press sheet: retry / delete / forward.
   void _showMsgMenu(BuildContext context, ChatMessage message) {
     // LOCAL(20261215): copy/quote moved to the native text-selection
     // toolbar (SelectableText / SelectionArea). This menu keeps only the
@@ -861,6 +931,34 @@ class _MessageList extends StatefulWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Item 5 — forward (any user/assistant message with text;
+              // targets another session, composer pre-filled, user sends
+              // manually).
+              if (message is UserMsg || message is AssistantMsg)
+                ListTile(
+                  leading: Icon(
+                    Icons.forward_to_inbox_outlined,
+                    color: c.accent,
+                  ),
+                  title: Text(l2.forwardAction, style: TextStyle(color: c.text)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(onForward?.call(message) ?? Future.value());
+                  },
+                ),
+              // Item 5 — multi-select forward (tick messages, merge, then
+              // the normal forward flow pre-fills the target composer).
+              if (onForwardText != null)
+                ListTile(
+                  leading: Icon(Icons.checklist_outlined, color: c.accent),
+                  title: Text(l2.multiForwardAction, style: TextStyle(color: c.text)),
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    final merged = await showMultiForwardSheet(context, messages);
+                    if (merged == null || merged.isEmpty) return;
+                    await onForwardText!(merged);
+                  },
+                ),
               if (canRetry)
                 ListTile(
                   leading: Icon(LucideIcons.rotateCcw, color: c.accent),

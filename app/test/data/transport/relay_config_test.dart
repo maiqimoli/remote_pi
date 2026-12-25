@@ -211,7 +211,7 @@ void main() {
       expect(kDefaultRelayUrl, 'https://relay.clawedu.xin:8443');
       expect(
         toWsRelayUrl(kTunnelRelayUrl),
-        'wss://tunnel.clawedu.xin',
+        'wss://relay-tunnel.clawedu.xin',
       );
     });
 

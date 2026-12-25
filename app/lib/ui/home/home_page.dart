@@ -483,6 +483,24 @@ class HomePage extends StatelessWidget {
                   unawaited(vm.togglePin(it));
                 },
               ),
+              // Item 4 — archive/unarchive. On the archived tab this
+              // restores the tile to the working tabs.
+              ListTile(
+                leading: Icon(
+                  vm.isArchived(it) ? LucideIcons.archiveRestore : LucideIcons.archive,
+                  color: colors.accent,
+                ),
+                title: Text(
+                  vm.isArchived(it)
+                      ? AppLocalizations.of(sheetCtx)!.unarchiveAction
+                      : AppLocalizations.of(sheetCtx)!.archiveAction,
+                  style: TextStyle(color: colors.text),
+                ),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(vm.toggleArchive(it));
+                },
+              ),
               ListTile(
                 leading: Icon(LucideIcons.pencil, color: colors.accent),
                 title: Text(

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:app/data/images/gallery_service.dart';
 import 'package:app/domain/session_state.dart';
 import 'package:app/l10n/app_localizations.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -87,6 +88,22 @@ class ImageBubble extends StatelessWidget {
       // The preview shows the same placeholder as a codec failure.
     }
     final data = bytes;
+    final gallery = GalleryService();
+    Future<void> save() async {
+      if (data == null || data.isEmpty) return;
+      final messenger = ScaffoldMessenger.of(context);
+      final l10n2 = AppLocalizations.of(context)!;
+      final ok = await gallery.saveImage(
+        data,
+        MessageImage.safeFilename(image.filename) ?? 'remote-pi-image.png',
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(ok ? l10n2.savedToGallery : l10n2.saveFailed),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
     showDialog<void>(
       context: context,
       useSafeArea: false,
@@ -111,6 +128,14 @@ class ImageBubble extends StatelessWidget {
                 onPressed: () => Navigator.of(context).pop(),
               ),
               title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              actions: [
+                if (data != null && data.isNotEmpty)
+                  IconButton(
+                    tooltip: AppLocalizations.of(context)!.saveImage,
+                    icon: const Icon(Icons.download_outlined),
+                    onPressed: save,
+                  ),
+              ],
             ),
             body: SafeArea(
               top: false,

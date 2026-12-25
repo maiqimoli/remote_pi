@@ -36,12 +36,13 @@ class _RecordingConnection extends ConnectionManager {
       );
 
   final Preferences prefs;
-  final String onlineUrl;
+  String onlineUrl;
   /// When false, boot() stays non-Online even for [onlineUrl] —
   /// simulates the network being down.
   bool networkUp = true;
   final attempts = <(String, String?)>[];
   final _emitted = StreamController<ConnectionStatus>.broadcast();
+  final _shutdown = StreamController<void>.broadcast();
   ConnectionStatus _testStatus = const StatusOffline(reason: 'fixture');
 
   @override
@@ -49,6 +50,13 @@ class _RecordingConnection extends ConnectionManager {
 
   @override
   Stream<ConnectionStatus> get statusStream => _emitted.stream;
+
+  @override
+  Stream<void> get relayShutdownStream => _shutdown.stream;
+
+  void emitShutdown() {
+    if (!_shutdown.isClosed) _shutdown.add(null);
+  }
 
   set testStatus(ConnectionStatus s) => _testStatus = s;
 
@@ -68,6 +76,7 @@ class _RecordingConnection extends ConnectionManager {
   @override
   void dispose() {
     unawaited(_emitted.close());
+    unawaited(_shutdown.close());
     super.dispose();
   }
 }
@@ -204,7 +213,7 @@ void main() {
       await prefs.load();
       fakeAsync((async) {
         unawaited(bootWithRelayFallback(conn, prefs));
-        async.elapse(const Duration(seconds: 15)); // two probe windows + restore
+        async.elapse(const Duration(seconds: 25)); // two probe windows + restore
         async.flushMicrotasks();
 
         expect(conn.attempts.map((a) => a.$1), [
@@ -237,7 +246,7 @@ void main() {
       await prefs.load();
       fakeAsync((async) {
         unawaited(bootWithRelayFallback(conn, prefs));
-        async.elapse(const Duration(seconds: 15));
+        async.elapse(const Duration(seconds: 25));
         async.flushMicrotasks();
 
         expect(
@@ -274,11 +283,11 @@ void main() {
       await prefs.load();
       fakeAsync((async) {
         unawaited(bootWithRelayFallback(conn, prefs));
-        async.elapse(const Duration(seconds: 15)); // initial walk + restore
+        async.elapse(const Duration(seconds: 25)); // initial walk + restore
         async.flushMicrotasks();
         expect(conn.attempts.length, 3);
 
-        async.elapse(const Duration(seconds: 30)); // 20s rewalk + 6s probe + restore
+        async.elapse(const Duration(seconds: 80)); // rewalks at 40s and 90s
         async.flushMicrotasks();
         expect(conn.attempts.map((a) => a.$1), [
           _savedNetsResolved,
@@ -286,10 +295,12 @@ void main() {
           _savedNetsResolved,
           'https://backup.test', // rewalk retried the candidate
           _savedNetsResolved,
+          'https://backup.test', // and again at 70s
+          _savedNetsResolved,
         ]);
 
         final before = conn.attempts.length;
-        async.elapse(const Duration(seconds: 20)); // < the doubled 40s backoff
+        async.elapse(const Duration(seconds: 10)); // < the next rewalk backoff
         async.flushMicrotasks();
         expect(conn.attempts.length, before);
 
@@ -331,7 +342,7 @@ void main() {
             StatusRetrying(nextRetry: const Duration(seconds: 5), attempt: 1);
         conn.emitStatus(conn.status);
         async.flushMicrotasks(); // listener arms the rewalk timer
-        async.elapse(const Duration(seconds: 28)); // 20s rewalk + 6s probe + restore
+        async.elapse(const Duration(seconds: 45)); // 20s rewalk + 10s probes + restore
         async.flushMicrotasks();
         expect(conn.attempts.map((a) => a.$1), [
           _savedNetsResolved,
@@ -376,7 +387,7 @@ void main() {
       fakeAsync((async) {
         unawaited(bootWithRelayFallback(conn, prefs));
         async.elapse(
-          const Duration(seconds: 15),
+          const Duration(seconds: 25),
         ); // walk exhausted, 20s rewalk pending
         async.flushMicrotasks();
         expect(conn.attempts.length, 3);
@@ -405,6 +416,44 @@ void main() {
     },
   );
 
+  test(
+    'server_shutdown rotates to the next candidate immediately while Online',
+    () async {
+      const backup = 'https://backup.test';
+      FlutterSecureStorage.setMockInitialValues({
+        'prefs.relay_url': _savedNetsResolved,
+        'prefs.relay_history': jsonEncode([
+          {'u': _savedNetsResolved, 'l': 'NET'},
+          {'u': backup, 'l': 'Backup'},
+        ]),
+      });
+      final prefs = Preferences(store);
+      final storage = PairingStorage(store);
+      final conn = _RecordingConnection(storage, prefs, _savedNetsResolved);
+      addTearDown(prefs.dispose);
+      addTearDown(storage.dispose);
+      addTearDown(conn.dispose);
+      await prefs.load();
+      fakeAsync((async) {
+        unawaited(bootWithRelayFallback(conn, prefs));
+        async.elapse(const Duration(seconds: 1));
+        async.flushMicrotasks();
+        expect(conn.status, isA<StatusOnline>());
+        expect(conn.attempts.map((a) => a.$1), [_savedNetsResolved]);
+
+        conn.onlineUrl = backup;
+        conn.emitShutdown();
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 1));
+        async.flushMicrotasks();
+
+        expect(conn.attempts.map((a) => a.$1), [_savedNetsResolved, backup]);
+        expect(prefs.relayUrl, backup);
+        expect(conn.status, isA<StatusOnline>());
+      });
+    },
+  );
+
   test('app resume walks to the entry that works on the new network', () async {
     const backup = 'https://backup.test';
     FlutterSecureStorage.setMockInitialValues({
@@ -424,13 +473,13 @@ void main() {
     await prefs.load();
     fakeAsync((async) {
       unawaited(bootWithRelayFallback(conn, prefs));
-      async.elapse(const Duration(seconds: 15));
+      async.elapse(const Duration(seconds: 25));
       async.flushMicrotasks();
       expect(conn.attempts.length, 3);
 
       conn.networkUp = true; // only the backup entry is reachable now
       unawaited(requestRelayRewalkNow(conn, prefs));
-      async.elapse(const Duration(seconds: 7)); // NET probe window
+      async.elapse(const Duration(seconds: 11)); // NET probe window
       async.flushMicrotasks();
 
       expect(conn.attempts.map((a) => a.$1).toList(), [
@@ -497,23 +546,24 @@ void main() {
     await prefs.load();
     fakeAsync((async) {
       unawaited(bootWithRelayFallback(conn, prefs));
-      // Boot walk ends at 12s; rewalks run at 32s, 78s and 164s (20/40/80s
-      // backoff), each taking a 6s probe window.
+      // Boot walk ends at 20s; rewalks run at 40s, 90s and 180s (20/40/80s
+      // backoff), each taking a 10s probe window. The 160s step is capped
+      // to 120s, so the 4th rewalk runs at 310s and the 5th at 440s.
       async.elapse(const Duration(seconds: 289));
       async.flushMicrotasks();
-      expect(conn.attempts.length, 9); // the 160s step is capped to 120s…
+      expect(conn.attempts.length, 9); // boot + first three rewalks…
 
-      async.elapse(const Duration(seconds: 10));
+      async.elapse(const Duration(seconds: 35));
       async.flushMicrotasks();
-      expect(conn.attempts.length, 11); // …so the 4th rewalk ran at 290s
+      expect(conn.attempts.length, 11); // …the 4th rewalk ran at 310s
 
-      async.elapse(const Duration(seconds: 116));
+      async.elapse(const Duration(seconds: 110));
       async.flushMicrotasks();
-      expect(conn.attempts.length, 11);
+      expect(conn.attempts.length, 11); // 5th rewalk pending at 440s
 
-      async.elapse(const Duration(seconds: 10));
+      async.elapse(const Duration(seconds: 20));
       async.flushMicrotasks();
-      expect(conn.attempts.length, 13); // and the 5th at 416s, not later
+      expect(conn.attempts.length, 13); // and the 5th at 440s, not later
     });
   });
 }

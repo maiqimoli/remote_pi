@@ -39,20 +39,11 @@ const String kNetV6RelayUrl = 'http://[2408:8215:501b:1510::11]:3000';
 /// works from v4-only networks (hotel wifi, carrier CGNAT) where the
 /// direct WAN AAAA is unreachable. Slower (extra TLS + proxy hop), always up.
 ///
-/// 2026-12-12: tunnel.clawedu.xin resolves to the Rainyun box
-/// (38.244.44.29), whose nginx terminates a Let's Encrypt cert and then
-/// re-encrypts to the home relay's own TLS on :8443. Plaintext HTTP to the
-/// VPS with a domain Host header is killed by the unlicensed-domain
-/// webblock, hence the double TLS. Replaces the retired Cloudflare Tunnel
-/// endpoint (relay-tunnel.clawedu.xin); TLS terminates at 38.244.44.29,
-/// unlike the end-to-end NET lane.
-///
-/// 2026-12-13: the backend hop is now 127.0.0.1:8443 on the Rainyun box —
-/// the home router's second reverse-SSH bridge (relay-bridge38) lands the
-/// relay there directly. It no longer depends on the retired Tencent VPS
-/// (plan/124); a handshake costs ~2.5s (overseas RTT inside an ssh tunnel),
-/// which is why this stays the last-resort lane.
-const String kTunnelRelayUrl = 'https://tunnel.clawedu.xin';
+/// 2026-12-25: switched back to the Cloudflare Tunnel endpoint
+/// (relay-tunnel.clawedu.xin). The Rainyun box 38.244.44.29 is unreachable
+/// directly from the phone's carrier/Wi-Fi network, while the Cloudflare
+/// endpoint works without a proxy. Keep TUNNEL/T pointing at this lane.
+const String kTunnelRelayUrl = 'https://relay-tunnel.clawedu.xin';
 
 // Quick-picker seed order == fallback walk order after the current
 // endpoint fails its probe window: direct first, tunnel last resort,
